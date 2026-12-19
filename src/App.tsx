@@ -160,10 +160,13 @@ export default function App() {
           throw new Error(data.error);
         }
         if (res.status === 404) {
+          const isVercel = snippet.includes('NOT_FOUND') || snippet.includes('bom1::') || /::[a-z0-9]+-\d+-/i.test(snippet);
           throw new Error(
-            `The grading backend endpoint (/api/grade) returned HTTP 404${
-              snippet ? ` ("${snippet}")` : ''
-            }. Refresh the live Development App preview or republish the app so the backend API server is running.`,
+            isVercel
+              ? 'This Vercel deployment is serving static files without the /api/grade serverless endpoint. Push the latest repo (including the new api/ folder and vercel.json), set GEMINI_API_KEY in Vercel Environment Variables, and redeploy.'
+              : `The grading backend endpoint (/api/grade) returned HTTP 404${
+                  snippet ? ` ("${snippet}")` : ''
+                }. Refresh the live Development App preview or republish the app so the backend API server is running.`,
           );
         }
         const msg = snippet
