@@ -126,6 +126,15 @@ export interface ExtractedPageMetrics {
   extractedText: string;
   fetchTimeMs: number;
   statusCode?: number;
+  aiStudioCheck?: AiStudioOriginCheck;
+}
+
+export type AiStudioOriginStatus = 'detected' | 'uncertain' | 'not-detected';
+
+export interface AiStudioOriginCheck {
+  status: AiStudioOriginStatus;
+  label: string;
+  signals: string[];
 }
 
 export interface AuditRecord {

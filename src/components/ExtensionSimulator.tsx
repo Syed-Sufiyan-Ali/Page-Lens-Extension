@@ -4,13 +4,16 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
+  ExternalLink,
   PanelRight,
+  ShieldCheck,
   Square,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import React, { useState } from 'react';
 import type { AuditRecord, PillarId } from '../types/audit';
+import { resolveAiStudioOrigin } from '../lib/aiStudioHandoff';
 import {
   ApertureMark,
   LuminousDial,
@@ -39,6 +42,7 @@ interface ExtensionSimulatorProps {
   onFallbackToPaste: () => void;
   onRetry?: () => void;
   onOpenOriginality: () => void;
+  onOpenQuickFixesAiStudio: () => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
 }
@@ -57,10 +61,12 @@ export function ExtensionSimulator({
   onFallbackToPaste,
   onRetry,
   onOpenOriginality,
+  onOpenQuickFixesAiStudio,
   soundEnabled,
   onToggleSound,
 }: ExtensionSimulatorProps) {
   const [extTab, setExtTab] = useState<ExtTab>('grades');
+  const originCheck = audit ? resolveAiStudioOrigin(audit) : null;
 
   return (
     <motion.aside
@@ -379,6 +385,41 @@ export function ExtensionSimulator({
                 transition={{ duration: 0.2 }}
                 className="flex flex-col gap-3"
               >
+                <div className="flex flex-col gap-2.5 rounded-xl border border-[#DECFC2] bg-[#FFFFFF] p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#1B1918]">
+                        Fix these in Google AI Studio
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-1 text-[11px]">
+                        {originCheck?.status === 'detected' ? (
+                          <>
+                            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#15803D]" />
+                            <span className="font-medium text-[#15803D]">
+                              AI Studio website verified
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#C2410C]" />
+                            <span className="text-[#5F5650]">
+                              Origin unverified · asks permission first
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenQuickFixesAiStudio}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-[#C2410C] to-[#EA580C] px-3 py-2 text-xs font-semibold text-[#FAF7F4] transition-opacity hover:opacity-95 cursor-pointer"
+                  >
+                    <span>Open Quick Fixes in AI Studio Chat</span>
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                  </button>
+                </div>
+
                 <div className="text-xs font-medium text-[#5F5650]">
                   Highest-leverage fixes surfaced from this scan
                 </div>

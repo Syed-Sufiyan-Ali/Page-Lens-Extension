@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio';
-import type { ExtractedPageMetrics } from '../src/types/audit.ts';
+import type { AiStudioOriginCheck, ExtractedPageMetrics } from '../src/types/audit.ts';
 
 const AI_CLICHE_PATTERNS = [
   'delve into',
@@ -142,11 +142,86 @@ export function analyzeTextSignals(rawText: string): {
   };
 }
 
+export function detectAiStudioOrigin(
+  html: string,
+  targetUrl?: string,
+): AiStudioOriginCheck {
+  const strongSignals: string[] = [];
+  const softSignals: string[] = [];
+  const lowerHtml = html.toLowerCase();
+  const normalizedUrl = (targetUrl || '').trim();
+
+  if (normalizedUrl) {
+    try {
+      const host = new URL(normalizedUrl).hostname.toLowerCase();
+      if (/^ais-(dev|pre)-[a-z0-9-]+\.run\.app$/i.test(host)) {
+        strongSignals.push(`Hosted on Google AI Studio preview domain (${host})`);
+      } else if (host === 'aistudio.google.com' || host.endsWith('.aistudio.google.com')) {
+        strongSignals.push(`Served directly from ${host}`);
+      } else if (host.endsWith('.ai.studio')) {
+        strongSignals.push(`Served from Google AI Studio domain (${host})`);
+      }
+    } catch {
+      // Ignore invalid URL strings
+    }
+  }
+
+  if (lowerHtml.includes('aistudiocdn.com')) {
+    strongSignals.push('Contains aistudiocdn.com importmap runtime');
+  }
+  if (/aistudio-build|built with (?:google )?ai studio|generated (?:by|with) (?:google )?ai studio/i.test(html)) {
+    strongSignals.push('HTML metadata explicitly references Google AI Studio Build');
+  }
+  if (lowerHtml.includes('ai.studio/apps') || lowerHtml.includes('aistudio.google.com/apps')) {
+    strongSignals.push('References a Google AI Studio app link');
+  }
+
+  if (lowerHtml.includes('esm.sh/@google/genai') || lowerHtml.includes('@google/genai')) {
+    softSignals.push('References @google/genai SDK');
+  }
+  if (
+    (lowerHtml.includes('id="root"') || lowerHtml.includes("id='root'")) &&
+    (lowerHtml.includes('/src/main.tsx') || lowerHtml.includes('/assets/index-'))
+  ) {
+    softSignals.push('Uses a standard Vite + React SPA shell (also common outside AI Studio)');
+  }
+  if (lowerHtml.includes('tailwindcss') || lowerHtml.includes('cdn.tailwindcss.com')) {
+    softSignals.push('Loads Tailwind CSS styling');
+  }
+
+  if (strongSignals.length > 0) {
+    return {
+      status: 'detected',
+      label: 'Built with Google AI Studio',
+      signals: [...strongSignals, ...softSignals].slice(0, 4),
+    };
+  }
+
+  if (softSignals.length > 0) {
+    return {
+      status: 'uncertain',
+      label: 'Could not confirm AI Studio origin',
+      signals: softSignals.slice(0, 3),
+    };
+  }
+
+  return {
+    status: 'not-detected',
+    label: 'Not detected as an AI Studio website',
+    signals: [
+      normalizedUrl
+        ? 'No Google AI Studio domain or HTML markers found at this URL'
+        : 'No Google AI Studio HTML markers found in this snapshot',
+    ],
+  };
+}
+
 export function extractPageMetrics(
   html: string,
   fetchTimeMs = 0,
   statusCode?: number,
   fallbackTitle = 'Untitled Snapshot',
+  targetUrl?: string,
 ): ExtractedPageMetrics {
   const $ = cheerio.load(html);
   const htmlBytes = Buffer.byteLength(html, 'utf8');
@@ -305,5 +380,6 @@ export function extractPageMetrics(
     extractedText: extractedText.slice(0, 12000),
     fetchTimeMs,
     statusCode,
+    aiStudioCheck: detectAiStudioOrigin(html, targetUrl),
   };
 }

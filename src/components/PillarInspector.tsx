@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  ExternalLink,
   FileCode2,
 } from 'lucide-react';
 import React from 'react';
@@ -24,6 +25,7 @@ interface PillarInspectorProps {
   selectedPillar: PillarId;
   onSelectPillar: (id: PillarId) => void;
   onExportFeedback: (msg: string) => void;
+  onOpenQuickFixesAiStudio: () => void;
 }
 
 export function PillarInspector({
@@ -31,6 +33,7 @@ export function PillarInspector({
   selectedPillar,
   onSelectPillar,
   onExportFeedback,
+  onOpenQuickFixesAiStudio,
 }: PillarInspectorProps) {
   const pillar = audit.pillars[selectedPillar];
 
@@ -60,7 +63,15 @@ export function PillarInspector({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenQuickFixesAiStudio}
+            className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#C2410C] to-[#EA580C] px-3 py-2 text-xs font-semibold text-[#FAF7F4] transition-opacity hover:opacity-95 whitespace-nowrap cursor-pointer"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            <span>Quick Fixes in AI Studio</span>
+          </button>
           <button
             type="button"
             onClick={handleDownloadMd}

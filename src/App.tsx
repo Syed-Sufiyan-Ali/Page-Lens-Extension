@@ -1,6 +1,7 @@
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Download } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
+import { AiStudioQuickFixModal } from './components/AiStudioQuickFixModal';
 import { ExtensionSimulator } from './components/ExtensionSimulator';
 import { HistoryView } from './components/HistoryView';
 import { InstallGuideView } from './components/InstallGuideView';
@@ -65,6 +66,7 @@ export default function App() {
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundEnabled());
   const [toast, setToast] = useState<string | null>(null);
+  const [quickFixModalOpen, setQuickFixModalOpen] = useState(false);
 
   const toastTimer = useRef<number | null>(null);
   const stageTimer = useRef<number | null>(null);
@@ -457,6 +459,10 @@ export default function App() {
                     }}
                     onRetry={() => handleRunScan()}
                     onOpenOriginality={() => setView('originality')}
+                    onOpenQuickFixesAiStudio={() => {
+                      playTick(soundEnabled);
+                      setQuickFixModalOpen(true);
+                    }}
                     soundEnabled={soundEnabled}
                     onToggleSound={toggleSound}
                   />
@@ -472,6 +478,10 @@ export default function App() {
                       setSelectedPillar(id);
                     }}
                     onExportFeedback={showToast}
+                    onOpenQuickFixesAiStudio={() => {
+                      playTick(soundEnabled);
+                      setQuickFixModalOpen(true);
+                    }}
                   />
                 )}
               </motion.div>
@@ -565,6 +575,17 @@ export default function App() {
             </div>
           </div>
         </footer>
+
+        {/* Google AI Studio Quick Fix Text Handoff & Permission Modal */}
+        {activeAudit && activeAudit.type === 'full' && (
+          <AiStudioQuickFixModal
+            open={quickFixModalOpen}
+            onClose={() => setQuickFixModalOpen(false)}
+            audit={activeAudit}
+            selectedPillar={selectedPillar}
+            onNotify={showToast}
+          />
+        )}
 
         {/* Tactile Feedback Toast */}
         <AnimatePresence>

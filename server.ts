@@ -87,7 +87,7 @@ app.post('/api/grade', async (req, res) => {
       html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title></head><body><main><h1>${safeTitle}</h1>${safeParagraphs}</main></body></html>`;
     }
 
-    const metrics = extractPageMetrics(html, fetchTimeMs, statusCode, title || targetUrl);
+    const metrics = extractPageMetrics(html, fetchTimeMs, statusCode, title || targetUrl, targetUrl);
     const audit = await runWebsiteAuditWithGemini({
       inputMode: mode,
       targetUrl,
