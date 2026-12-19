@@ -37,6 +37,7 @@ interface ExtensionSimulatorProps {
   scanStepLabel: string;
   errorMessage: string | null;
   onFallbackToPaste: () => void;
+  onRetry?: () => void;
   onOpenOriginality: () => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
@@ -54,6 +55,7 @@ export function ExtensionSimulator({
   scanStepLabel,
   errorMessage,
   onFallbackToPaste,
+  onRetry,
   onOpenOriginality,
   soundEnabled,
   onToggleSound,
@@ -165,13 +167,24 @@ export function ExtensionSimulator({
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#C81E3A]" />
               <div className="space-y-2">
                 <p className="leading-relaxed">{errorMessage}</p>
-                <button
-                  type="button"
-                  onClick={onFallbackToPaste}
-                  className="font-semibold text-[#C2410C] underline underline-offset-4 hover:text-[#C81E3A] cursor-pointer"
-                >
-                  Switch to Paste HTML / Copy
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  {onRetry && (
+                    <button
+                      type="button"
+                      onClick={onRetry}
+                      className="rounded-md bg-[#EA580C] px-2.5 py-1 text-[11px] font-semibold text-[#FFFFFF] hover:bg-[#C2410C] cursor-pointer"
+                    >
+                      Retry URL
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onFallbackToPaste}
+                    className="font-semibold text-[#C2410C] underline underline-offset-4 hover:text-[#C81E3A] cursor-pointer"
+                  >
+                    Switch to Paste HTML / Copy
+                  </button>
+                </div>
               </div>
             </div>
           </motion.div>

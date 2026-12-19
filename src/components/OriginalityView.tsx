@@ -81,16 +81,22 @@ export function OriginalityView({
         data = null;
       }
       if (!res.ok) {
+        const snippet = rawText
+          ? rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140)
+          : '';
         const msg =
           (data && typeof data.error === 'string' && data.error) ||
-          (res.status >= 500
-            ? 'The originality check timed out or hit a server error. Please try again.'
-            : 'Could not analyze originality.');
+          (snippet
+            ? `Originality check failed (HTTP ${res.status}): ${snippet}`
+            : `Originality check failed with HTTP ${res.status}. Please try again.`);
         throw new Error(msg);
       }
       if (!data) {
+        const snippet = rawText
+          ? rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
+          : 'empty body';
         throw new Error(
-          'Received an unexpected non-JSON response from the originality checker. Please try again.',
+          `Unexpected non-JSON response (HTTP ${res.status}): ${snippet}`,
         );
       }
       const reportData = data as unknown as OriginalityReport;

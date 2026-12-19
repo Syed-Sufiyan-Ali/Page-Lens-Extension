@@ -107,7 +107,7 @@ export async function assertSafeExternalUrl(rawUrl: string): Promise<URL> {
 export async function safeFetchHtml(
   rawUrl: string,
   maxBytes = 2_000_000,
-  timeoutMs = 9_000,
+  timeoutMs = 12_000,
 ): Promise<{ html: string; finalUrl: string; statusCode: number; fetchTimeMs: number }> {
   const start = Date.now();
   let currentUrl = (await assertSafeExternalUrl(rawUrl)).toString();
@@ -123,7 +123,7 @@ export async function safeFetchHtml(
         signal: controller.signal,
         headers: {
           'User-Agent':
-            'Mozilla/5.0 (compatible; PageLensBot/1.0; +https://pagelens.app/inspector)',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
           Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
           'Accept-Language': 'en-US,en;q=0.9',
         },

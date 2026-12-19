@@ -154,6 +154,28 @@ app.get('/api/extension/zip', async (req, res) => {
   }
 });
 
+// Ensure unknown /api/* routes and Express errors always return JSON (never HTML)
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: `API endpoint not found: ${req.method} ${req.originalUrl}` });
+});
+
+app.use(
+  (
+    err: unknown,
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+  ) => {
+    if (req.path.startsWith('/api')) {
+      const msg = err instanceof Error ? err.message : 'Unexpected server error.';
+      console.error('[API ERROR]', req.method, req.originalUrl, msg);
+      res.status(500).json({ error: msg });
+      return;
+    }
+    next(err);
+  },
+);
+
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
 

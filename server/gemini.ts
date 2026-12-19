@@ -346,10 +346,10 @@ You evaluate real web pages and copy strictly from the supplied HTML metrics, he
 Rules:
 - Score honestly on a realistic 0-100 scale. Do not inflate mediocre pages; genuinely crafted pages score 80-95, average pages 60-78, weak/cluttered/AI-slop pages 30-59.
 - Never invent telemetry numbers not present in the input. Cite real facts provided (missing alt tags, HTML size, H1 count, burstiness, cliche phrases, copy specificity).
-- Keep summaries direct, human, and practical—no corporate filler or buzzwords.
-- Give 3-4 concrete findings per pillar (mix of pass, warn, and fail matching the actual page facts) with practical one-line fix guidance.
-- In originality.sentences, evaluate 5-8 representative sentences taken directly from the visible page text. Flag generic/AI-sounding/boilerplate phrasing candidly and provide punchy human-voiced rewrites.
-- Keep output crisp and well-structured JSON matching the schema.`;
+- Keep summaries crisp (1 sentence each) and practical—no corporate filler or buzzwords.
+- Give 2-3 concrete findings per pillar (mix of pass, warn, and fail matching the actual page facts) with short one-line fix guidance.
+- In originality.sentences, evaluate 3-6 representative sentences taken directly from the visible page text. Flag generic/AI-sounding/boilerplate phrasing candidly and provide punchy human-voiced rewrites.
+- Keep output compact and well-structured JSON matching the schema.`;
 
   const isSpaShell =
     inputMode === 'url' &&
@@ -357,7 +357,7 @@ Rules:
     /<div[^>]+id=["'](root|app|__next|__nuxt)["']/i.test(htmlSnippet);
 
   const spaNote = isSpaShell
-    ? '\nNOTE: This URL returned a client-rendered SPA shell (<div id="root"></div>) with almost no server-rendered HTML text. Grade honestly based ONLY on the observable <head> tags, title, meta tags, fonts, stylesheets, scripts, and viewport. Clearly advise the user to paste the rendered HTML or visible copy for full UI/copy/originality grading.'
+    ? '\nNOTE: This URL returned a client-rendered SPA shell (<div id="root"></div>) with almost no server-rendered HTML text. Grade honestly based ONLY on the observable <head> tags, title, meta tags, fonts, stylesheets, scripts, and viewport. Mention that installing the PageLens Chrome Extension captures the full JS-rendered DOM automatically from the browser tab.'
     : '';
 
   const userPayload = `AUDIT MODE: ${inputMode}${spaNote}
