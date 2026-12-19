@@ -156,11 +156,19 @@ export default function App() {
         const snippet = rawText
           ? rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140)
           : '';
-        const msg =
-          (data && typeof data.error === 'string' && data.error) ||
-          (snippet
-            ? `Request failed (HTTP ${res.status}): ${snippet}`
-            : `Request failed with HTTP ${res.status}. Please try again.`);
+        if (data && typeof data.error === 'string') {
+          throw new Error(data.error);
+        }
+        if (res.status === 404) {
+          throw new Error(
+            `The grading backend endpoint (/api/grade) returned HTTP 404${
+              snippet ? ` ("${snippet}")` : ''
+            }. Refresh the live Development App preview or republish the app so the backend API server is running.`,
+          );
+        }
+        const msg = snippet
+          ? `Request failed (HTTP ${res.status}): ${snippet}`
+          : `Request failed with HTTP ${res.status}. Please try again.`;
         throw new Error(msg);
       }
       if (!data) {
