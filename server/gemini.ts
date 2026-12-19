@@ -43,12 +43,12 @@ async function createJsonInteraction<T>(opts: {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
+        model: 'gemini-3.5-flash-lite',
         system_instruction: opts.systemInstruction,
         input: opts.input,
         store: false,
         generation_config: {
-          thinking_level: opts.thinkingLevel ?? 'low',
+          thinking_level: opts.thinkingLevel ?? 'minimal',
         },
         response_format: {
           type: 'text',
@@ -351,7 +351,16 @@ Rules:
 - In originality.sentences, evaluate 5-8 representative sentences taken directly from the visible page text. Flag generic/AI-sounding/boilerplate phrasing candidly and provide punchy human-voiced rewrites.
 - Keep output crisp and well-structured JSON matching the schema.`;
 
-  const userPayload = `AUDIT MODE: ${inputMode}
+  const isSpaShell =
+    inputMode === 'url' &&
+    metrics.wordCount < 15 &&
+    /<div[^>]+id=["'](root|app|__next|__nuxt)["']/i.test(htmlSnippet);
+
+  const spaNote = isSpaShell
+    ? '\nNOTE: This URL returned a client-rendered SPA shell (<div id="root"></div>) with almost no server-rendered HTML text. Grade honestly based ONLY on the observable <head> tags, title, meta tags, fonts, stylesheets, scripts, and viewport. Clearly advise the user to paste the rendered HTML or visible copy for full UI/copy/originality grading.'
+    : '';
+
+  const userPayload = `AUDIT MODE: ${inputMode}${spaNote}
 TARGET: ${targetUrl || params.title || metrics.title}
 MEASURED METRICS:
 - Title: ${metrics.title}
@@ -382,7 +391,7 @@ HEADINGS SAMPLE:
 ${metrics.headingsSample.length ? metrics.headingsSample.join('\n') : '(no headings found)'}
 
 VISIBLE TEXT EXCERPT:
-${metrics.extractedText.slice(0, 4800) || '(little or no visible text)'}
+${metrics.extractedText.slice(0, 4800) || '(little or no visible text — client-rendered SPA shell)'}
 
 HTML STRUCTURE EXCERPT:
 ${htmlSnippet.slice(0, 2600)}`;
@@ -391,7 +400,7 @@ ${htmlSnippet.slice(0, 2600)}`;
     systemInstruction,
     input: userPayload,
     schema: WEBSITE_AUDIT_SCHEMA,
-    thinkingLevel: 'low',
+    thinkingLevel: 'minimal',
   });
 
   const metricMap = buildPillarMetricsMap(metrics);
@@ -554,7 +563,7 @@ ${text.slice(0, 9000)}`;
     systemInstruction,
     input: userPayload,
     schema: PLAGIARISM_SCHEMA,
-    thinkingLevel: 'low',
+    thinkingLevel: 'minimal',
   });
 
   return {

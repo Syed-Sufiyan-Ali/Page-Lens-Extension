@@ -73,13 +73,30 @@ export function OriginalityView({
           sourceLabel: (overrideLabel ?? sourceLabel).trim() || 'Pasted Copy',
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Could not analyze originality.');
+      const rawText = await res.text();
+      let data: Record<string, unknown> | null = null;
+      try {
+        data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null;
+      } catch {
+        data = null;
       }
-      setReport(data as OriginalityReport);
-      setSelectedId(data.sentences?.[0]?.id || null);
-      onReportGenerated(data as OriginalityReport);
+      if (!res.ok) {
+        const msg =
+          (data && typeof data.error === 'string' && data.error) ||
+          (res.status >= 500
+            ? 'The originality check timed out or hit a server error. Please try again.'
+            : 'Could not analyze originality.');
+        throw new Error(msg);
+      }
+      if (!data) {
+        throw new Error(
+          'Received an unexpected non-JSON response from the originality checker. Please try again.',
+        );
+      }
+      const reportData = data as unknown as OriginalityReport;
+      setReport(reportData);
+      setSelectedId(reportData.sentences?.[0]?.id || null);
+      onReportGenerated(reportData);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Originality check failed.');
     } finally {

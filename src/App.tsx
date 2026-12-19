@@ -145,11 +145,27 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Could not complete the audit.');
+      const rawText = await res.text();
+      let data: Record<string, unknown> | null = null;
+      try {
+        data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null;
+      } catch {
+        data = null;
       }
-      const audit = data as AuditRecord;
+      if (!res.ok) {
+        const msg =
+          (data && typeof data.error === 'string' && data.error) ||
+          (res.status >= 500
+            ? 'The grading request timed out or hit a server error. Please try again or paste the page HTML/copy.'
+            : 'Could not complete the audit.');
+        throw new Error(msg);
+      }
+      if (!data) {
+        throw new Error(
+          'Received an unexpected non-JSON response from the grader service. Please try again.',
+        );
+      }
+      const audit = data as unknown as AuditRecord;
       if (overrideSample) {
         audit.sampleId = overrideSample.id;
       }
