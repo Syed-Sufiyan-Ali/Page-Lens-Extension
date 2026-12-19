@@ -1,8 +1,9 @@
-import type { AuditRecord, OriginalityReport } from '../types/audit';
+import type { AuditRecord, BatchSession, OriginalityReport } from '../types/audit';
 import { scoreToGrade } from '../types/audit';
 
 const HISTORY_KEY = 'pagelens_audit_history_v1';
 const SOUND_KEY = 'pagelens_sound_enabled_v2';
+const BATCH_KEY = 'pagelens_batch_session_v1';
 
 export type HistoryItem = AuditRecord;
 
@@ -96,6 +97,34 @@ export function loadSoundEnabled(): boolean {
 export function saveSoundEnabled(enabled: boolean): void {
   try {
     localStorage.setItem(SOUND_KEY, String(enabled));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadBatchSession(): BatchSession | null {
+  try {
+    const raw = localStorage.getItem(BATCH_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as BatchSession;
+    if (!parsed || !Array.isArray(parsed.items)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveBatchSession(session: BatchSession): void {
+  try {
+    localStorage.setItem(BATCH_KEY, JSON.stringify(session));
+  } catch {
+    // Ignore storage quota issues cleanly
+  }
+}
+
+export function clearBatchSession(): void {
+  try {
+    localStorage.removeItem(BATCH_KEY);
   } catch {
     // ignore
   }

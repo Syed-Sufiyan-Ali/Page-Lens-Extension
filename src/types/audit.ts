@@ -155,6 +155,34 @@ export interface AuditRecord {
   sampleId?: string;
 }
 
+export interface SitemapParseResult {
+  source: string;
+  urls: string[];
+  totalFound: number;
+  isIndex: boolean;
+  childSitemaps: string[];
+}
+
+export type BatchItemStatus = 'queued' | 'scanning' | 'done' | 'error' | 'cancelled';
+
+export interface BatchJobItem {
+  id: string;
+  url: string;
+  status: BatchItemStatus;
+  audit?: AuditRecord;
+  error?: string;
+  startedAt?: string;
+  finishedAt?: string;
+}
+
+export interface BatchSession {
+  id: string;
+  label: string;
+  createdAt: string;
+  sourceType: 'urls' | 'sitemap-url' | 'sitemap-file';
+  items: BatchJobItem[];
+}
+
 export interface SampleSitePreset {
   id: string;
   name: string;

@@ -30,6 +30,13 @@ export function toneTextClass(score: number): string {
   return 'text-[#C81E3A]';
 }
 
+export function toneBarClass(score: number): string {
+  const tone = scoreTone(score);
+  if (tone === 'emerald') return 'bg-[#15803D]';
+  if (tone === 'amber') return 'bg-[#EA580C]';
+  return 'bg-[#C81E3A]';
+}
+
 export function toneLabel(score: number): string {
   if (score >= 86) return 'Strong';
   if (score >= 72) return 'Solid';

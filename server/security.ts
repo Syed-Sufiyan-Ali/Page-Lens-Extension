@@ -109,6 +109,41 @@ export async function safeFetchHtml(
   maxBytes = 2_000_000,
   timeoutMs = 12_000,
 ): Promise<{ html: string; finalUrl: string; statusCode: number; fetchTimeMs: number }> {
+  const result = await safeFetchText(rawUrl, {
+    maxBytes,
+    timeoutMs,
+    accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    allowedContentTypes: ['text/html', 'application/xhtml', 'text/plain'],
+    unexpectedTypeMessage: (ct) => `This link returned "${ct}" instead of a web page.`,
+  });
+  return {
+    html: result.text,
+    finalUrl: result.finalUrl,
+    statusCode: result.statusCode,
+    fetchTimeMs: result.fetchTimeMs,
+  };
+}
+
+export async function safeFetchText(
+  rawUrl: string,
+  opts: {
+    maxBytes?: number;
+    timeoutMs?: number;
+    accept?: string;
+    allowedContentTypes?: string[];
+    unexpectedTypeMessage?: (contentType: string) => string;
+  } = {},
+): Promise<{ text: string; finalUrl: string; statusCode: number; fetchTimeMs: number }> {
+  const maxBytes = opts.maxBytes ?? 2_000_000;
+  const timeoutMs = opts.timeoutMs ?? 12_000;
+  const allowedContentTypes = opts.allowedContentTypes ?? [
+    'application/xml',
+    'text/xml',
+    'text/plain',
+    'application/rss+xml',
+    'application/atom+xml',
+    'application/octet-stream',
+  ];
   const start = Date.now();
   let currentUrl = (await assertSafeExternalUrl(rawUrl)).toString();
 
@@ -124,7 +159,7 @@ export async function safeFetchHtml(
         headers: {
           'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          Accept: opts.accept ?? 'application/xml,text/xml,text/plain;q=0.9,*/*;q=0.8',
           'Accept-Language': 'en-US,en;q=0.9',
         },
       });
@@ -141,25 +176,27 @@ export async function safeFetchHtml(
 
       if (!response.ok) {
         throw new Error(
-          `The site responded with HTTP ${response.status}. Try pasting the page HTML or visible copy instead.`,
+          `The site responded with HTTP ${response.status}. Try pasting the page HTML or uploading the file directly.`,
         );
       }
 
       const contentType = (response.headers.get('content-type') || '').toLowerCase();
       if (
         contentType &&
-        !contentType.includes('text/html') &&
-        !contentType.includes('application/xhtml') &&
-        !contentType.includes('text/plain')
+        !allowedContentTypes.some((allowed) => contentType.includes(allowed))
       ) {
-        throw new Error(`This link returned "${contentType}" instead of a web page.`);
+        throw new Error(
+          opts.unexpectedTypeMessage
+            ? opts.unexpectedTypeMessage(contentType)
+            : `This link returned "${contentType}" instead of expected content.`,
+        );
       }
 
       const reader = response.body?.getReader();
       if (!reader) {
-        const html = await response.text();
+        const text = await response.text();
         return {
-          html: html.slice(0, maxBytes),
+          text: text.slice(0, maxBytes),
           finalUrl: currentUrl,
           statusCode: response.status,
           fetchTimeMs: Date.now() - start,
@@ -191,9 +228,9 @@ export async function safeFetchHtml(
         offset += slice.byteLength;
       }
 
-      const html = new TextDecoder('utf-8', { fatal: false }).decode(merged);
+      const text = new TextDecoder('utf-8', { fatal: false }).decode(merged);
       return {
-        html,
+        text,
         finalUrl: currentUrl,
         statusCode: response.status,
         fetchTimeMs: Date.now() - start,

@@ -8,6 +8,7 @@ import { analyzeTextSignals, extractPageMetrics } from './server/analyzer.ts';
 import { buildExtensionZipBuffer } from './server/extensionZip.ts';
 import { runPlagiarismAuditWithGemini, runWebsiteAuditWithGemini } from './server/gemini.ts';
 import { safeFetchHtml } from './server/security.ts';
+import { fetchSitemapUrls, parseSitemapXml } from './server/sitemap.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -128,6 +129,38 @@ app.post('/api/plagiarism', async (req, res) => {
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unable to complete originality check.';
     console.error('[POST /api/plagiarism]', message);
+    res.status(400).json({ error: message });
+  }
+});
+
+app.post('/api/sitemap', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const maxUrls =
+      typeof body.maxUrls === 'number' && Number.isFinite(body.maxUrls)
+        ? body.maxUrls
+        : 100;
+
+    if (typeof body.xml === 'string' && body.xml.trim().length > 0) {
+      const result = parseSitemapXml(body.xml.slice(0, 2_500_000), {
+        maxUrls,
+        source: typeof body.source === 'string' ? body.source.slice(0, 140) : 'Uploaded Sitemap',
+      });
+      res.json(result);
+      return;
+    }
+
+    const url = typeof body.url === 'string' ? body.url.trim() : '';
+    if (!url) {
+      res.status(400).json({ error: 'Enter a sitemap URL or upload a sitemap.xml file.' });
+      return;
+    }
+
+    const result = await fetchSitemapUrls(url, maxUrls);
+    res.json(result);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to parse sitemap XML.';
+    console.error('[POST /api/sitemap]', message);
     res.status(400).json({ error: message });
   }
 });

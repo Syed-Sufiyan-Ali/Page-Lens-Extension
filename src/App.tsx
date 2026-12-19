@@ -2,6 +2,7 @@ import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Download } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { AiStudioQuickFixModal } from './components/AiStudioQuickFixModal';
+import { BatchAuditView } from './components/BatchAuditView';
 import { ExtensionSimulator } from './components/ExtensionSimulator';
 import { HistoryView } from './components/HistoryView';
 import { InstallGuideView } from './components/InstallGuideView';
@@ -35,7 +36,7 @@ import type {
   SampleSitePreset,
 } from './types/audit';
 
-type AppView = 'home' | 'simulator' | 'originality' | 'history' | 'install';
+type AppView = 'home' | 'simulator' | 'batch' | 'originality' | 'history' | 'install';
 
 const SCAN_STAGES = [
   'Reading page markup...',
@@ -271,6 +272,7 @@ export default function App() {
   const navItems: Array<{ id: AppView; label: string }> = [
     { id: 'home', label: 'Home' },
     { id: 'simulator', label: 'Grader' },
+    { id: 'batch', label: 'Batch' },
     { id: 'originality', label: 'Originality' },
     { id: 'history', label: 'History' },
     { id: 'install', label: 'Install' },
@@ -484,6 +486,29 @@ export default function App() {
                     }}
                   />
                 )}
+              </motion.div>
+            )}
+
+            {view === 'batch' && (
+              <motion.div
+                key="view-batch"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.24, ease: EASE_EDITORIAL }}
+                className="mx-auto w-full max-w-[1380px] px-5 py-8 sm:px-8"
+              >
+                <BatchAuditView
+                  soundEnabled={soundEnabled}
+                  onNotify={showToast}
+                  onAuditCompleted={(audit) => {
+                    const nextHistory = appendAuditToHistory(audit);
+                    setHistory(nextHistory);
+                  }}
+                  onInspectAudit={(audit) => {
+                    handleOpenHistoryItem(audit);
+                  }}
+                />
               </motion.div>
             )}
 
