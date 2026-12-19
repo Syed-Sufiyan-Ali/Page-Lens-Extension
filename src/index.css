@@ -1,0 +1,84 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: #FAF7F4;
+  --color-canvas-soft: #F3ECE5;
+  --color-border-warm: #E8DDD3;
+  --color-border-strong: #D6C7B9;
+  --color-sunset: #EA580C;
+  --color-sunset-bright: #F97316;
+  --color-sunset-deep: #C2410C;
+  --color-amber-warm: #F59E0B;
+  --color-peach-soft: #FFF1E6;
+  --color-ink: #1B1918;
+  --color-ink-muted: #5F5650;
+  --color-ink-subtle: #82776F;
+  --color-signal-emerald: #15803D;
+  --color-signal-amber: #B45309;
+  --color-signal-crimson: #C81E3A;
+}
+
+@layer base {
+  html {
+    background-color: #FAF7F4;
+    color: #1B1918;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    overflow-x: clip;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+    letter-spacing: -0.015em;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  *:focus-visible {
+    outline: 2px solid #EA580C;
+    outline-offset: 2px;
+  }
+}
+
+/* Warm sand scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #F3ECE5;
+}
+::-webkit-scrollbar-thumb {
+  background: #D6C7B9;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #BFAEA0;
+}
+
+/* Fine architectural grid on the warm ivory stage */
+.workbench-grid {
+  background-color: #FAF4EE;
+  background-image: radial-gradient(rgba(234, 88, 12, 0.11) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

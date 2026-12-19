@@ -1,0 +1,309 @@
+import * as cheerio from 'cheerio';
+import type { ExtractedPageMetrics } from '../src/types/audit.ts';
+
+const AI_CLICHE_PATTERNS = [
+  'delve into',
+  'in today\'s fast-paced',
+  'digital landscape',
+  'ever-evolving',
+  'tapestry',
+  'unleash',
+  'unlock the power',
+  'unlock your',
+  'elevate your',
+  'seamlessly',
+  'game-changer',
+  'game changer',
+  'cutting-edge',
+  'revolutionary',
+  'testament to',
+  'beacon of',
+  'embark on',
+  'foster a',
+  'holistic',
+  'synergy',
+  'robust solution',
+  'empower your',
+  'empowering',
+  'transformative',
+  'paradigm shift',
+  'harness the power',
+  'navigate the complexities',
+  'comprehensive suite',
+  'at the forefront',
+  'realm of',
+  'it is important to note',
+  'in conclusion',
+  'furthermore,',
+  'moreover,',
+  'stands as a',
+  'meticulously crafted',
+  'curated experience',
+  'leverage',
+  'spearhead',
+  'beacon',
+  'vibrant',
+  'bustling',
+  'paramount',
+];
+
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'that', 'this', 'with', 'you', 'your', 'are', 'from',
+  'have', 'has', 'was', 'were', 'been', 'will', 'would', 'could', 'should',
+  'into', 'about', 'more', 'than', 'then', 'them', 'they', 'their', 'our',
+  'not', 'but', 'all', 'can', 'who', 'what', 'when', 'where', 'how', 'why',
+  'its', 'out', 'also', 'just', 'one', 'two', 'get', 'use', 'any', 'new',
+]);
+
+export function analyzeTextSignals(rawText: string): {
+  wordCount: number;
+  avgSentenceLength: number;
+  burstinessRatio: number;
+  lexicalDiversity: number;
+  clicheHits: string[];
+  repeatedPhrases: string[];
+  sentences: string[];
+} {
+  const cleaned = rawText.replace(/\s+/g, ' ').trim();
+  if (!cleaned) {
+    return {
+      wordCount: 0,
+      avgSentenceLength: 0,
+      burstinessRatio: 0,
+      lexicalDiversity: 0,
+      clicheHits: [],
+      repeatedPhrases: [],
+      sentences: [],
+    };
+  }
+
+  const words = cleaned
+    .toLowerCase()
+    .replace(/[^a-z0-9'\s-]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 0);
+
+  const wordCount = words.length;
+  const uniqueWords = new Set(words);
+  const lexicalDiversity = wordCount > 0 ? Math.round((uniqueWords.size / wordCount) * 100) : 0;
+
+  const sentences = cleaned
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 18);
+
+  const sentenceLengths = sentences.map((s) => s.split(/\s+/).filter(Boolean).length);
+  const avgSentenceLength =
+    sentenceLengths.length > 0
+      ? Number(
+          (sentenceLengths.reduce((acc, v) => acc + v, 0) / sentenceLengths.length).toFixed(1),
+        )
+      : 0;
+
+  let burstinessRatio = 0;
+  if (sentenceLengths.length >= 2 && avgSentenceLength > 0) {
+    const variance =
+      sentenceLengths.reduce((acc, len) => acc + (len - avgSentenceLength) ** 2, 0) /
+      sentenceLengths.length;
+    const stdDev = Math.sqrt(variance);
+    // Normalized burstiness (0–100 scale, higher = more human rhythm variation)
+    burstinessRatio = Math.min(100, Math.round((stdDev / avgSentenceLength) * 125));
+  }
+
+  const lowerText = cleaned.toLowerCase();
+  const clicheHits = AI_CLICHE_PATTERNS.filter((phrase) => lowerText.includes(phrase));
+
+  // Find repeated 3-grams excluding all-stopword noise
+  const trigramCounts = new Map<string, number>();
+  for (let i = 0; i <= words.length - 3; i++) {
+    const w1 = words[i];
+    const w2 = words[i + 1];
+    const w3 = words[i + 2];
+    const meaningful = [w1, w2, w3].filter((w) => w.length > 2 && !STOP_WORDS.has(w));
+    if (meaningful.length < 2) continue;
+    const gram = `${w1} ${w2} ${w3}`;
+    trigramCounts.set(gram, (trigramCounts.get(gram) || 0) + 1);
+  }
+
+  const repeatedPhrases = Array.from(trigramCounts.entries())
+    .filter(([, count]) => count >= 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([phrase, count]) => `${phrase} (${count}x)`);
+
+  return {
+    wordCount,
+    avgSentenceLength,
+    burstinessRatio,
+    lexicalDiversity,
+    clicheHits: clicheHits.slice(0, 12),
+    repeatedPhrases,
+    sentences: sentences.slice(0, 40),
+  };
+}
+
+export function extractPageMetrics(
+  html: string,
+  fetchTimeMs = 0,
+  statusCode?: number,
+  fallbackTitle = 'Untitled Snapshot',
+): ExtractedPageMetrics {
+  const $ = cheerio.load(html);
+  const htmlBytes = Buffer.byteLength(html, 'utf8');
+
+  const title = $('title').first().text().trim() || fallbackTitle;
+  const metaDescription = $('meta[name="description"]').attr('content')?.trim() || '';
+  const lang = $('html').attr('lang')?.trim() || '';
+  const hasViewport = $('meta[name="viewport"]').length > 0;
+  const hasCanonical = $('link[rel="canonical"]').length > 0;
+  const hasOpenGraph =
+    $('meta[property="og:title"]').length > 0 || $('meta[property="og:description"]').length > 0;
+
+  const domNodes = $('*').length;
+  let maxDomDepth = 0;
+  $('*').each((_, el) => {
+    const depth = $(el).parents().length;
+    if (depth > maxDomDepth) maxDomDepth = depth;
+  });
+
+  const scripts = $('script');
+  const scriptCount = scripts.length;
+  const externalScripts = scripts.filter((_, el) => Boolean($(el).attr('src'))).length;
+  const stylesheetCount = $('link[rel="stylesheet"]').length;
+  const inlineStyleBlocks = $('style').length;
+
+  const imgs = $('img');
+  const imageCount = imgs.length;
+  let imagesMissingAlt = 0;
+  let imagesLazyLoaded = 0;
+  imgs.each((_, el) => {
+    const alt = $(el).attr('alt');
+    if (alt === undefined) {
+      imagesMissingAlt++;
+    }
+    if ($(el).attr('loading')?.toLowerCase() === 'lazy') {
+      imagesLazyLoaded++;
+    }
+  });
+
+  const h1Count = $('h1').length;
+  const headings = $('h1, h2, h3, h4, h5, h6');
+  const headingCount = headings.length;
+  const headingsSample: string[] = [];
+  let prevLevel = 0;
+  let headingSkips = 0;
+
+  headings.each((_, el) => {
+    const tag = (el.tagName || '').toLowerCase();
+    const level = Number(tag.slice(1)) || 0;
+    const text = $(el).text().replace(/\s+/g, ' ').trim();
+    if (text && headingsSample.length < 14) {
+      headingsSample.push(`${tag.toUpperCase()}: ${text.slice(0, 90)}`);
+    }
+    if (prevLevel > 0 && level > prevLevel + 1) {
+      headingSkips++;
+    }
+    if (level > 0) prevLevel = level;
+  });
+
+  const landmarkTags = ['header', 'nav', 'main', 'footer', 'aside'];
+  const landmarks = landmarkTags.filter((tag) => $(tag).length > 0);
+
+  const inputs = $('input, select, textarea').filter((_, el) => {
+    const type = ($(el).attr('type') || '').toLowerCase();
+    return type !== 'hidden' && type !== 'submit' && type !== 'button' && type !== 'reset';
+  });
+  const formInputs = inputs.length;
+  let inputsMissingLabel = 0;
+  inputs.each((_, el) => {
+    const $el = $(el);
+    const id = $el.attr('id');
+    const ariaLabel = $el.attr('aria-label') || $el.attr('aria-labelledby');
+    const hasWrappingLabel = $el.closest('label').length > 0;
+    const hasForLabel = id ? $(`label[for="${id.replace(/"/g, '\\"')}"]`).length > 0 : false;
+    if (!ariaLabel && !hasWrappingLabel && !hasForLabel) {
+      inputsMissingLabel++;
+    }
+  });
+
+  const links = $('a');
+  const buttons = $('button');
+  let emptyInteractiveCount = 0;
+  links.each((_, el) => {
+    const $el = $(el);
+    const txt = $el.text().trim();
+    const aria = ($el.attr('aria-label') || $el.attr('title') || '').trim();
+    const imgAlt = $el.find('img[alt]').attr('alt')?.trim() || '';
+    if (!txt && !aria && !imgAlt) emptyInteractiveCount++;
+  });
+  buttons.each((_, el) => {
+    const $el = $(el);
+    const txt = $el.text().trim();
+    const aria = ($el.attr('aria-label') || $el.attr('title') || '').trim();
+    if (!txt && !aria) emptyInteractiveCount++;
+  });
+
+  const hasSkipLink = $('a[href^="#"]').filter((_, el) => {
+    return /skip/i.test($(el).text());
+  }).length > 0;
+
+  let ariaAttributeCount = 0;
+  $('*').each((_, el) => {
+    if (el.type !== 'tag') return;
+    const attrs = el.attribs || {};
+    for (const key of Object.keys(attrs)) {
+      if (key.startsWith('aria-') || key === 'role') {
+        ariaAttributeCount++;
+      }
+    }
+  });
+
+  // Clone body and remove non-visible script/style/svg before extracting prose
+  const $copy = cheerio.load(html);
+  $copy('script, style, noscript, svg, template').remove();
+  const extractedText = ($copy('body').text() || $copy.text())
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const textStats = analyzeTextSignals(extractedText);
+
+  return {
+    title,
+    metaDescription,
+    lang,
+    hasViewport,
+    hasCanonical,
+    hasOpenGraph,
+    htmlBytes,
+    wordCount: textStats.wordCount,
+    domNodes,
+    maxDomDepth,
+    scriptCount,
+    externalScripts,
+    stylesheetCount,
+    inlineStyleBlocks,
+    imageCount,
+    imagesMissingAlt,
+    imagesLazyLoaded,
+    h1Count,
+    headingCount,
+    headingSkips,
+    landmarks,
+    formInputs,
+    inputsMissingLabel,
+    linkCount: links.length,
+    buttonCount: buttons.length,
+    emptyInteractiveCount,
+    hasSkipLink,
+    ariaAttributeCount,
+    avgSentenceLength: textStats.avgSentenceLength,
+    burstinessRatio: textStats.burstinessRatio,
+    lexicalDiversity: textStats.lexicalDiversity,
+    clicheHits: textStats.clicheHits,
+    repeatedPhrases: textStats.repeatedPhrases,
+    headingsSample,
+    extractedText: extractedText.slice(0, 12000),
+    fetchTimeMs,
+    statusCode,
+  };
+}

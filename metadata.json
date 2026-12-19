@@ -1,0 +1,6 @@
+{
+  "name": "PageLens",
+  "description": "Chrome extension website grader and AI originality checker scoring UI/UX, practicality, aesthetics, performance, and accessibility with a live simulator and downloadable Manifest V3 package.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
