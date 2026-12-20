@@ -259,6 +259,17 @@ export function BatchAuditView({
         data = null;
       }
       if (!res.ok) {
+        if (res.status === 422 && data && data.status === 'needs-rendering') {
+          return {
+            ...item,
+            status: 'needs-rendering',
+            error:
+              typeof data.message === 'string'
+                ? data.message
+                : 'Client-rendered SPA shell (<15 words). Use the PageLens Chrome Extension.',
+            finishedAt: new Date().toISOString(),
+          };
+        }
         const msg =
           data && typeof data.error === 'string'
             ? data.error
@@ -1096,6 +1107,12 @@ export function BatchAuditView({
                             <span className="inline-flex items-center gap-1.5 font-medium text-[#15803D]">
                               <CheckCircle2 className="h-3.5 w-3.5" />
                               Done
+                            </span>
+                          )}
+                          {item.status === 'needs-rendering' && (
+                            <span className="inline-flex items-center gap-1.5 font-medium text-[#9A5A13]">
+                              <AlertCircle className="h-3.5 w-3.5" />
+                              Needs Ext.
                             </span>
                           )}
                           {item.status === 'error' && (

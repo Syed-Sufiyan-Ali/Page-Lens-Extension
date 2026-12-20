@@ -3,26 +3,133 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PageLens — Website Grader & AI Originality Extension</title>
+
+    <!-- Primary SEO Metadata -->
+    <title>PageLens – Website Grader & AI Originality Checker</title>
     <meta
       name="description"
-      content="Grade any website across UI/UX, practicality, aesthetics, performance, and accessibility, run an AI plagiarism and originality check, and download the real Manifest V3 Chrome extension."
+      content="Grade any website across UI/UX, practicality, aesthetics, performance, and accessibility. Run batch sitemap audits and AI originality checks with PageLens."
     />
-    <meta property="og:title" content="PageLens — Website Grader & AI Originality Extension" />
+    <meta
+      name="keywords"
+      content="website grader, site audit tool, AI originality checker, AI writing detector, sitemap batch audit, Chrome extension website checker, UX accessibility grader, page speed audit"
+    />
+    <meta name="author" content="PageLens" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <meta name="theme-color" content="#141312" />
+    <meta name="color-scheme" content="light" />
+
+    <!--
+      Google Search Console verification:
+      Replace PASTE_GOOGLE_SEARCH_CONSOLE_TOKEN below with the exact content value
+      from Google Search Console (Settings -> Ownership verification -> HTML tag),
+      then uncomment the tag and redeploy.
+    -->
+    <!-- <meta name="google-site-verification" content="PASTE_GOOGLE_SEARCH_CONSOLE_TOKEN" /> -->
+
+    <!-- Icons & Web App Manifest -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- OpenGraph Social Cards -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PageLens" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="PageLens – Website Grader & AI Originality Checker" />
     <meta
       property="og:description"
-      content="Grade any website across UI/UX, practicality, aesthetics, performance, and accessibility, run an AI plagiarism and originality check, and download the real Manifest V3 Chrome extension."
+      content="Grade any website across UI/UX, practicality, aesthetics, performance, and accessibility. Run batch sitemap audits and AI originality checks with PageLens."
     />
-    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/og-image.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="720" />
+    <meta
+      property="og:image:alt"
+      content="PageLens precision optical aperture mark on crisp editorial paper"
+    />
+
+    <!-- Twitter / X Cards -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="PageLens – Website Grader & AI Originality Checker" />
+    <meta
+      name="twitter:description"
+      content="Grade any website across UI/UX, practicality, aesthetics, performance, and accessibility. Run batch sitemap audits and AI originality checks with PageLens."
+    />
+    <meta name="twitter:image" content="/og-image.jpg" />
+    <meta
+      name="twitter:image:alt"
+      content="PageLens precision optical aperture mark on crisp editorial paper"
+    />
+
+    <!-- Fonts: Editorial Serif + Neo-Grotesque Sans + Tabular Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
+
+    <!-- Schema.org Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "name": "PageLens",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "All",
+            "description": "Grade any website across UI/UX, practicality, aesthetics, performance, and accessibility. Run batch sitemap XML audits, check copy for AI clichés, and download the Manifest V3 Chrome extension.",
+            "featureList": [
+              "Five-pillar website grader (UI/UX, Practicality, Aesthetics, Performance, Accessibility)",
+              "AI originality and sentence-level rewrite checker",
+              "Batch auditing from multiple URLs or sitemap.xml",
+              "Downloadable Manifest V3 Chrome extension package",
+              "Local scan history with CSV, JSON, and Markdown exports"
+            ],
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What does PageLens grade on a website?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "PageLens evaluates websites across five pillars: UI/UX clarity, practicality, aesthetics, performance, and accessibility, alongside an AI originality check on page copy."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I audit an entire website at once?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Open the Batch tab to paste multiple URLs or upload or fetch a sitemap.xml file to grade up to 25 pages per run and export the results as CSV or JSON."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Where is my audit history stored?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Audit history and batch sessions are stored privately inside your browser's local storage with no account required."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
-  <body class="bg-[#FAF7F4] text-[#1B1918] antialiased selection:bg-[#F97316]/22 selection:text-[#1B1918]">
+  <body class="bg-[#F8F7F4] text-[#141312] antialiased selection:bg-[#EA580C]/20 selection:text-[#141312]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

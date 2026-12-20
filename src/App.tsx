@@ -1,5 +1,5 @@
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { Download } from 'lucide-react';
+import { ChevronUp, Download, Menu } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { AiStudioQuickFixModal } from './components/AiStudioQuickFixModal';
 import { BatchAuditView } from './components/BatchAuditView';
@@ -22,12 +22,15 @@ import { playCopyPop, playMechanicalReload, playScanComplete, playTick } from '.
 import {
   appendAuditToHistory,
   clearHistory,
+  createOriginalityRecord,
+  fetchServerHistory,
   loadHistory,
   loadSoundEnabled,
+  mergeHistoryLists,
   removeHistoryItem,
   saveSoundEnabled,
-  wrapOriginalityAsRecord,
 } from './lib/storage';
+import type { StoredHistoryItem } from './lib/storage';
 import type {
   AuditRecord,
   InputMode,
@@ -55,22 +58,42 @@ export default function App() {
   const [selectedSample, setSelectedSample] = useState<SampleSitePreset | null>(SAMPLE_SITES[0]);
   const [selectedPillar, setSelectedPillar] = useState<PillarId>('uiux');
 
-  const [history, setHistory] = useState<AuditRecord[]>(() => loadHistory());
+  const [history, setHistory] = useState<StoredHistoryItem[]>(() => loadHistory());
+  const [storageBackend, setStorageBackend] = useState<'supabase' | 'memory' | 'offline'>('offline');
   const [activeAudit, setActiveAudit] = useState<AuditRecord | null>(() => {
     const initial = loadHistory();
-    return initial.find((i) => i.type === 'full') || null;
+    return initial.find((i): i is AuditRecord => i.type === 'full') || null;
+  });
+  const [activeOriginality, setActiveOriginality] = useState<OriginalityReport | null>(() => {
+    const initial = loadHistory();
+    const first = initial[0];
+    return first ? first.originality : null;
   });
 
   const [isScanning, setIsScanning] = useState(false);
   const [scanStepLabel, setScanStepLabel] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [needsRenderingInfo, setNeedsRenderingInfo] = useState<{
+    message: string;
+    recommendation: string;
+    url?: string;
+  } | null>(null);
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundEnabled());
   const [toast, setToast] = useState<string | null>(null);
   const [quickFixModalOpen, setQuickFixModalOpen] = useState(false);
+  const [headerCollapsed, setHeaderCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('pagelens_header_collapsed_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [scrollHidden, setScrollHidden] = useState(false);
 
   const toastTimer = useRef<number | null>(null);
   const stageTimer = useRef<number | null>(null);
+  const lastScrollY = useRef(0);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -80,11 +103,98 @@ export default function App() {
   };
 
   useEffect(() => {
+    let active = true;
+    fetchServerHistory(50).then(({ items, storageBackend: backend }) => {
+      if (!active) return;
+      setStorageBackend(backend);
+      if (items.length > 0) {
+        setHistory((prev) => mergeHistoryLists(prev, items));
+      }
+    });
     return () => {
+      active = false;
       if (toastTimer.current) window.clearTimeout(toastTimer.current);
       if (stageTimer.current) window.clearInterval(stageTimer.current);
     };
   }, []);
+
+  // Keep canonical, og:url, and social share image URLs absolute for crawlers
+  useEffect(() => {
+    const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
+    const absoluteOgImage = `${window.location.origin}/og-image.jpg`;
+
+    let canonicalEl = document.querySelector('link[rel="canonical"]');
+    if (!canonicalEl) {
+      canonicalEl = document.createElement('link');
+      canonicalEl.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonicalEl);
+    }
+    canonicalEl.setAttribute('href', canonicalUrl);
+
+    let ogUrl = document.querySelector('meta[property="og:url"]');
+    if (!ogUrl) {
+      ogUrl = document.createElement('meta');
+      ogUrl.setAttribute('property', 'og:url');
+      document.head.appendChild(ogUrl);
+    }
+    ogUrl.setAttribute('content', canonicalUrl);
+
+    const ogImg = document.querySelector('meta[property="og:image"]');
+    if (ogImg) ogImg.setAttribute('content', absoluteOgImage);
+    const twImg = document.querySelector('meta[name="twitter:image"]');
+    if (twImg) twImg.setAttribute('content', absoluteOgImage);
+  }, []);
+
+  // Sync per-view document title for clean navigation clarity
+  useEffect(() => {
+    const titles: Record<AppView, string> = {
+      home: 'PageLens – Website Grader & AI Originality Checker',
+      simulator: 'Live Website Grader | PageLens',
+      batch: 'Batch Sitemap Audit | PageLens',
+      originality: 'AI Originality Checker | PageLens',
+      history: 'Audit History | PageLens',
+      install: 'Install Chrome Extension | PageLens',
+    };
+    document.title = titles[view];
+  }, [view]);
+
+  // Smooth scroll-aware auto-collapse (GPU transform only, zero layout shift)
+  useEffect(() => {
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        const y = window.scrollY;
+        const delta = y - lastScrollY.current;
+        if (y < 48) {
+          setScrollHidden(false);
+        } else if (delta > 8 && y > 120) {
+          setScrollHidden(true);
+        } else if (delta < -6) {
+          setScrollHidden(false);
+        }
+        lastScrollY.current = y;
+        ticking = false;
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const toggleHeaderCollapsed = () => {
+    playTick(soundEnabled);
+    setHeaderCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('pagelens_header_collapsed_v1', String(next));
+      } catch {
+        // ignore
+      }
+      if (!next) setScrollHidden(false);
+      return next;
+    });
+  };
 
   const toggleSound = () => {
     setSoundEnabled((prev) => {
@@ -97,6 +207,7 @@ export default function App() {
 
   const handleRunScan = async (overrideSample?: SampleSitePreset) => {
     setErrorMessage(null);
+    setNeedsRenderingInfo(null);
     let payload: Record<string, string>;
 
     if (overrideSample) {
@@ -156,6 +267,21 @@ export default function App() {
         data = null;
       }
       if (!res.ok) {
+        if (res.status === 422 && data && data.status === 'needs-rendering') {
+          setNeedsRenderingInfo({
+            message:
+              typeof data.message === 'string'
+                ? data.message
+                : 'This page returned a client-rendered SPA shell with fewer than 15 visible words.',
+            recommendation:
+              typeof data.recommendation === 'string'
+                ? data.recommendation
+                : 'Use the PageLens Chrome Extension to capture the rendered DOM and computed styles.',
+            url: typeof data.url === 'string' ? data.url : undefined,
+          });
+          setErrorMessage(null);
+          return;
+        }
         const snippet = rawText
           ? rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140)
           : '';
@@ -190,6 +316,7 @@ export default function App() {
         audit.sampleId = overrideSample.id;
       }
       setActiveAudit(audit);
+      setActiveOriginality(audit.originality);
       setSelectedPillar('uiux');
       const nextHistory = appendAuditToHistory(audit);
       setHistory(nextHistory);
@@ -237,22 +364,21 @@ export default function App() {
   };
 
   const handleOriginalityGenerated = (report: OriginalityReport) => {
-    const wrapped = wrapOriginalityAsRecord(report);
-    const next = appendAuditToHistory(wrapped);
+    const record = createOriginalityRecord(report);
+    const next = appendAuditToHistory(record);
     setHistory(next);
-    if (!activeAudit) {
-      setActiveAudit(wrapped);
-    }
+    setActiveOriginality(report);
     playScanComplete(soundEnabled, report.originalityScore >= 72);
-    showToast(`Originality score: ${report.originalityScore}% (${report.verdict})`);
+    showToast(`Originality heuristic: ${report.originalityScore}% (${report.verdict})`);
   };
 
-  const handleOpenHistoryItem = (item: AuditRecord) => {
+  const handleOpenHistoryItem = (item: StoredHistoryItem) => {
     playTick(soundEnabled);
-    setActiveAudit(item);
+    setActiveOriginality(item.originality);
     if (item.type === 'originality') {
       setView('originality');
     } else {
+      setActiveAudit(item);
       const matchedSample = item.sampleId
         ? SAMPLE_SITES.find((s) => s.id === item.sampleId) || null
         : null;
@@ -283,23 +409,60 @@ export default function App() {
     (inputMode === 'url' && urlInput.trim()) ||
     (inputMode === 'html' ? 'local://html-snapshot' : 'local://copy-draft');
 
+  const isHeaderHidden = headerCollapsed || scrollHidden;
+
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#FAF7F4] text-[#1B1918] flex flex-col">
-        {/* Strict 3-Zone Top Bar Contract */}
-        <header className="sticky top-0 z-30 border-b border-[#E8DDD3] bg-[#FAF7F4]/98 transform-gpu">
-          <div className="mx-auto flex h-16 max-w-[1380px] items-center justify-between gap-8 px-5 sm:px-8">
-            {/* Zone 1: Brand wordmark only (single line) */}
+      <div className="min-h-screen bg-[#F8F7F4] text-[#141312] flex flex-col">
+        {/* Compact floating reopen tab shown whenever header is collapsed or scrolled away */}
+        <AnimatePresence>
+          {isHeaderHidden && (
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.18, ease: EASE_EDITORIAL }}
+              onClick={() => {
+                playTick(soundEnabled);
+                setScrollHidden(false);
+                if (headerCollapsed) {
+                  setHeaderCollapsed(false);
+                  try {
+                    localStorage.setItem('pagelens_header_collapsed_v1', 'false');
+                  } catch {
+                    // ignore
+                  }
+                }
+              }}
+              aria-label="Show navigation header"
+              title="Show navigation header"
+              className="fixed top-3 right-4 z-40 flex items-center gap-1.5 rounded-lg border border-[#D6D3CC] bg-[#FFFFFF]/95 px-3 py-2 text-xs font-medium text-[#141312] shadow-[0_6px_18px_-8px_rgba(20,19,18,0.18)] hover:border-[#141312] whitespace-nowrap cursor-pointer transform-gpu"
+            >
+              <Menu className="h-3.5 w-3.5" />
+              <span>Menu</span>
+            </motion.button>
+          )}
+        </AnimatePresence>
+
+        {/* Collapsible 3-Zone Top Bar — translates smoothly on GPU transform */}
+        <header
+          className={`sticky top-0 z-30 border-b border-[#E4E2DD] bg-[#F8F7F4] transition-transform duration-200 ease-out will-change-transform transform-gpu ${
+            isHeaderHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
+          }`}
+        >
+          <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-8 px-5 sm:px-8">
+            {/* Zone 1: Brand wordmark only */}
             <button
               type="button"
               onClick={() => navigate('home')}
-              className="flex items-center gap-2.5 font-display text-xl font-bold tracking-tight text-[#C2410C] whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center gap-2 font-display text-lg font-semibold tracking-tight text-[#141312] whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <ApertureMark size={26} />
+              <ApertureMark size={22} />
               <span>PageLens</span>
             </button>
 
-            {/* Zone 2: 5 clean single-line nav links */}
+            {/* Zone 2: Clean single-line typography nav links */}
             <nav className="hidden md:flex items-center gap-7" aria-label="Primary navigation">
               {navItems.map((item) => {
                 const active = view === item.id;
@@ -308,8 +471,8 @@ export default function App() {
                     key={item.id}
                     type="button"
                     onClick={() => navigate(item.id)}
-                    className={`relative py-1.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      active ? 'text-[#C2410C]' : 'text-[#5F5650] hover:text-[#1B1918]'
+                    className={`relative py-1.5 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active ? 'text-[#141312]' : 'text-[#57534E] hover:text-[#141312]'
                     }`}
                   >
                     {item.label}
@@ -317,7 +480,7 @@ export default function App() {
                       <motion.span
                         layoutId="topNavUnderline"
                         transition={SPRING_CRISP}
-                        className="absolute inset-x-0 -bottom-[17px] h-[2px] bg-[#EA580C]"
+                        className="absolute inset-x-0 -bottom-[14px] h-[2px] bg-[#EA580C]"
                       />
                     )}
                   </button>
@@ -325,45 +488,54 @@ export default function App() {
               })}
             </nav>
 
-            {/* Zone 3: Single primary action */}
-            <div className="shrink-0">
+            {/* Zone 3: Primary action + header collapse control */}
+            <div className="flex items-center gap-2 shrink-0">
               <MagneticButton
                 type="button"
                 onClick={() => handleDownloadZip(false)}
                 disabled={isDownloadingZip}
-                className="rounded-lg bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#F97316] px-4 py-2 text-xs font-semibold text-[#FFFFFF] shadow-[0_8px_20px_-10px_rgba(234,88,12,0.55)] transition-all hover:brightness-105 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                className="rounded-lg bg-[#141312] px-3.5 py-2 text-xs font-medium text-[#FFFFFF] transition-colors hover:bg-[#292524] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>{isDownloadingZip ? 'Building...' : 'Download ZIP'}</span>
               </MagneticButton>
+              <button
+                type="button"
+                onClick={toggleHeaderCollapsed}
+                aria-label="Collapse header bar"
+                title="Collapse header for more reading space"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E4E2DD] bg-[#FFFFFF] text-[#57534E] transition-colors hover:border-[#141312] hover:text-[#141312] shrink-0 cursor-pointer"
+              >
+                <ChevronUp className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
+
+          {/* Mobile Sub-Navigation tucked inside collapsible header */}
+          <nav
+            className="flex md:hidden items-center gap-1 overflow-x-auto border-t border-[#E4E2DD] bg-[#F1EFEA] px-4 py-1.5"
+            aria-label="Mobile navigation"
+          >
+            {navItems.map((item) => {
+              const active = view === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setView(item.id)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'bg-[#141312] text-[#FFFFFF]'
+                      : 'text-[#57534E] hover:text-[#141312]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
           <ScrollProgressRule />
         </header>
-
-        {/* Mobile Sub-Navigation */}
-        <nav
-          className="flex md:hidden items-center gap-1 overflow-x-auto border-b border-[#E8DDD3] bg-[#F3ECE5] px-4 py-2"
-          aria-label="Mobile navigation"
-        >
-          {navItems.map((item) => {
-            const active = view === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setView(item.id)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                  active
-                    ? 'bg-[#EA580C] text-[#FAF7F4]'
-                    : 'text-[#5F5650] hover:text-[#1B1918]'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
 
         {/* Main Workspace Viewport — Home renders full-bleed, tool views sit inside 1380px workbench */}
         <main className="flex-1 w-full">
@@ -414,6 +586,41 @@ export default function App() {
                     Share & Chrome Store steps
                   </button>
                 </div>
+
+                {needsRenderingInfo && (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#9A5A13]/35 bg-[#FFF9F2] px-5 py-4 text-sm text-[#4A3828]"
+                  >
+                    <div className="space-y-1 max-w-3xl">
+                      <div className="font-semibold text-[#141312]">
+                        Client-rendered SPA shell detected — not scored
+                      </div>
+                      <p className="text-xs leading-relaxed">
+                        {needsRenderingInfo.message} {needsRenderingInfo.recommendation}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setView('install')}
+                        className="rounded-lg bg-[#141312] px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-[#292524] cursor-pointer"
+                      >
+                        Install Extension
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNeedsRenderingInfo(null);
+                          setInputMode('html');
+                        }}
+                        className="rounded-lg border border-[#D6D3CC] bg-[#FFFFFF] px-3.5 py-2 text-xs font-medium text-[#141312] hover:border-[#141312] cursor-pointer"
+                      >
+                        Paste Rendered HTML
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Primary Simulator Split */}
                 <div
@@ -522,7 +729,7 @@ export default function App() {
                 className="mx-auto w-full max-w-[1380px] px-5 py-8 sm:px-8"
               >
                 <OriginalityView
-                  initialReport={activeAudit?.originality || null}
+                  initialReport={activeOriginality}
                   onReportGenerated={handleOriginalityGenerated}
                   onCopySuccess={showToast}
                 />
@@ -540,12 +747,13 @@ export default function App() {
               >
                 <HistoryView
                   items={history}
+                  storageBackend={storageBackend}
                   onOpenAudit={handleOpenHistoryItem}
                   onDeleteItem={(id) => {
                     const next = removeHistoryItem(id);
                     setHistory(next);
                     if (activeAudit?.id === id) {
-                      setActiveAudit(next[0] || null);
+                      setActiveAudit(next.find((i): i is AuditRecord => i.type === 'full') || null);
                     }
                     showToast('Removed scan from history');
                   }}
@@ -553,6 +761,7 @@ export default function App() {
                     clearHistory();
                     setHistory([]);
                     setActiveAudit(null);
+                    setActiveOriginality(null);
                   }}
                   onGoToSimulator={() => setView('simulator')}
                   onNotify={showToast}
@@ -578,22 +787,29 @@ export default function App() {
           </AnimatePresence>
         </main>
 
-        {/* Quiet Footer */}
-        <footer className={`border-t border-[#E8DDD3] bg-[#FAF7F4] py-6 ${view === 'home' ? '' : 'mt-8'}`}>
-          <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-4 px-5 text-xs text-[#82776F] sm:px-8">
-            <span>PageLens · Manifest V3 Chrome Extension & Editorial Web Grader</span>
-            <div className="flex items-center gap-4">
+        {/* Quiet Editorial Footer */}
+        <footer className={`border-t border-[#E4E2DD] bg-[#F8F7F4] py-6 ${view === 'home' ? '' : 'mt-8'}`}>
+          <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-4 px-5 text-xs text-[#78716C] sm:px-8">
+            <span>PageLens · Website grader, batch sitemap audit &amp; Chrome extension</span>
+            <div className="flex items-center gap-5">
               <button
                 type="button"
-                onClick={() => setView('history')}
-                className="hover:text-[#C2410C] cursor-pointer"
+                onClick={() => navigate('batch')}
+                className="hover:text-[#141312] cursor-pointer"
+              >
+                Batch Audit
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('history')}
+                className="hover:text-[#141312] cursor-pointer"
               >
                 History ({history.length})
               </button>
               <button
                 type="button"
                 onClick={() => handleDownloadZip(true)}
-                className="hover:text-[#C2410C] cursor-pointer"
+                className="hover:text-[#141312] cursor-pointer"
               >
                 Store Upload ZIP
               </button>
@@ -616,12 +832,12 @@ export default function App() {
         <AnimatePresence>
           {toast && (
             <motion.div
-              initial={{ opacity: 0, y: 16, scale: 0.96 }}
+              initial={{ opacity: 0, y: 12, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 10, scale: 0.96 }}
+              exit={{ opacity: 0, y: 8, scale: 0.97 }}
               transition={SPRING_CRISP}
               role="status"
-              className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-[#EA580C]/40 bg-[#C2410C] px-4 py-2.5 text-xs font-medium text-[#FAF7F4] shadow-[0_14px_32px_-8px_rgba(234,88,12,0.45)] whitespace-nowrap will-change-transform transform-gpu"
+              className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-[#292524] bg-[#141312] px-4 py-2.5 text-xs font-medium text-[#F8F7F4] whitespace-nowrap will-change-transform transform-gpu"
             >
               {toast}
             </motion.div>

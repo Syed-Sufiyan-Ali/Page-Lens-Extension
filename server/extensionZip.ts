@@ -20,15 +20,16 @@ export async function buildExtensionZipBuffer(
   const apiOrigin = sanitizeOrigin(defaultApiOrigin);
   const zip = new JSZip();
 
+  // Phase 5: Replace broad "<all_urls>" host_permissions with optional_host_permissions.
   const manifest = {
     manifest_version: 3,
     name: 'PageLens: Website & AI Originality Grader',
     short_name: 'PageLens',
-    version: '1.0.0',
+    version: '2.0.0',
     description:
-      'Grade any Chrome tab for UI/UX, practicality, aesthetics, performance, accessibility, and AI writing originality.',
+      'Grade any Chrome tab using deterministic rubrics, computed styles, contrast measurements, and originality heuristics.',
     permissions: ['activeTab', 'scripting', 'storage', 'sidePanel'],
-    host_permissions: ['<all_urls>'],
+    optional_host_permissions: ['http://*/*', 'https://*/*'],
     action: {
       default_title: 'Open PageLens',
       default_popup: 'popup.html',
@@ -73,33 +74,179 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 `;
 
-  const contentScriptSource = `(() => {
-  const clone = document.documentElement.cloneNode(true);
-  clone.querySelectorAll('script, style, noscript').forEach((n) => n.remove());
-  const html = document.documentElement.outerHTML.slice(0, 180000);
+  // Clean content script: NO unused cloneNode(true), redacts input values and password fields,
+  // and collects rendered computed styles (fonts, palette, spacing rhythm, tap targets, contrast).
+  const contentScriptSource = `function parseRgb(str) {
+  const m = /rgba?\\(\\s*(\\d+)[,\\s]+(\\d+)[,\\s]+(\\d+)(?:[,/\\s]+([\\d.]+))?\\s*\\)/i.exec(str || '');
+  if (!m) return null;
+  return {
+    r: Number(m[1]),
+    g: Number(m[2]),
+    b: Number(m[3]),
+    a: m[4] === undefined ? 1 : Number(m[4]),
+  };
+}
+
+function rgbToHex(c) {
+  const h = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+  return '#' + h(c.r) + h(c.g) + h(c.b);
+}
+
+function relLuminance(c) {
+  const lin = (v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+}
+
+function contrastRatio(c1, c2) {
+  const l1 = relLuminance(c1);
+  const l2 = relLuminance(c2);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return Number(((lighter + 0.05) / (darker + 0.05)).toFixed(2));
+}
+
+function getEffectiveBackground(el) {
+  let node = el;
+  while (node && node.nodeType === 1) {
+    const bg = parseRgb(getComputedStyle(node).backgroundColor);
+    if (bg && bg.a >= 0.85) return bg;
+    node = node.parentElement;
+  }
+  return { r: 255, g: 255, b: 255, a: 1 };
+}
+
+function captureRedactedHtml() {
+  const root = document.documentElement;
+  const restored = [];
+  root.querySelectorAll('input, textarea, select').forEach((field) => {
+    const tag = field.tagName.toLowerCase();
+    if (tag === 'input') {
+      const type = (field.getAttribute('type') || 'text').toLowerCase();
+      if (type === 'password' || field.value) {
+        restored.push([field, field.getAttribute('value')]);
+        field.setAttribute('value', '');
+      }
+    } else if (tag === 'textarea' && field.textContent) {
+      restored.push([field, field.textContent, true]);
+      field.textContent = '';
+    }
+  });
+
+  // Remove live value attributes and serialize safely, then restore DOM
+  let html = root.outerHTML.slice(0, 180000);
+  // Extra defense: redact any serialized value="..." inside password inputs
+  html = html.replace(/(<input[^>]*type=["']password["'][^>]*?value=["'])[^"']*(["'])/gi, '$1[REDACTED]$2');
+
+  for (const entry of restored) {
+    if (entry[2]) {
+      entry[0].textContent = entry[1];
+    } else if (entry[1] === null) {
+      entry[0].removeAttribute('value');
+    } else {
+      entry[0].setAttribute('value', entry[1]);
+    }
+  }
+  return html;
+}
+
+function collectRenderedMetrics() {
+  const elements = Array.from(document.querySelectorAll('h1,h2,h3,p,a,button,li,span,div,label,section,main,header,footer')).slice(0, 260);
+  const fontSet = new Set();
+  const sizeSet = new Set();
+  const paletteSet = new Set();
+  const spacingValues = [];
+  let lowContrastNodes = 0;
+  let minContrastRatio = 21;
+
+  for (const el of elements) {
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) continue;
+
+    const primaryFont = (style.fontFamily || '').split(',')[0].replace(/["']/g, '').trim();
+    if (primaryFont) fontSet.add(primaryFont);
+
+    const fontSize = Math.round(parseFloat(style.fontSize) || 0);
+    if (fontSize >= 8 && fontSize <= 140) sizeSet.add(fontSize);
+
+    const fg = parseRgb(style.color);
+    const bg = parseRgb(style.backgroundColor);
+    if (fg && fg.a > 0.2) paletteSet.add(rgbToHex(fg));
+    if (bg && bg.a > 0.2) paletteSet.add(rgbToHex(bg));
+
+    ['marginTop', 'marginBottom', 'paddingTop', 'paddingBottom'].forEach((prop) => {
+      const px = Math.round(parseFloat(style[prop]) || 0);
+      if (px > 0 && px <= 200 && spacingValues.length < 40) spacingValues.push(px);
+    });
+
+    const hasDirectText = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent && n.textContent.trim().length > 1);
+    if (hasDirectText && fg && fg.a >= 0.5) {
+      const effectiveBg = getEffectiveBackground(el);
+      const ratio = contrastRatio(fg, effectiveBg);
+      if (ratio < minContrastRatio) minContrastRatio = ratio;
+      const isLarge = fontSize >= 24 || (fontSize >= 19 && Number(style.fontWeight) >= 700);
+      if (ratio < (isLarge ? 3.0 : 4.5)) lowContrastNodes++;
+    }
+  }
+
+  const interactive = Array.from(document.querySelectorAll('a, button, [role="button"], input[type="submit"], input[type="button"]')).slice(0, 120);
+  let totalTapTargets = 0;
+  let smallTapTargets = 0;
+  for (const el of interactive) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) continue;
+    totalTapTargets++;
+    if (rect.width < 40 || rect.height < 40) smallTapTargets++;
+  }
+
+  const onGrid = spacingValues.filter((v) => v % 4 === 0).length;
+  const bodySize = Math.round(parseFloat(getComputedStyle(document.body).fontSize) || 16);
+
+  return {
+    fontFamilies: Array.from(fontSet).slice(0, 12),
+    fontSizesPx: Array.from(sizeSet).sort((a, b) => a - b).slice(0, 20),
+    bodyFontSizePx: bodySize,
+    paletteHexCount: paletteSet.size,
+    paletteSample: Array.from(paletteSet).slice(0, 12),
+    spacingValuesPx: spacingValues.slice(0, 32),
+    spacingOnGridRatio: spacingValues.length ? Number((onGrid / spacingValues.length).toFixed(2)) : 1,
+    smallTapTargets,
+    totalTapTargets,
+    lowContrastNodes,
+    minContrastRatio: minContrastRatio === 21 ? undefined : minContrastRatio,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+  };
+}
+
+(() => {
+  const html = captureRedactedHtml();
   const text = (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').trim().slice(0, 12000);
+  const renderedMetrics = collectRenderedMetrics();
   return {
     url: location.href,
     title: document.title || location.hostname,
     html,
     text,
-    viewportWidth: window.innerWidth,
+    renderedMetrics,
   };
 })();`;
 
   const panelCss = `:root {
   color-scheme: light;
-  --bg: #fbf7f0;
-  --surface: #ffffff;
-  --soft: #f4ece0;
-  --border: #e3d6c3;
-  --ink: #1B1918;
-  --muted: #664b52;
-  --burgundy: #6b1228;
-  --burgundy-deep: #4a0d1c;
-  --emerald: #1a6a4a;
-  --amber: #9a5a13;
-  --crimson: #a8163a;
+  --bg: #F8F7F4;
+  --surface: #FFFFFF;
+  --soft: #F1EFEA;
+  --border: #E4E2DD;
+  --ink: #141312;
+  --muted: #66635E;
+  --accent: #EA580C;
+  --accent-deep: #C2410C;
+  --emerald: #1A6A4A;
+  --amber: #9A5A13;
+  --crimson: #B42318;
 }
 * { box-sizing: border-box; }
 html, body {
@@ -112,9 +259,9 @@ html, body {
   line-height: 1.45;
 }
 body.popup {
-  width: 400px;
-  min-height: 520px;
-  max-height: 600px;
+  width: 410px;
+  min-height: 540px;
+  max-height: 620px;
   overflow-y: auto;
 }
 body.sidepanel {
@@ -125,8 +272,8 @@ body.sidepanel {
   align-items: center;
   justify-content: space-between;
   padding: 12px 14px;
-  background: var(--burgundy-deep);
-  color: #fbf7f0;
+  background: var(--ink);
+  color: #F8F7F4;
   position: sticky;
   top: 0;
   z-index: 10;
@@ -139,41 +286,24 @@ body.sidepanel {
   font-size: 15px;
   letter-spacing: -0.01em;
 }
-.brand img {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-}
-.header-actions {
-  display: flex;
-  gap: 6px;
-}
+.brand img { width: 22px; height: 22px; border-radius: 6px; }
+.header-actions { display: flex; gap: 6px; }
 .ghost-btn {
-  background: rgba(251, 247, 240, 0.1);
-  border: 1px solid rgba(251, 247, 240, 0.25);
-  color: #fbf7f0;
+  background: rgba(248, 247, 244, 0.1);
+  border: 1px solid rgba(248, 247, 244, 0.25);
+  color: #F8F7F4;
   border-radius: 6px;
   padding: 4px 8px;
   font-size: 11px;
   cursor: pointer;
 }
-.ghost-btn:hover {
-  background: rgba(251, 247, 240, 0.2);
-}
+.ghost-btn:hover { background: rgba(248, 247, 244, 0.2); }
 .card .ghost-btn {
   background: var(--soft);
   border-color: var(--border);
   color: var(--ink);
 }
-.card .ghost-btn:hover {
-  border-color: var(--burgundy);
-}
-.wrap {
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
+.wrap { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
 .tab-bar {
   display: flex;
   gap: 4px;
@@ -193,20 +323,33 @@ body.sidepanel {
   font-weight: 600;
   cursor: pointer;
 }
-.tab-btn.active {
-  background: var(--burgundy);
-  color: #fbf7f0;
-}
+.tab-btn.active { background: var(--ink); color: #F8F7F4; }
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px;
 }
+.consent-box {
+  background: #FFF9F2;
+  border: 1px solid #F0D6BE;
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 12px;
+  color: #4A3828;
+  margin-bottom: 10px;
+}
+.consent-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+}
 .primary-btn {
   width: 100%;
-  background: var(--burgundy);
-  color: #fbf7f0;
+  background: var(--accent);
+  color: #FFFFFF;
   border: 0;
   border-radius: 8px;
   padding: 9px 14px;
@@ -214,13 +357,8 @@ body.sidepanel {
   font-size: 13px;
   cursor: pointer;
 }
-.primary-btn:hover {
-  background: #530d1e;
-}
-.primary-btn:disabled {
-  opacity: 0.55;
-  cursor: wait;
-}
+.primary-btn:hover { background: var(--accent-deep); }
+.primary-btn:disabled { opacity: 0.55; cursor: wait; }
 .input, textarea {
   width: 100%;
   background: var(--bg);
@@ -232,11 +370,7 @@ body.sidepanel {
   font-family: inherit;
 }
 textarea { min-height: 92px; resize: vertical; }
-.dials {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 6px;
-}
+.dials { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .dial {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -244,52 +378,27 @@ textarea { min-height: 92px; resize: vertical; }
   padding: 8px 4px;
   text-align: center;
 }
-.dial-val {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 15px;
-  font-weight: 700;
-}
-.dial-label {
-  font-size: 10px;
-  color: var(--muted);
-  margin-top: 2px;
-}
+.dial-val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; font-weight: 700; }
+.dial-label { font-size: 10px; color: var(--muted); margin-top: 2px; }
 .emerald { color: var(--emerald); }
 .amber { color: var(--amber); }
 .crimson { color: var(--crimson); }
 .muted { color: var(--muted); font-size: 12px; }
 .error {
-  color: #7d0f2b;
-  background: rgba(168, 22, 58, 0.08);
-  border: 1px solid rgba(168, 22, 58, 0.3);
+  color: #7D1B14;
+  background: rgba(180, 35, 24, 0.08);
+  border: 1px solid rgba(180, 35, 24, 0.25);
   border-radius: 8px;
   padding: 8px 10px;
   font-size: 12px;
 }
-.finding {
-  border-top: 1px solid var(--border);
-  padding-top: 8px;
-  margin-top: 8px;
-}
+.finding { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
 .finding:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .hidden { display: none; }
-.overall-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-.grade-big {
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-.sentence {
-  border-top: 1px solid var(--border);
-  padding-top: 8px;
-  margin-top: 8px;
-}
+.overall-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.grade-big { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+.sentence { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
 .sentence:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
 `;
 
@@ -331,6 +440,17 @@ textarea { min-height: 92px; resize: vertical; }
     <section id="tab-grade">
       <div class="card">
         <div id="active-tab-meta" class="muted" style="margin-bottom:10px;">Ready to inspect the active tab.</div>
+        <div class="consent-box">
+          <strong>Privacy consent before upload:</strong> PageLens sends a snapshot of this page's HTML, computed CSS metrics, and an optional viewport screenshot to your configured PageLens server. Input field values and password fields are automatically redacted before sending.
+          <label class="consent-row">
+            <input id="consent-checkbox" type="checkbox" />
+            <span>I consent to sending this redacted page snapshot for grading.</span>
+          </label>
+          <label class="consent-row">
+            <input id="screenshot-checkbox" type="checkbox" checked />
+            <span>Include viewport screenshot for visual context.</span>
+          </label>
+        </div>
         <button id="scan-tab-btn" class="primary-btn" type="button">Grade Current Tab</button>
       </div>
       <div id="grade-results" style="margin-top:12px;display:flex;flex-direction:column;gap:10px;"></div>
@@ -338,7 +458,7 @@ textarea { min-height: 92px; resize: vertical; }
 
     <section id="tab-originality" class="hidden">
       <div class="card" style="display:flex;flex-direction:column;gap:8px;">
-        <textarea id="copy-input" placeholder="Paste text to check AI likelihood, boilerplate, and sentence originality — or scan the active tab first."></textarea>
+        <textarea id="copy-input" placeholder="Paste text to check originality heuristics, MATTR-100 diversity, and optional web passage overlap."></textarea>
         <button id="scan-copy-btn" class="primary-btn" type="button">Check Originality</button>
       </div>
       <div id="orig-results" style="margin-top:12px;display:flex;flex-direction:column;gap:10px;"></div>
@@ -389,8 +509,8 @@ function getOrigin() {
 function saveToHistory(entry) {
   chrome.storage.local.get(['history'], (res) => {
     const list = Array.isArray(res.history) ? res.history : [];
-    list.unshift(entry);
-    chrome.storage.local.set({ history: list.slice(0, 25) });
+    const next = [entry, ...list.filter((i) => i.id !== entry.id)].slice(0, 30);
+    chrome.storage.local.set({ history: next });
   });
 }
 
@@ -401,7 +521,7 @@ function renderAudit(data) {
   const hero = el('div', 'card');
   const row = el('div', 'overall-row');
   row.appendChild(el('span', 'grade-big ' + toneClass(data.overallScore), data.overallGrade));
-  row.appendChild(el('span', 'mono ' + toneClass(data.overallScore), data.overallScore + ' / 100'));
+  row.appendChild(el('span', 'mono ' + toneClass(data.overallScore), data.overallScore + ' / 100 · v' + (data.scoringVersion || '2.0.0')));
   hero.appendChild(row);
   hero.appendChild(el('div', '', data.verdictTitle));
   hero.appendChild(el('div', 'muted', data.executiveSummary));
@@ -416,6 +536,18 @@ function renderAudit(data) {
     dials.appendChild(d);
   });
   root.appendChild(dials);
+
+  if (data.renderedMetrics) {
+    const rm = data.renderedMetrics;
+    const styleCard = el('div', 'card');
+    styleCard.appendChild(el('strong', '', 'Measured Styles'));
+    styleCard.appendChild(el('div', 'muted',
+      rm.fontFamilies.length + ' font(s) · ' +
+      rm.paletteHexCount + ' palette tones · ' +
+      rm.lowContrastNodes + ' low-contrast node(s) · ' +
+      rm.smallTapTargets + '/' + rm.totalTapTargets + ' small tap targets'));
+    root.appendChild(styleCard);
+  }
 
   if (data.originality) {
     const origCard = el('div', 'card');
@@ -438,10 +570,14 @@ function renderOriginality(report) {
   root.textContent = '';
 
   const summary = el('div', 'card');
-  summary.appendChild(el('div', 'overall-row'));
-  summary.firstChild.appendChild(el('span', 'grade-big ' + toneClass(report.originalityScore), report.originalityScore + '%'));
-  summary.firstChild.appendChild(el('span', 'mono ' + toneClass(report.originalityScore), report.verdict));
+  const head = el('div', 'overall-row');
+  head.appendChild(el('span', 'grade-big ' + toneClass(report.originalityScore), report.originalityScore + '%'));
+  head.appendChild(el('span', 'mono ' + toneClass(report.originalityScore), report.verdict));
+  summary.appendChild(head);
   summary.appendChild(el('div', 'muted', report.summary));
+  if (report.disclaimer) {
+    summary.appendChild(el('div', 'finding muted', report.disclaimer));
+  }
   root.appendChild(summary);
 
   const sCard = el('div', 'card');
@@ -459,24 +595,53 @@ function renderOriginality(report) {
   root.appendChild(sCard);
 }
 
-function renderHistory() {
+async function renderHistory() {
   const root = document.getElementById('history-list');
   root.textContent = '';
-  chrome.storage.local.get(['history'], (res) => {
-    const list = Array.isArray(res.history) ? res.history : [];
-    if (!list.length) {
-      root.appendChild(el('div', 'card muted', 'No saved scans yet. Grade a tab to populate local history.'));
-      return;
+
+  let merged = [];
+  const localRes = await new Promise((resolve) => chrome.storage.local.get(['history'], resolve));
+  const localList = Array.isArray(localRes.history) ? localRes.history : [];
+
+  try {
+    const origin = await getOrigin();
+    const res = await fetch(origin + '/api/history?limit=25');
+    if (res.ok) {
+      const payload = await res.json();
+      const serverItems = Array.isArray(payload.items) ? payload.items : [];
+      const seen = new Set();
+      serverItems.forEach((item) => {
+        seen.add(item.id);
+        merged.push({
+          id: item.id,
+          type: item.type === 'full' ? 'Full Audit' : 'AI Check',
+          title: item.title,
+          score: item.type === 'full' ? item.overallScore : item.originality.originalityScore,
+          createdAt: item.createdAt,
+        });
+      });
+      localList.forEach((item) => {
+        if (!seen.has(item.id)) merged.push(item);
+      });
+    } else {
+      merged = localList;
     }
-    list.forEach((item) => {
-      const card = el('div', 'card');
-      const row = el('div', 'overall-row');
-      row.appendChild(el('strong', '', item.title));
-      row.appendChild(el('span', 'mono ' + toneClass(item.score), item.score + '/100'));
-      card.appendChild(row);
-      card.appendChild(el('div', 'muted', item.type + ' · ' + new Date(item.createdAt).toLocaleString()));
-      root.appendChild(card);
-    });
+  } catch {
+    merged = localList;
+  }
+
+  if (!merged.length) {
+    root.appendChild(el('div', 'card muted', 'No saved scans yet. Grade a tab to populate history.'));
+    return;
+  }
+  merged.slice(0, 25).forEach((item) => {
+    const card = el('div', 'card');
+    const row = el('div', 'overall-row');
+    row.appendChild(el('strong', '', item.title));
+    row.appendChild(el('span', 'mono ' + toneClass(item.score), item.score + (item.type === 'AI Check' ? '%' : '/100')));
+    card.appendChild(row);
+    card.appendChild(el('div', 'muted', item.type + ' · ' + new Date(item.createdAt).toLocaleString()));
+    root.appendChild(card);
   });
 }
 
@@ -526,41 +691,87 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
   }
 });
 
+chrome.storage.local.get(['uploadConsent'], (res) => {
+  if (res.uploadConsent === true) {
+    document.getElementById('consent-checkbox').checked = true;
+  }
+});
+
+document.getElementById('consent-checkbox').addEventListener('change', (e) => {
+  chrome.storage.local.set({ uploadConsent: Boolean(e.target.checked) });
+});
+
+async function ensureHostPermission(origin) {
+  try {
+    const pattern = origin.replace(/\\/+$/, '') + '/*';
+    const has = await chrome.permissions.contains({ origins: [pattern] });
+    if (has) return true;
+    return await chrome.permissions.request({ origins: [pattern] });
+  } catch {
+    return true;
+  }
+}
+
 document.getElementById('scan-tab-btn').addEventListener('click', async () => {
   const btn = document.getElementById('scan-tab-btn');
   showError('');
+
+  if (!document.getElementById('consent-checkbox').checked) {
+    showError('Please confirm consent before sending a redacted snapshot of this page to your PageLens server.');
+    return;
+  }
+
   btn.disabled = true;
-  btn.textContent = 'Scanning page...';
+  btn.textContent = 'Measuring styles...';
 
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab || !tab.id) throw new Error('No active browser tab found.');
-    const origin = await getOrigin();
-
-    let payload;
-    if (tab.url && /^https?:\\/\\//i.test(tab.url)) {
-      const injected = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        func: () => {
-          const html = document.documentElement.outerHTML.slice(0, 180000);
-          const text = (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').trim().slice(0, 12000);
-          return { url: location.href, title: document.title || location.hostname, html, text };
-        },
-      });
-      const snapshot = injected && injected[0] && injected[0].result;
-      if (snapshot && snapshot.html) {
-        payload = { mode: 'html', url: snapshot.url, title: snapshot.title, html: snapshot.html };
-      } else {
-        payload = { mode: 'url', url: tab.url, title: tab.title };
-      }
-    } else {
+    if (!tab.url || !/^https?:\\/\\//i.test(tab.url)) {
       throw new Error('Open a standard http:// or https:// web page to grade it.');
     }
 
+    const origin = await getOrigin();
+    const granted = await ensureHostPermission(origin);
+    if (!granted) {
+      throw new Error('Permission to contact the PageLens server was declined.');
+    }
+
+    const injected = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      files: ['content.js'],
+    });
+    const snapshot = injected && injected[0] && injected[0].result;
+    if (!snapshot || !snapshot.html) {
+      throw new Error('Could not collect DOM snapshot from the active tab.');
+    }
+
+    if (document.getElementById('screenshot-checkbox').checked && chrome.tabs.captureVisibleTab) {
+      try {
+        const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
+          format: 'jpeg',
+          quality: 65,
+        });
+        if (dataUrl && dataUrl.length <= 1_300_000) {
+          snapshot.renderedMetrics.screenshotDataUrl = dataUrl;
+        }
+      } catch {
+        // Screenshot capture is optional; continue with style metrics
+      }
+    }
+
+    btn.textContent = 'Grading page...';
     const res = await fetch(origin + '/api/grade', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        mode: 'html',
+        source: 'extension',
+        url: snapshot.url,
+        title: snapshot.title,
+        html: snapshot.html,
+        renderedMetrics: snapshot.renderedMetrics,
+      }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Could not grade this tab.');
@@ -593,10 +804,15 @@ document.getElementById('scan-copy-btn').addEventListener('click', async () => {
   btn.textContent = 'Analyzing copy...';
   try {
     const origin = await getOrigin();
+    await ensureHostPermission(origin);
     const res = await fetch(origin + '/api/plagiarism', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, sourceLabel: 'Chrome Extension Snippet' }),
+      body: JSON.stringify({
+        text,
+        source: 'extension',
+        sourceLabel: 'Chrome Extension Snippet',
+      }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Originality check failed.');
@@ -617,9 +833,9 @@ document.getElementById('scan-copy-btn').addEventListener('click', async () => {
 });
 `;
 
-  const readme = `# PageLens Chrome Extension (Manifest V3)
+  const readme = `# PageLens Chrome Extension v2.0.0 (Manifest V3)
 
-Grade any active website tab across UI/UX, Practicality, Aesthetics, Performance, and Accessibility—plus an AI plagiarism & originality checker.
+Grade any active website tab across UI/UX, Practicality, Aesthetics, Performance, and Accessibility using deterministic rubrics, computed CSS styles, contrast checks, and originality heuristics.
 
 ## Install in Chrome (3 Steps)
 
@@ -627,43 +843,27 @@ Grade any active website tab across UI/UX, Practicality, Aesthetics, Performance
 2. Open \`chrome://extensions\` in Google Chrome and toggle **Developer mode** ON (top right).
 3. Click **Load unpacked** and select this unzipped folder.
 
-Pin **PageLens** from your Chrome toolbar puzzle menu to open it as a Popup or dock it into the Side Panel while browsing.
+## Privacy & Permissions
+
+- Uses \`activeTab\` and \`optional_host_permissions\` instead of broad \`<all_urls>\`.
+- Shows an explicit consent checkbox before uploading any page snapshot.
+- Redacts \`<input>\` and \`<textarea>\` values (including password fields) before upload.
+- Measures computed fonts, palette count, 4px spacing rhythm, tap-target sizes, text contrast, and optional viewport screenshot.
 
 ## API Server Configuration
 
-This package is pre-pointed to:
+Pre-pointed to:
 \`${apiOrigin}\`
-
-You can change the backend URL anytime using the **Server** button inside the extension header.
 `;
 
-  const storeListing = `# Chrome Web Store Publishing Pack — PageLens
+  const storeListing = `# Chrome Web Store Publishing Pack — PageLens v2.0.0
 
-Use these ready-to-paste fields when uploading \`pagelens-extension.zip\` in the Chrome Web Store Developer Dashboard (https://chrome.google.com/webstore/devconsole).
-
-## 1. Before You Submit
-- Ensure the backend grading server URL (\`${apiOrigin}\`) is publicly accessible (use a published/deployed URL rather than a private preview URL).
-- Prepare at least 1 screenshot at **1280×800** (or 640×400) showing the popup or side panel grading a real website.
-- Prepare a **440×280** small promo tile (optional for basic listing, recommended).
-- Host a brief **Privacy Policy URL** explaining that page snapshots are sent only when the user clicks "Grade Current Tab" and are not sold or stored on the server.
-- Note: Chrome Web Store rejects ZIP files containing unused dev markdown files if flagged in strict review—remove \`README.md\` and \`STORE_LISTING.md\` before re-zipping if Google requests a clean bundle, or keep only runtime files (\`manifest.json\`, \`*.js\`, \`*.html\`, \`*.css\`, \`icons/\`).
-
-## 2. Store Listing Copy
-- **Name**: PageLens: Website & AI Originality Grader
-- **Short Summary**: Grade any Chrome tab for UI/UX, practicality, aesthetics, performance, accessibility, and AI writing originality.
-- **Category**: Developer Tools (or Productivity)
-- **Single Purpose Statement**: PageLens inspects the user's active webpage on demand to provide five-pillar design/accessibility grades and AI writing originality feedback.
-
-## 3. Permission Justifications
-- \`activeTab\`: Reads the URL, title, and visible DOM snapshot of the active tab only after the user clicks Grade Current Tab.
-- \`scripting\`: Extracts structured page markup and text from the active tab for grading without requiring continuous background access.
-- \`storage\`: Saves the user's preferred API server URL and recent local audit history inside Chrome.
-- \`sidePanel\`: Lets users dock PageLens beside any open tab for persistent side-by-side audits.
-- \`host_permissions (<all_urls>)\`: Required so the user can choose to grade any http/https website on demand via the extension button, plus communicate with the configured grading backend.
-
-## 4. Data Usage Disclosure
-- **Website content**: Transmitted solely to the configured PageLens backend when the user initiates a scan; never collected in the background.
-- **Remote code**: None. All scripts are bundled locally inside the extension package.
+## Permission Justifications
+- \`activeTab\`: Reads the URL, title, and rendered snapshot of the active tab only after explicit user consent and click.
+- \`scripting\`: Injects the bundled \`content.js\` to collect redacted HTML and computed CSS measurements (fonts, palette, spacing, tap targets, contrast).
+- \`storage\`: Saves user API server URL, upload consent preference, and local history cache.
+- \`sidePanel\`: Docks PageLens beside the active tab for side-by-side audits.
+- \`optional_host_permissions (http://*/*, https://*/*)\`: Requests permission only for the configured PageLens backend origin on demand rather than requesting access to all websites upfront.
 `;
 
   zip.file('manifest.json', JSON.stringify(manifest, null, 2));

@@ -81,7 +81,7 @@ const DASHBOARDS: SampleDashboard[] = [
     originality: 92,
     aiVerdict: 'Likely Human',
     clicheCount: 0,
-    summary: 'Warm voice, clear hierarchy, and complete alt tags across every image.',
+    summary: 'Clear hierarchy, specific copy, and complete alt tags across every image.',
     gaps: [
       { title: 'Compress hero JPEG for faster mobile paint', gain: '+4 pts', pillar: 'Performance' },
       { title: 'Add explicit shipping window below fold CTA', gain: '+3 pts', pillar: 'Practicality' },
@@ -90,7 +90,7 @@ const DASHBOARDS: SampleDashboard[] = [
     pillars: [
       { id: 'uiux', label: 'UI / UX', score: 91, grade: 'A', status: 'Strong', detail: 'Clear primary CTA and balanced visual rhythm.' },
       { id: 'practicality', label: 'Practicality', score: 86, grade: 'A−', status: 'Strong', detail: 'Roast schedule and pricing easy to scan.' },
-      { id: 'aesthetics', label: 'Aesthetics', score: 89, grade: 'A−', status: 'Strong', detail: 'Cohesive editorial serif and warm palette.' },
+      { id: 'aesthetics', label: 'Aesthetics', score: 89, grade: 'A−', status: 'Strong', detail: 'Cohesive editorial typography and contrast.' },
       { id: 'performance', label: 'Performance', score: 82, grade: 'B+', status: 'Minor gap', detail: 'Hero asset can shed ~180 KB.' },
       { id: 'accessibility', label: 'Accessibility', score: 94, grade: 'A', status: 'Strong', detail: 'Labels, landmarks, and alt text pass.' },
     ],
@@ -111,9 +111,9 @@ const DASHBOARDS: SampleDashboard[] = [
     potentialGain: 18,
     verdict: 'Needs polish',
     originality: 84,
-    aiVerdict: 'Mostly Human',
+    aiVerdict: 'Possible Light Assistance',
     clicheCount: 1,
-    summary: 'Sharp technical docs, but missing image alt text and skipped heading levels hurt reach.',
+    summary: 'Sharp technical docs, but missing diagram alt text and skipped headings hurt reach.',
     gaps: [
       { title: 'Add descriptive alt text to 3 diagram images', gain: '+8 pts', pillar: 'Accessibility', severe: true },
       { title: 'Fix heading jump from H1 directly to H4', gain: '+5 pts', pillar: 'Accessibility' },
@@ -143,7 +143,7 @@ const DASHBOARDS: SampleDashboard[] = [
     potentialGain: 42,
     verdict: 'Major gaps',
     originality: 28,
-    aiVerdict: 'Likely AI',
+    aiVerdict: 'Likely AI-Generated',
     clicheCount: 6,
     summary: 'Heavy stock buzzwords, duplicate H1 tags, unlabeled inputs, and bloated script tags.',
     gaps: [
@@ -170,13 +170,13 @@ const DASHBOARDS: SampleDashboard[] = [
 
 const REDLINE_COMPARE = [
   {
-    label: 'Original (AI-flagged)',
+    label: 'Flagged draft',
     tone: 'crimson' as const,
     text: 'In today’s fast-paced digital landscape, SynergyFlow AI seamlessly unlocks the power of next-generation synergy to elevate your workflow.',
     note: '4 stock buzzwords · Low burstiness · Likely AI',
   },
   {
-    label: 'PageLens Human Rewrite',
+    label: 'Suggested rewrite',
     tone: 'emerald' as const,
     text: 'We roast small batches every Tuesday behind the old timber warehouse and ship bags within forty-eight hours—no warehouse stock, no fake countdowns.',
     note: 'Concrete specifics · Varied rhythm · 94% Original',
@@ -206,51 +206,51 @@ export function LandingPage({
     setIsReloading(true);
     if (!prefersReduced) {
       deckControls.start({
-        y: [0, 6, -2, 0],
-        scale: [1, 0.994, 1.002, 1],
-        transition: { duration: 0.32, ease: EASE_EDITORIAL },
+        y: [0, 5, 0],
+        scale: [1, 0.996, 1],
+        transition: { duration: 0.28, ease: EASE_EDITORIAL },
       });
     }
     const next = targetIdx !== undefined ? targetIdx : (siteIdx + 1) % DASHBOARDS.length;
     window.setTimeout(() => {
       setSiteIdx(next);
-    }, 90);
+    }, 80);
     window.setTimeout(() => {
       setIsReloading(false);
-    }, 340);
+    }, 300);
   };
 
   return (
-    <div className="w-full bg-gradient-to-b from-[#FFF6EE] via-[#FAF7F4] to-[#F5EDE5]">
-      {/* TOP INTRO & ACTION BAR */}
-      <section className="mx-auto max-w-[1380px] px-5 pt-10 pb-6 sm:px-8 lg:pt-12">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+    <div className="w-full bg-[#F8F7F4]">
+      {/* Editorial Hero Header */}
+      <section className="mx-auto max-w-[1380px] px-5 pt-10 pb-6 sm:px-8 lg:pt-14">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between border-b border-[#E4E2DD] pb-8">
           <div className="max-w-2xl">
-            <p className="text-xs font-semibold text-[#C2410C]">
-              Manifest V3 Chrome Extension · Five-Pillar Website Grader
+            <p className="text-xs font-medium text-[#57534E]">
+              Website Grader · Batch Sitemap Audit · AI Originality Check
             </p>
             <MaskedHeadline
-              text="Is your website really ready to ship?"
-              className="mt-2 font-display font-semibold leading-[1.06] tracking-[-0.025em] text-[#1B1918]"
-              style={{ fontSize: 'clamp(2.25rem, 4.4vw, 3.6rem)' }}
-              delay={0.03}
+              text="Know what’s broken before you ship."
+              className="mt-2.5 font-display font-semibold leading-[1.06] tracking-[-0.025em] text-[#141312]"
+              style={{ fontSize: 'clamp(2.25rem, 4.3vw, 3.65rem)' }}
+              delay={0.02}
             />
-            <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#5F5650] sm:text-base">
-              See your full site coverage across UI/UX, practicality, aesthetics, performance, accessibility, and AI-written copy in one warm, clear dashboard docked beside any Chrome tab.
+            <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-[#57534E] sm:text-base">
+              Audit any live URL, HTML snapshot, or sitemap.xml across UI/UX, practicality, aesthetics, performance, accessibility, and copy originality—inside your browser.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <MagneticButton
               type="button"
               onClick={() => {
                 playMechanicalReload(soundEnabled);
                 onStartGrading();
               }}
-              className="rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#F97316] px-6 py-3.5 text-sm font-semibold text-[#FFFFFF] shadow-[0_14px_30px_-12px_rgba(234,88,12,0.55)] transition-all hover:brightness-105 whitespace-nowrap cursor-pointer"
+              className="rounded-lg bg-[#EA580C] px-5 py-3 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#C2410C] whitespace-nowrap cursor-pointer"
             >
-              <span>Grade Your Website</span>
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+              <span>Grade a Website</span>
+              <ArrowRight className="h-4 w-4" />
             </MagneticButton>
 
             <button
@@ -259,7 +259,7 @@ export function LandingPage({
                 playTick(soundEnabled);
                 onOpenInstall();
               }}
-              className="flex items-center gap-2 rounded-xl border border-[#E6D7CA] bg-[#FFFFFF] px-4 py-3.5 text-sm font-semibold text-[#1B1918] transition-colors hover:border-[#EA580C] hover:text-[#C2410C] whitespace-nowrap cursor-pointer"
+              className="flex items-center gap-2 rounded-lg border border-[#D6D3CC] bg-[#FFFFFF] px-4 py-3 text-sm font-medium text-[#141312] transition-colors hover:border-[#141312] whitespace-nowrap cursor-pointer"
             >
               <Download className="h-4 w-4" />
               <span>Extension ZIP</span>
@@ -269,7 +269,7 @@ export function LandingPage({
               type="button"
               onClick={onToggleSound}
               title="Toggle mechanical reload sound effects"
-              className="flex items-center gap-1.5 rounded-xl border border-[#E6D7CA] bg-[#FFFFFF] px-3.5 py-3.5 text-xs font-semibold text-[#5F5650] transition-colors hover:border-[#EA580C] hover:text-[#C2410C] whitespace-nowrap cursor-pointer"
+              className="flex items-center gap-1.5 rounded-lg border border-[#D6D3CC] bg-[#FFFFFF] px-3 py-3 text-xs font-medium text-[#57534E] transition-colors hover:border-[#141312] hover:text-[#141312] whitespace-nowrap cursor-pointer"
             >
               {soundEnabled ? <Volume2 className="h-4 w-4 text-[#EA580C]" /> : <VolumeX className="h-4 w-4" />}
               <span>{soundEnabled ? 'SFX On' : 'SFX Off'}</span>
@@ -277,9 +277,9 @@ export function LandingPage({
           </div>
         </div>
 
-        {/* Sample Site Switcher Toolbar */}
-        <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[#E8DDD3] bg-[#FFFFFF] p-1 shadow-[0_4px_16px_-10px_rgba(27,25,24,0.08)]">
+        {/* Interactive Sample Audit Switcher */}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[#E4E2DD] bg-[#F1EFEA] p-0.5">
             {DASHBOARDS.map((d, idx) => {
               const selected = idx === siteIdx;
               return (
@@ -287,15 +287,15 @@ export function LandingPage({
                   key={d.id}
                   type="button"
                   onClick={() => switchSite(idx)}
-                  className={`relative rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                    selected ? 'text-[#FFFFFF]' : 'text-[#5F5650] hover:text-[#1B1918]'
+                  className={`relative rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    selected ? 'text-[#FFFFFF]' : 'text-[#57534E] hover:text-[#141312]'
                   }`}
                 >
                   {selected && (
                     <motion.span
                       layoutId="dashboardSiteTab"
                       transition={SPRING_CRISP}
-                      className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#C2410C] to-[#F97316]"
+                      className="absolute inset-0 rounded-md bg-[#141312]"
                     />
                   )}
                   <span className="relative z-10">{d.name}</span>
@@ -305,52 +305,43 @@ export function LandingPage({
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="hidden sm:inline font-mono text-xs text-[#82776F]">
+            <span className="hidden sm:inline font-mono text-xs text-[#78716C]">
               {active.domain}
             </span>
             <motion.button
               type="button"
-              whileTap={{ scale: 0.94 }}
+              whileTap={{ scale: 0.95 }}
               onClick={() => switchSite()}
-              className="flex items-center gap-1.5 rounded-lg border border-[#E6D7CA] bg-[#FFFFFF] px-3 py-2 text-xs font-semibold text-[#C2410C] transition-colors hover:border-[#EA580C] hover:bg-[#FFF7ED] whitespace-nowrap cursor-pointer"
+              className="flex items-center gap-1.5 rounded-lg border border-[#D6D3CC] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#141312] transition-colors hover:border-[#141312] whitespace-nowrap cursor-pointer"
             >
               <motion.span
                 animate={isReloading ? { rotate: -360 } : { rotate: 0 }}
-                transition={{ duration: 0.34, ease: EASE_EDITORIAL }}
+                transition={{ duration: 0.3, ease: EASE_EDITORIAL }}
                 className="flex items-center"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </motion.span>
-              <span>Reload Sample</span>
+              <span>Next sample</span>
             </motion.button>
           </div>
         </div>
       </section>
 
-      {/* SIGNATURE WARM ORANGE GRADIENT BENTO COVERAGE DASHBOARD */}
-      <section className="mx-auto max-w-[1380px] px-5 pb-14 sm:px-8">
+      {/* Primary Audit Preview Workbench */}
+      <section className="mx-auto max-w-[1380px] px-5 pb-16 sm:px-8">
         <motion.div
           animate={deckControls}
-          className="grid gap-5 lg:grid-cols-[380px_minmax(0,1fr)] lg:items-stretch will-change-transform transform-gpu"
+          className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-stretch will-change-transform transform-gpu"
         >
-          {/* LEFT COLUMN: Warm Sunset Orange Gradient Score Gauge Card */}
-          <div className="relative flex flex-col justify-between overflow-hidden rounded-3xl bg-gradient-to-br from-[#B4340A] via-[#EA580C] to-[#F59E0B] p-6 text-[#FFFFFF] shadow-[0_28px_64px_-22px_rgba(234,88,12,0.5)] sm:p-7">
-            {/* Soft warm ambient top-right radial glow */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-20 -right-20 h-60 w-60 rounded-full"
-              style={{
-                background: 'radial-gradient(circle, rgba(255,237,213,0.34) 0%, transparent 70%)',
-              }}
-            />
-
-            <div className="relative z-10">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-sm font-semibold text-[#FFF7ED]">Website Score</span>
-                <span className="font-mono text-xs text-[#FFEDD5]">{active.domain}</span>
+          {/* Left Column: Matte Charcoal Score Instrument Panel */}
+          <div className="flex flex-col justify-between rounded-xl border border-[#292524] bg-[#141312] p-6 text-[#F8F7F4]">
+            <div>
+              <div className="flex items-baseline justify-between gap-2 border-b border-[#292524] pb-3">
+                <span className="text-xs font-medium text-[#D6D3CE]">Composite score</span>
+                <span className="font-mono text-[11px] text-[#A8A29E]">{active.domain}</span>
               </div>
 
-              <div className="mt-5">
+              <div className="mt-6">
                 <CoverageScoreGauge
                   score={active.overall}
                   grade={active.grade}
@@ -362,25 +353,24 @@ export function LandingPage({
               <AnimatePresence mode="wait">
                 <motion.p
                   key={active.id}
-                  initial={{ opacity: 0, y: 6 }}
+                  initial={{ opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
-                  className="mt-5 text-center text-xs leading-relaxed text-[#FFF3E8]"
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.18, ease: EASE_EDITORIAL }}
+                  className="mt-5 text-center text-xs leading-relaxed text-[#A8A29E]"
                 >
                   {active.summary}
                 </motion.p>
               </AnimatePresence>
             </div>
 
-            {/* Attention Needed List */}
-            <div className="relative z-10 mt-7 border-t border-white/22 pt-5">
-              <div className="flex items-baseline justify-between text-xs font-semibold text-[#FFF7ED]">
-                <span>Gaps requiring attention</span>
-                <span className="font-mono text-[#FFEDD5]">{active.gaps.length} found</span>
+            <div className="mt-6 border-t border-[#292524] pt-4">
+              <div className="flex items-baseline justify-between text-xs font-medium text-[#E7E5E4]">
+                <span>Open issues</span>
+                <span className="font-mono text-[11px] text-[#A8A29E]">{active.gaps.length} flagged</span>
               </div>
 
-              <div className="mt-3 space-y-2">
+              <div className="mt-2.5 divide-y divide-[#242220]">
                 {active.gaps.map((gap) => (
                   <button
                     key={gap.title}
@@ -389,22 +379,22 @@ export function LandingPage({
                       playTick(soundEnabled);
                       onStartGrading();
                     }}
-                    className="flex w-full items-start justify-between gap-3 rounded-2xl bg-black/14 px-3.5 py-3 text-left transition-colors hover:bg-black/22 cursor-pointer"
+                    className="flex w-full items-start justify-between gap-3 py-2.5 text-left transition-opacity hover:opacity-80 cursor-pointer"
                   >
-                    <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="flex items-start gap-2 min-w-0">
                       {gap.severe ? (
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFFBEB]" />
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FB923C]" />
                       ) : (
-                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFEDD5]" />
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#78716C]" />
                       )}
                       <div className="min-w-0">
-                        <div className="text-xs font-medium leading-snug text-[#FFFFFF]">
+                        <div className="text-xs font-medium leading-snug text-[#F5F5F4]">
                           {gap.title}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[#FFE8D2]">{gap.pillar}</div>
+                        <div className="mt-0.5 text-[11px] text-[#78716C]">{gap.pillar}</div>
                       </div>
                     </div>
-                    <span className="font-mono text-[11px] font-semibold text-[#FFFBEB] whitespace-nowrap shrink-0">
+                    <span className="font-mono text-[11px] font-medium text-[#FDBA74] whitespace-nowrap shrink-0">
                       {gap.gain}
                     </span>
                   </button>
@@ -413,10 +403,9 @@ export function LandingPage({
             </div>
           </div>
 
-          {/* RIGHT COLUMN: 5 Pillar Tiles + Score Trend Chart + Originality Card */}
-          <div className="flex flex-col gap-5">
-            {/* Top Bento Strip: 5 Pillar Coverage Tiles */}
-            <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 xl:grid-cols-5">
+          {/* Right Column: Flat Architectural Pillar Grid + Trend + Originality */}
+          <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
               {active.pillars.map((pillar, idx) => {
                 const isSelected = pillar.id === selectedPillar.id;
                 const color = toneHex(pillar.score);
@@ -428,14 +417,14 @@ export function LandingPage({
                       playTick(soundEnabled);
                       setSelectedPillarId(pillar.id);
                     }}
-                    className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 text-left transition-colors cursor-pointer ${
+                    className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition-colors cursor-pointer ${
                       isSelected
-                        ? 'border-[#EA580C] bg-gradient-to-b from-[#FFF7ED] to-[#FFFFFF] shadow-[0_14px_30px_-18px_rgba(234,88,12,0.34)]'
-                        : 'border-[#E8DDD3] bg-[#FFFFFF] hover:border-[#D6C7B9]'
+                        ? 'border-[#141312] bg-[#FFFFFF]'
+                        : 'border-[#E4E2DD] bg-[#FFFFFF] hover:border-[#CCC8BF]'
                     }`}
                   >
                     <div className="flex items-baseline justify-between gap-1">
-                      <span className="text-xs font-semibold text-[#1B1918] truncate">
+                      <span className="text-xs font-medium text-[#141312] truncate">
                         {pillar.label}
                       </span>
                       <span className={`font-mono text-xs font-semibold ${toneTextClass(pillar.score)}`}>
@@ -445,10 +434,10 @@ export function LandingPage({
 
                     <div>
                       <div className="flex items-baseline justify-between gap-1 mb-2">
-                        <span className="font-mono text-2xl font-semibold tabular-nums leading-none text-[#1B1918]">
+                        <span className="font-mono text-2xl font-semibold tabular-nums leading-none text-[#141312]">
                           {pillar.score}
                         </span>
-                        <span className="text-[11px] text-[#82776F]">{pillar.status}</span>
+                        <span className="text-[11px] text-[#78716C]">{pillar.status}</span>
                       </div>
                       <MetricBar value={pillar.score} color={color} delay={idx * 0.04} />
                     </div>
@@ -457,10 +446,9 @@ export function LandingPage({
               })}
             </div>
 
-            {/* Selected Pillar Detail Banner */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F3D8BE] bg-gradient-to-r from-[#FFF7ED] to-[#FFFFFF] px-5 py-3 text-xs">
-              <div className="flex flex-wrap items-center gap-2 text-[#3A3430]">
-                <span className="font-semibold text-[#C2410C]">{selectedPillar.label}</span>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E4E2DD] bg-[#F1EFEA] px-4 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-[#44403C]">
+                <span className="font-semibold text-[#141312]">{selectedPillar.label}</span>
                 <span aria-hidden="true">·</span>
                 <span>{selectedPillar.detail}</span>
               </div>
@@ -472,19 +460,18 @@ export function LandingPage({
                 }}
                 className="font-semibold text-[#C2410C] hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
               >
-                Inspect live in Grader
+                Open in Grader
               </button>
             </div>
 
-            {/* Bottom Split: Score Trend Chart + Warm Peach AI Originality Card */}
-            <div className="grid flex-1 gap-5 xl:grid-cols-[minmax(0,1fr)_270px]">
-              <div className="rounded-3xl border border-[#E8DDD3] bg-[#FFFFFF] p-6">
+            <div className="grid flex-1 gap-4 xl:grid-cols-[minmax(0,1fr)_270px]">
+              <div className="rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] p-5 sm:p-6">
                 <ScoreTrendChart data={active.history} activeName={active.name} />
               </div>
 
-              <div className="flex flex-col justify-between rounded-3xl border border-[#F4D8BD] bg-gradient-to-br from-[#FFF4E8] via-[#FFFFFF] to-[#FFF8F1] p-6">
+              <div className="flex flex-col justify-between rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] p-5 sm:p-6">
                 <div>
-                  <div className="text-xs font-semibold text-[#C2410C]">AI Originality</div>
+                  <div className="text-xs font-medium text-[#57534E]">Originality score</div>
                   <div className="mt-3 flex items-baseline gap-2">
                     <span
                       className={`font-mono text-4xl font-semibold tabular-nums leading-none ${toneTextClass(
@@ -494,22 +481,22 @@ export function LandingPage({
                       {active.originality}%
                     </span>
                   </div>
-                  <div className="mt-1.5 text-sm font-semibold text-[#1B1918]">
+                  <div className="mt-1.5 text-sm font-semibold text-[#141312]">
                     {active.aiVerdict}
                   </div>
                   <div className="mt-3">
                     <MetricBar
                       value={active.originality}
                       color={toneHex(active.originality)}
-                      delay={0.1}
+                      delay={0.08}
                     />
                   </div>
-                  <p className="mt-3 text-xs leading-relaxed text-[#5F5650]">
+                  <p className="mt-3 text-xs leading-relaxed text-[#57534E]">
                     {active.clicheCount === 0
-                      ? 'Zero stock buzzwords flagged across headline and body copy.'
-                      : `${active.clicheCount} repetitive AI-style phrase${
+                      ? 'No stock buzzwords flagged in headline or body copy.'
+                      : `${active.clicheCount} repetitive phrase${
                           active.clicheCount === 1 ? '' : 's'
-                        } flagged for human rewrite.`}
+                        } flagged for rewrite.`}
                   </p>
                 </div>
 
@@ -519,10 +506,10 @@ export function LandingPage({
                     playTick(soundEnabled);
                     onOpenOriginality();
                   }}
-                  className="mt-5 flex w-full items-center justify-between rounded-xl bg-gradient-to-r from-[#1B1918] to-[#3A2920] px-4 py-3 text-xs font-semibold text-[#FFFFFF] transition-opacity hover:opacity-92 cursor-pointer"
+                  className="mt-5 flex w-full items-center justify-between rounded-lg bg-[#141312] px-4 py-2.5 text-xs font-medium text-[#FFFFFF] transition-colors hover:bg-[#292524] cursor-pointer"
                 >
-                  <span>Check Your Copy</span>
-                  <ArrowUpRight className="h-4 w-4 text-[#FDBA74]" />
+                  <span>Check your copy</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 text-[#FDBA74]" />
                 </button>
               </div>
             </div>
@@ -530,17 +517,17 @@ export function LandingPage({
         </motion.div>
       </section>
 
-      {/* SUPPORTING EDITORIAL BANDS */}
-      <section className="mx-auto max-w-[1380px] space-y-6 px-5 pb-16 sm:px-8">
-        {/* Before & After AI Redline Band */}
-        <div className="grid gap-6 rounded-3xl border border-[#E8DDD3] bg-[#FFFFFF] p-6 sm:p-8 lg:grid-cols-[340px_1fr] lg:items-center">
+      {/* Editorial Breakdown Sections separated by crisp hairlines */}
+      <section className="mx-auto max-w-[1380px] px-5 pb-20 sm:px-8">
+        {/* 01 · Copy Originality Comparison */}
+        <div className="grid gap-8 border-t border-[#E4E2DD] py-14 lg:grid-cols-[340px_1fr] lg:items-start">
           <div className="space-y-3">
-            <span className="text-xs font-semibold text-[#C2410C]">01 · AI Copy Originality</span>
-            <h2 className="font-display text-2xl font-semibold text-[#1B1918] sm:text-3xl">
-              Spot robotic phrasing before readers do
+            <span className="font-mono text-xs text-[#78716C]">01. Copy check</span>
+            <h2 className="font-display text-2xl font-semibold text-[#141312] sm:text-3xl">
+              Spot filler phrasing before readers do
             </h2>
-            <p className="text-sm leading-relaxed text-[#5F5650]">
-              Measures sentence rhythm, lexical variety, and stock templates—then rewrites weak lines in a grounded human voice.
+            <p className="text-sm leading-relaxed text-[#57534E]">
+              Scores sentence length variation, lexical range, and overused templates—then proposes grounded rewrites line by line.
             </p>
             <button
               type="button"
@@ -559,31 +546,27 @@ export function LandingPage({
             {REDLINE_COMPARE.map((card) => (
               <div
                 key={card.label}
-                className={`flex flex-col justify-between rounded-2xl border p-5 ${
-                  card.tone === 'crimson'
-                    ? 'border-[#F5CFC3] bg-gradient-to-br from-[#FFF4F0] to-[#FFFFFF]'
-                    : 'border-[#C6E4D1] bg-gradient-to-br from-[#F2FBF5] to-[#FFFFFF]'
-                }`}
+                className="flex flex-col justify-between rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] p-6"
               >
                 <div>
                   <div
                     className={`text-xs font-semibold ${
-                      card.tone === 'crimson' ? 'text-[#C2410C]' : 'text-[#15803D]'
+                      card.tone === 'crimson' ? 'text-[#BE123C]' : 'text-[#15803D]'
                     }`}
                   >
                     {card.label}
                   </div>
                   <p
-                    className={`mt-2.5 font-display text-base leading-snug sm:text-lg ${
+                    className={`mt-3 font-display text-base leading-snug sm:text-lg ${
                       card.tone === 'crimson'
-                        ? 'text-[#6D2812] line-through decoration-[#EA580C]/50'
-                        : 'text-[#144326]'
+                        ? 'text-[#57534E] line-through decoration-[#BE123C]/50'
+                        : 'text-[#141312]'
                     }`}
                   >
                     “{card.text}”
                   </p>
                 </div>
-                <p className="mt-4 border-t border-black/8 pt-2.5 text-xs text-[#5F5650]">
+                <p className="mt-5 border-t border-[#ECEAE4] pt-3 text-xs text-[#78716C]">
                   {card.note}
                 </p>
               </div>
@@ -591,33 +574,33 @@ export function LandingPage({
           </div>
         </div>
 
-        {/* Popup vs Side Panel Interactive Showcase */}
-        <div className="grid gap-6 rounded-3xl border border-[#E8DDD3] bg-[#FFFFFF] p-6 sm:p-8 lg:grid-cols-[340px_1fr] lg:items-center">
+        {/* 02 · Chrome Extension Layout */}
+        <div className="grid gap-8 border-t border-[#E4E2DD] py-14 lg:grid-cols-[340px_1fr] lg:items-center">
           <div className="space-y-4">
-            <span className="text-xs font-semibold text-[#C2410C]">02 · Chrome Extension</span>
-            <h2 className="font-display text-2xl font-semibold text-[#1B1918] sm:text-3xl">
-              Docked side panel or quick 400px popup
+            <span className="font-mono text-xs text-[#78716C]">02. Chrome extension</span>
+            <h2 className="font-display text-2xl font-semibold text-[#141312] sm:text-3xl">
+              Side panel or quick popup
             </h2>
-            <p className="text-sm leading-relaxed text-[#5F5650]">
-              Switch seamlessly between a compact toolbar popup and a persistent side panel while iterating on your live site.
+            <p className="text-sm leading-relaxed text-[#57534E]">
+              Keep the grader docked alongside your active tab while you edit, or pop open the compact 400px view for a spot check.
             </p>
 
-            <div className="inline-flex rounded-xl border border-[#E8DDD3] bg-[#FAF4EE] p-1">
+            <div className="inline-flex rounded-lg border border-[#E4E2DD] bg-[#F1EFEA] p-0.5">
               <button
                 type="button"
                 onClick={() => {
                   playTick(soundEnabled);
                   setExtViewMode('sidepanel');
                 }}
-                className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                  extViewMode === 'sidepanel' ? 'text-[#FFFFFF]' : 'text-[#5F5650]'
+                className={`relative flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                  extViewMode === 'sidepanel' ? 'text-[#FFFFFF]' : 'text-[#57534E]'
                 }`}
               >
                 {extViewMode === 'sidepanel' && (
                   <motion.span
                     layoutId="landingExtToggle"
                     transition={SPRING_CRISP}
-                    className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#C2410C] to-[#F97316]"
+                    className="absolute inset-0 rounded-md bg-[#141312]"
                   />
                 )}
                 <span className="relative z-10 flex items-center gap-1.5">
@@ -631,15 +614,15 @@ export function LandingPage({
                   playTick(soundEnabled);
                   setExtViewMode('popup');
                 }}
-                className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                  extViewMode === 'popup' ? 'text-[#FFFFFF]' : 'text-[#5F5650]'
+                className={`relative flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                  extViewMode === 'popup' ? 'text-[#FFFFFF]' : 'text-[#57534E]'
                 }`}
               >
                 {extViewMode === 'popup' && (
                   <motion.span
                     layoutId="landingExtToggle"
                     transition={SPRING_CRISP}
-                    className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#C2410C] to-[#F97316]"
+                    className="absolute inset-0 rounded-md bg-[#141312]"
                   />
                 )}
                 <span className="relative z-10 flex items-center gap-1.5">
@@ -650,88 +633,86 @@ export function LandingPage({
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#EFE2D5] bg-gradient-to-br from-[#FFF4E8] to-[#F8F1EA] p-4 sm:p-6">
-            <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-stretch min-h-[220px]">
-              <div className="overflow-hidden rounded-xl border border-[#E8DDD3] bg-[#FFFFFF]">
-                <img
-                  src={SAMPLE_SITES[1].heroImage}
-                  alt="Workspace preview docked beside PageLens"
-                  referrerPolicy="no-referrer"
-                  className="h-36 w-full object-cover sm:h-full"
-                />
-              </div>
-
-              <motion.div
-                style={{ transformOrigin: '100% 50%' }}
-                animate={{
-                  scaleX: extViewMode === 'popup' ? 0.88 : 1,
-                  scaleY: extViewMode === 'popup' ? 0.94 : 1,
-                  y: extViewMode === 'popup' ? -6 : 0,
-                }}
-                transition={SPRING_CRISP}
-                className="flex w-full sm:w-[260px] flex-col overflow-hidden rounded-xl border border-[#EA580C]/40 bg-[#FFFFFF] shadow-[0_18px_36px_-18px_rgba(234,88,12,0.34)] will-change-transform transform-gpu"
-              >
-                <div className="flex items-center justify-between bg-gradient-to-r from-[#C2410C] to-[#F97316] px-3.5 py-2.5 text-[#FFFFFF]">
-                  <span className="font-display text-xs font-semibold">PageLens</span>
-                  <span className="font-mono text-[10px] text-[#FFEDD5]">
-                    {extViewMode === 'popup' ? '400px Popup' : 'Docked'}
-                  </span>
-                </div>
-                <div className="flex flex-1 flex-col justify-between gap-3 p-4 text-xs">
-                  <div className="flex items-baseline justify-between">
-                    <span className="font-medium text-[#5F5650]">Overall Score</span>
-                    <span className="font-mono text-2xl font-semibold text-[#15803D]">88</span>
-                  </div>
-                  <div className="space-y-1.5 border-t border-[#EFE6DD] pt-2.5 text-[#3A3430]">
-                    <div className="flex justify-between"><span>UI / UX</span><span className="font-mono">91</span></div>
-                    <div className="flex justify-between"><span>Performance</span><span className="font-mono">82</span></div>
-                    <div className="flex justify-between"><span>Accessibility</span><span className="font-mono">94</span></div>
-                  </div>
-                  <div className="rounded-lg bg-gradient-to-r from-[#C2410C] to-[#EA580C] px-3 py-2 text-center font-semibold text-[#FFFFFF]">
-                    92% Original Copy
-                  </div>
-                </div>
-              </motion.div>
+          <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-stretch min-h-[230px]">
+            <div className="overflow-hidden rounded-xl border border-[#E4E2DD] bg-[#FFFFFF]">
+              <img
+                src={SAMPLE_SITES[1].heroImage}
+                alt="Sample documentation page open beside the PageLens Chrome extension"
+                referrerPolicy="no-referrer"
+                className="h-40 w-full object-cover sm:h-full"
+              />
             </div>
+
+            <motion.div
+              style={{ transformOrigin: '100% 50%' }}
+              animate={{
+                scaleX: extViewMode === 'popup' ? 0.9 : 1,
+                scaleY: extViewMode === 'popup' ? 0.95 : 1,
+                y: extViewMode === 'popup' ? -4 : 0,
+              }}
+              transition={SPRING_CRISP}
+              className="flex w-full sm:w-[252px] flex-col overflow-hidden rounded-xl border border-[#141312] bg-[#FFFFFF] will-change-transform transform-gpu"
+            >
+              <div className="flex items-center justify-between bg-[#141312] px-3.5 py-2.5 text-[#F8F7F4]">
+                <span className="font-display text-xs font-semibold">PageLens</span>
+                <span className="font-mono text-[10px] text-[#A8A29E]">
+                  {extViewMode === 'popup' ? '400px' : 'Docked'}
+                </span>
+              </div>
+              <div className="flex flex-1 flex-col justify-between gap-3 p-4 text-xs">
+                <div className="flex items-baseline justify-between">
+                  <span className="font-medium text-[#57534E]">Overall</span>
+                  <span className="font-mono text-2xl font-semibold tabular-nums text-[#15803D]">88</span>
+                </div>
+                <div className="space-y-1.5 border-t border-[#ECEAE4] pt-2.5 text-[#44403C]">
+                  <div className="flex justify-between"><span>UI / UX</span><span className="font-mono tabular-nums">91</span></div>
+                  <div className="flex justify-between"><span>Performance</span><span className="font-mono tabular-nums">82</span></div>
+                  <div className="flex justify-between"><span>Accessibility</span><span className="font-mono tabular-nums">94</span></div>
+                </div>
+                <div className="rounded-md bg-[#F1EFEA] px-3 py-2 text-center font-medium text-[#141312]">
+                  92% original copy
+                </div>
+              </div>
+            </motion.div>
           </div>
         </div>
 
-        {/* 3-Column Capabilities Strip */}
-        <div className="grid gap-5 md:grid-cols-3">
+        {/* 03–05 · Hairline Capabilities Row (no redundant card wrappers) */}
+        <div className="grid gap-8 border-t border-[#E4E2DD] py-14 md:grid-cols-3">
           {[
-            { num: '03', title: 'Measured DOM Checks', desc: 'Payload weight, heading skips, missing alt text, unlabeled inputs, script counts, and mobile viewport meta.' },
-            { num: '04', title: 'Private Local History', desc: 'Every scan stays in your browser with search, grade filters, Markdown/JSON export, and no login required.' },
-            { num: '05', title: 'Store-Ready Packaging', desc: 'Download both the full documentation kit and a clean runtime-only ZIP for Chrome Web Store publishing.' },
+            { num: '03', title: 'Measured DOM checks', desc: 'Payload size, heading order, missing alt text, unlabeled inputs, script count, and viewport metadata.' },
+            { num: '04', title: 'Local-only history', desc: 'Every scan and batch run stays in your browser with search, grade filters, and CSV, JSON, or Markdown export.' },
+            { num: '05', title: 'Store-ready extension', desc: 'Download both the full documentation kit and a clean runtime ZIP ready for Chrome Web Store review.' },
           ].map((item) => (
-            <div key={item.num} className="rounded-3xl border border-[#E8DDD3] bg-[#FFFFFF] p-6 space-y-2">
-              <span className="font-mono text-xs font-semibold text-[#EA580C]">{item.num}</span>
-              <h3 className="font-display text-xl font-semibold text-[#1B1918]">{item.title}</h3>
-              <p className="text-sm leading-relaxed text-[#5F5650]">{item.desc}</p>
+            <div key={item.num} className="space-y-2">
+              <span className="font-mono text-xs text-[#78716C]">{item.num}</span>
+              <h3 className="font-display text-xl font-semibold text-[#141312]">{item.title}</h3>
+              <p className="text-sm leading-relaxed text-[#57534E]">{item.desc}</p>
             </div>
           ))}
         </div>
 
-        {/* Warm Sunset Gradient Closing Banner */}
-        <div className="relative flex flex-col items-start justify-between gap-6 overflow-hidden rounded-3xl bg-gradient-to-r from-[#B4340A] via-[#EA580C] to-[#F59E0B] p-8 text-[#FFFFFF] shadow-[0_24px_60px_-24px_rgba(234,88,12,0.5)] md:flex-row md:items-center sm:p-10">
-          <div className="relative z-10 max-w-xl space-y-2">
-            <h2 className="font-display text-3xl font-semibold text-[#FFFFFF]">
-              Ready to grade your own site?
+        {/* Quiet Editorial Closing Band */}
+        <div className="flex flex-col items-start justify-between gap-6 border-t border-[#E4E2DD] pt-14 md:flex-row md:items-center">
+          <div className="max-w-xl space-y-1.5">
+            <h2 className="font-display text-3xl font-semibold text-[#141312]">
+              Run a real audit on your site
             </h2>
-            <p className="text-sm leading-relaxed text-[#FFF3E8]">
-              Paste any live URL, HTML snapshot, or draft copy and hear the mechanical chamber lock in your scores.
+            <p className="text-sm leading-relaxed text-[#57534E]">
+              Paste a live URL, upload a sitemap.xml in Batch mode, or inspect raw HTML.
             </p>
           </div>
-          <div className="relative z-10 flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <MagneticButton
               type="button"
               onClick={() => {
                 playMechanicalReload(soundEnabled);
                 onStartGrading();
               }}
-              className="rounded-xl bg-[#FFFFFF] px-7 py-3.5 text-sm font-bold text-[#C2410C] shadow-[0_10px_24px_-10px_rgba(124,45,18,0.4)] transition-colors hover:bg-[#FFF7ED] whitespace-nowrap cursor-pointer"
+              className="rounded-lg bg-[#EA580C] px-6 py-3 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#C2410C] whitespace-nowrap cursor-pointer"
             >
-              <span>Grade Your Website</span>
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+              <span>Grade a Website</span>
+              <ArrowRight className="h-4 w-4" />
             </MagneticButton>
             <button
               type="button"
@@ -739,7 +720,7 @@ export function LandingPage({
                 playTick(soundEnabled);
                 onDownloadZip(true);
               }}
-              className="rounded-xl border border-white/45 px-5 py-3.5 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-white/15 whitespace-nowrap cursor-pointer"
+              className="rounded-lg border border-[#D6D3CC] bg-[#FFFFFF] px-5 py-3 text-sm font-medium text-[#141312] transition-colors hover:border-[#141312] whitespace-nowrap cursor-pointer"
             >
               Store Upload ZIP
             </button>

@@ -1,23 +1,45 @@
 import { motion } from 'framer-motion';
-import { ArrowUpRight, Download, Search, Trash2 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
-import { exportAuditAsMarkdown, triggerFileDownload } from '../lib/storage';
-import type { AuditRecord } from '../types/audit';
+import { ArrowUpRight, Download, Search, Trash2, TrendingUp } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  exportAuditAsMarkdown,
+  fetchTrendsForUrl,
+  triggerFileDownload,
+} from '../lib/storage';
+import type { StoredHistoryItem } from '../lib/storage';
+import type { PillarId, TrendsResponse } from '../types/audit';
+import { SCORING_VERSION } from '../types/audit';
 import { SPRING_CRISP, toneTextClass } from './LensMotion';
 
 type HistoryFilter = 'all' | 'strong' | 'mid' | 'critical' | 'originality';
 
 interface HistoryViewProps {
-  items: AuditRecord[];
-  onOpenAudit: (item: AuditRecord) => void;
+  items: StoredHistoryItem[];
+  storageBackend?: 'supabase' | 'memory' | 'offline';
+  onOpenAudit: (item: StoredHistoryItem) => void;
   onDeleteItem: (id: string) => void;
   onClearAll: () => void;
   onGoToSimulator: () => void;
   onNotify: (msg: string) => void;
 }
 
+const PILLAR_LABELS: Array<{ id: PillarId; label: string }> = [
+  { id: 'uiux', label: 'UI/UX' },
+  { id: 'practicality', label: 'Practicality' },
+  { id: 'aesthetics', label: 'Aesthetics' },
+  { id: 'performance', label: 'Performance' },
+  { id: 'accessibility', label: 'Accessibility' },
+];
+
+function formatDelta(val: number | null): string {
+  if (val === null) return '—';
+  if (val > 0) return `+${val}`;
+  return `${val}`;
+}
+
 export function HistoryView({
   items,
+  storageBackend = 'offline',
   onOpenAudit,
   onDeleteItem,
   onClearAll,
@@ -28,20 +50,61 @@ export function HistoryView({
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [confirmClear, setConfirmClear] = useState(false);
 
+  const trendUrls = useMemo(() => {
+    const urls = new Set<string>();
+    for (const item of items) {
+      if (item.type === 'full' && item.targetUrl && item.scoringVersion === SCORING_VERSION) {
+        urls.add(item.targetUrl);
+      }
+    }
+    return Array.from(urls);
+  }, [items]);
+
+  const [selectedTrendUrl, setSelectedTrendUrl] = useState<string>('');
+  const [trends, setTrends] = useState<TrendsResponse | null>(null);
+  const [loadingTrends, setLoadingTrends] = useState(false);
+
+  useEffect(() => {
+    if (!selectedTrendUrl && trendUrls.length > 0) {
+      setSelectedTrendUrl(trendUrls[0]);
+    }
+  }, [trendUrls, selectedTrendUrl]);
+
+  useEffect(() => {
+    if (!selectedTrendUrl) {
+      setTrends(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingTrends(true);
+    fetchTrendsForUrl(selectedTrendUrl, SCORING_VERSION).then((data) => {
+      if (!cancelled) {
+        setTrends(data);
+        setLoadingTrends(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTrendUrl]);
+
   const filtered = useMemo(() => {
     return items.filter((item) => {
       const q = query.trim().toLowerCase();
+      const subtitle =
+        item.type === 'full' ? item.verdictTitle : item.originality.verdict;
       const matchesQuery =
         !q ||
         item.title.toLowerCase().includes(q) ||
         (item.targetUrl || '').toLowerCase().includes(q) ||
-        item.verdictTitle.toLowerCase().includes(q);
+        subtitle.toLowerCase().includes(q);
       if (!matchesQuery) return false;
 
-      if (filter === 'strong') return item.overallScore >= 78;
-      if (filter === 'mid') return item.overallScore >= 58 && item.overallScore < 78;
-      if (filter === 'critical') return item.overallScore < 58;
       if (filter === 'originality') return item.type === 'originality';
+      if (filter === 'strong') return item.type === 'full' && item.overallScore >= 78;
+      if (filter === 'mid')
+        return item.type === 'full' && item.overallScore >= 58 && item.overallScore < 78;
+      if (filter === 'critical') return item.type === 'full' && item.overallScore < 58;
       return true;
     });
   }, [items, query, filter]);
@@ -51,19 +114,24 @@ export function HistoryView({
     { id: 'strong', label: 'Strong (78+)' },
     { id: 'mid', label: 'Needs Work' },
     { id: 'critical', label: 'Critical (<58)' },
-    { id: 'originality', label: 'AI Checks' },
+    { id: 'originality', label: 'Originality Only' },
   ];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E8DDD3] pb-5">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E4E2DD] pb-5">
         <div>
-          <h1 className="font-display text-3xl font-semibold text-[#1B1918]">
-            Local Audit History
+          <h1 className="font-display text-3xl font-semibold text-[#141312]">
+            Audit History & Trends
           </h1>
-          <p className="mt-1.5 text-sm text-[#5F5650]">
-            Saved privately inside this browser with no login required ·{' '}
-            <span className="font-mono tabular-nums text-[#1B1918]">{items.length}</span> scans stored
+          <p className="mt-1.5 text-sm text-[#57534E]">
+            Rubric v{SCORING_VERSION} ·{' '}
+            <span className="font-mono tabular-nums text-[#141312]">{items.length}</span> record(s)
+            {storageBackend === 'supabase'
+              ? ' · Synced with Supabase Postgres'
+              : storageBackend === 'memory'
+                ? ' · Synced with server memory store + browser cache'
+                : ' · Local browser cache'}
           </p>
         </div>
 
@@ -71,7 +139,7 @@ export function HistoryView({
           <div className="flex items-center gap-2">
             {confirmClear ? (
               <>
-                <span className="text-xs text-[#EA580C]">Clear all scans?</span>
+                <span className="text-xs text-[#B42318]">Clear local history?</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -79,14 +147,14 @@ export function HistoryView({
                     setConfirmClear(false);
                     onNotify('Cleared local history');
                   }}
-                  className="rounded-md bg-[#C81E3A] px-3 py-1.5 text-xs font-semibold text-[#FAF7F4] hover:bg-[#88112F] cursor-pointer"
+                  className="rounded-md bg-[#B42318] px-3 py-1.5 text-xs font-semibold text-[#FFFFFF] cursor-pointer"
                 >
                   Confirm
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmClear(false)}
-                  className="rounded-md border border-[#DECFC2] bg-[#FFFFFF] px-3 py-1.5 text-xs text-[#5F5650] hover:text-[#1B1918] cursor-pointer"
+                  className="rounded-md border border-[#D6D3CC] bg-[#FFFFFF] px-3 py-1.5 text-xs text-[#57534E] cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -95,49 +163,161 @@ export function HistoryView({
               <button
                 type="button"
                 onClick={() => setConfirmClear(true)}
-                className="flex items-center gap-1.5 rounded-lg border border-[#DECFC2] bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#5F5650] transition-colors hover:border-[#C81E3A] hover:text-[#C81E3A] cursor-pointer"
+                className="flex items-center gap-1.5 rounded-lg border border-[#D6D3CC] bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#57534E] transition-colors hover:border-[#B42318] hover:text-[#B42318] cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>Clear History</span>
+                <span>Clear Local</span>
               </button>
             )}
           </div>
         )}
       </div>
 
+      {/* Trends panel scoped to scoringVersion */}
+      {trendUrls.length > 0 && (
+        <section className="rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-[#EA580C]" />
+              <h2 className="text-sm font-semibold text-[#141312]">
+                URL Score Trends (scoringVersion v{SCORING_VERSION} only)
+              </h2>
+            </div>
+            <select
+              value={selectedTrendUrl}
+              onChange={(e) => setSelectedTrendUrl(e.target.value)}
+              aria-label="Select URL for trend analytics"
+              className="max-w-full rounded-lg border border-[#D6D3CC] bg-[#F8F7F4] px-3 py-1.5 font-mono text-xs text-[#141312] focus:border-[#141312] focus:outline-none"
+            >
+              {trendUrls.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {loadingTrends ? (
+            <p className="text-xs text-[#78716C]">Loading trends for {selectedTrendUrl}...</p>
+          ) : trends && trends.scanCount > 0 ? (
+            <div className="grid gap-5 lg:grid-cols-12">
+              {/* Score timeline bars */}
+              <div className="space-y-3 lg:col-span-5">
+                <div className="flex items-baseline justify-between text-xs text-[#57534E]">
+                  <span>Overall score across {trends.scanCount} scan(s)</span>
+                  <span className="font-mono font-semibold text-[#141312]">
+                    Delta: {formatDelta(trends.deltas.overall)}
+                  </span>
+                </div>
+                <div className="flex h-24 items-end gap-2 rounded-lg border border-[#E4E2DD] bg-[#F8F7F4] p-3">
+                  {trends.scans.slice(-12).map((pt) => (
+                    <div key={pt.auditId} className="flex flex-1 flex-col items-center gap-1">
+                      <span className="font-mono text-[10px] text-[#57534E]">
+                        {pt.overallScore}
+                      </span>
+                      <div
+                        className="w-full rounded-t bg-[#141312]"
+                        style={{ height: `${Math.max(8, Math.round(pt.overallScore * 0.56))}px` }}
+                        title={`${new Date(pt.createdAt).toLocaleString()} — ${pt.overallScore}/100`}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Per-pillar deltas */}
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:col-span-4">
+                {PILLAR_LABELS.map((p) => {
+                  const d = trends.deltas[p.id];
+                  return (
+                    <div
+                      key={p.id}
+                      className="rounded-lg border border-[#E4E2DD] bg-[#F8F7F4] px-3 py-2.5"
+                    >
+                      <div className="text-[11px] text-[#78716C]">{p.label}</div>
+                      <div
+                        className={`mt-1 font-mono text-sm font-semibold tabular-nums ${
+                          d === null
+                            ? 'text-[#78716C]'
+                            : d > 0
+                              ? 'text-[#15803D]'
+                              : d < 0
+                                ? 'text-[#B42318]'
+                                : 'text-[#141312]'
+                        }`}
+                      >
+                        {formatDelta(d)} pts
+                      </div>
+                    </div>
+                  );
+                })}
+                <div className="rounded-lg border border-[#E4E2DD] bg-[#F8F7F4] px-3 py-2.5">
+                  <div className="text-[11px] text-[#78716C]">Originality</div>
+                  <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-[#141312]">
+                    {formatDelta(trends.deltas.originality)}%
+                  </div>
+                </div>
+              </div>
+
+              {/* Top recurring failing checks */}
+              <div className="rounded-lg border border-[#E4E2DD] bg-[#F8F7F4] p-3 lg:col-span-3">
+                <div className="text-xs font-semibold text-[#141312]">Top Recurring Failures</div>
+                {trends.topRecurringFailures.length === 0 ? (
+                  <p className="mt-2 text-xs text-[#78716C]">No failing checks recorded yet.</p>
+                ) : (
+                  <ul className="mt-2 space-y-1.5 text-xs">
+                    {trends.topRecurringFailures.slice(0, 4).map((f) => (
+                      <li key={`${f.pillarId}:${f.checkId}`} className="flex justify-between gap-2">
+                        <span className="truncate text-[#292524]" title={f.label}>
+                          {f.label}
+                        </span>
+                        <span className="font-mono shrink-0 text-[#B42318]">{f.failCount}×</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-[#78716C]">
+              Run at least one full v{SCORING_VERSION} scan against this URL to populate trend deltas.
+            </p>
+          )}
+        </section>
+      )}
+
       {items.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#D6C7B9] bg-[#FFFFFF]/70 px-6 py-16 text-center">
-          <h2 className="font-display text-xl font-semibold text-[#1B1918]">
+        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#D6D3CC] bg-[#FFFFFF] px-6 py-16 text-center">
+          <h2 className="font-display text-xl font-semibold text-[#141312]">
             No saved scans yet
           </h2>
-          <p className="mt-1.5 max-w-md text-sm text-[#5F5650]">
-            Every website grade and AI originality audit you run is automatically saved right here in your browser for quick comparison and export.
+          <p className="mt-1.5 max-w-md text-sm text-[#57534E]">
+            Every full website grade and originality-only check you run (via the web app or Chrome extension) merges here automatically.
           </p>
           <button
             type="button"
             onClick={onGoToSimulator}
-            className="mt-5 rounded-lg bg-[#EA580C] px-5 py-2.5 text-sm font-semibold text-[#FAF7F4] transition-colors hover:bg-[#C2410C] cursor-pointer"
+            className="mt-5 rounded-lg bg-[#141312] px-5 py-2.5 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#292524] cursor-pointer"
           >
             Run Your First Audit
           </button>
         </div>
       ) : (
         <>
-          {/* Search + Filter Controls */}
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div className="relative w-full md:max-w-xs">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#82776F]" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#78716C]" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search title or domain..."
                 aria-label="Search audit history"
-                className="w-full rounded-lg border border-[#DECFC2] bg-[#FFFFFF] py-2 pl-9 pr-3 text-sm text-[#1B1918] placeholder-[#9A8F87] focus:border-[#EA580C] focus:outline-none"
+                className="w-full rounded-lg border border-[#D6D3CC] bg-[#FFFFFF] py-2 pl-9 pr-3 text-sm text-[#141312] placeholder-[#948E86] focus:border-[#141312] focus:outline-none"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[#E8DDD3] bg-[#F3ECE5] p-0.5">
+            <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[#E4E2DD] bg-[#F1EFEA] p-0.5">
               {filters.map((f) => {
                 const active = filter === f.id;
                 return (
@@ -146,14 +326,14 @@ export function HistoryView({
                     type="button"
                     onClick={() => setFilter(f.id)}
                     className={`relative rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                      active ? 'text-[#FAF7F4]' : 'text-[#5F5650] hover:text-[#1B1918]'
+                      active ? 'text-[#FFFFFF]' : 'text-[#57534E] hover:text-[#141312]'
                     }`}
                   >
                     {active && (
                       <motion.span
                         layoutId="historyFilterPill"
                         transition={SPRING_CRISP}
-                        className="absolute inset-0 rounded-md bg-[#EA580C]"
+                        className="absolute inset-0 rounded-md bg-[#141312]"
                       />
                     )}
                     <span className="relative z-10">{f.label}</span>
@@ -163,113 +343,125 @@ export function HistoryView({
             </div>
           </div>
 
-          {/* Data Table */}
-          <div className="overflow-x-auto rounded-2xl border border-[#E8DDD3] bg-[#FFFFFF]">
-            <table className="w-full min-w-[680px] border-collapse text-left text-sm">
-              <thead className="bg-[#F3ECE5]">
-                <tr className="border-b border-[#E8DDD3] text-xs font-medium text-[#5F5650]">
+          <div className="overflow-x-auto rounded-xl border border-[#E4E2DD] bg-[#FFFFFF]">
+            <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+              <thead className="bg-[#F1EFEA]">
+                <tr className="border-b border-[#E4E2DD] text-xs font-medium text-[#57534E]">
                   <th className="px-5 py-3">Target</th>
-                  <th className="px-4 py-3">Type</th>
-                  <th className="px-4 py-3 text-right">Score</th>
+                  <th className="px-4 py-3">Type / Source</th>
+                  <th className="px-4 py-3 text-right">Site Score</th>
                   <th className="px-4 py-3 text-right">Originality</th>
+                  <th className="px-4 py-3">Version</th>
                   <th className="px-4 py-3">Scanned</th>
                   <th className="px-5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#EFE6DD]">
+              <tbody className="divide-y divide-[#EFECE6]">
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-5 py-10 text-center text-sm text-[#82776F]">
+                    <td colSpan={7} className="px-5 py-10 text-center text-sm text-[#78716C]">
                       No scans match your current filter.
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((item) => (
-                    <tr
-                      key={item.id}
-                      className="transition-colors hover:bg-[#FAF7F4]"
-                    >
-                      <td className="px-5 py-3.5">
-                        <button
-                          type="button"
-                          onClick={() => onOpenAudit(item)}
-                          className="text-left group cursor-pointer"
-                        >
-                          <div className="font-medium text-[#1B1918] group-hover:text-[#EA580C] transition-colors">
-                            {item.title}
-                          </div>
-                          <div className="truncate text-xs text-[#82776F] max-w-[260px]">
-                            {item.targetUrl || item.verdictTitle}
-                          </div>
-                        </button>
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-[#5F5650]">
-                        {item.type === 'full' ? 'Site Grade' : 'AI Check'}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono font-semibold tabular-nums">
-                        <span className={toneTextClass(item.overallScore)}>
-                          {item.overallScore}
-                        </span>
-                        <span className="ml-1.5 text-xs text-[#82776F]">
-                          {item.overallGrade}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono tabular-nums">
-                        <span className={toneTextClass(item.originality.originalityScore)}>
-                          {item.originality.originalityScore}%
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-[#82776F] tabular-nums whitespace-nowrap">
-                        {new Date(item.createdAt).toLocaleDateString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <div className="flex items-center justify-end gap-1.5">
+                  filtered.map((item) => {
+                    const isFull = item.type === 'full';
+                    const subtitle = isFull ? item.verdictTitle : item.originality.verdict;
+                    return (
+                      <tr key={item.id} className="transition-colors hover:bg-[#F8F7F4]">
+                        <td className="px-5 py-3.5">
                           <button
                             type="button"
                             onClick={() => onOpenAudit(item)}
-                            title="Reopen report"
-                            aria-label={`Reopen ${item.title}`}
-                            className="flex h-8 w-8 items-center justify-center rounded-md border border-[#E8DDD3] text-[#3A3430] transition-colors hover:border-[#EA580C] hover:text-[#EA580C] cursor-pointer"
+                            className="text-left group cursor-pointer"
                           >
-                            <ArrowUpRight className="h-3.5 w-3.5" />
+                            <div className="font-medium text-[#141312] group-hover:text-[#EA580C] transition-colors">
+                              {item.title}
+                            </div>
+                            <div className="truncate text-xs text-[#78716C] max-w-[260px]">
+                              {item.targetUrl || subtitle}
+                            </div>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const slug =
-                                item.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32) ||
-                                'pagelens';
-                              triggerFileDownload(
-                                `${slug}.md`,
-                                exportAuditAsMarkdown(item),
-                                'text/markdown;charset=utf-8',
-                              );
-                              onNotify('Exported Markdown report');
-                            }}
-                            title="Download Markdown report"
-                            aria-label={`Export ${item.title}`}
-                            className="flex h-8 w-8 items-center justify-center rounded-md border border-[#E8DDD3] text-[#3A3430] transition-colors hover:border-[#EA580C] hover:text-[#EA580C] cursor-pointer"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteItem(item.id)}
-                            title="Delete scan"
-                            aria-label={`Delete ${item.title}`}
-                            className="flex h-8 w-8 items-center justify-center rounded-md border border-[#E8DDD3] text-[#82776F] transition-colors hover:border-[#C81E3A] hover:text-[#C81E3A] cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-[#57534E]">
+                          {isFull ? 'Site Grade' : 'Originality Only'}
+                          {item.source === 'extension' ? ' · Ext' : ''}
+                          {item.source === 'batch' ? ' · Batch' : ''}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-mono font-semibold tabular-nums">
+                          {isFull ? (
+                            <>
+                              <span className={toneTextClass(item.overallScore)}>
+                                {item.overallScore}
+                              </span>
+                              <span className="ml-1.5 text-xs text-[#78716C]">
+                                {item.overallGrade}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-xs font-normal text-[#78716C]">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-mono tabular-nums">
+                          <span className={toneTextClass(item.originality.originalityScore)}>
+                            {item.originality.originalityScore}%
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 font-mono text-xs text-[#78716C]">
+                          v{item.scoringVersion}
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-[#78716C] tabular-nums whitespace-nowrap">
+                          {new Date(item.createdAt).toLocaleDateString(undefined, {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onOpenAudit(item)}
+                              title="Reopen report"
+                              aria-label={`Reopen ${item.title}`}
+                              className="flex h-8 w-8 items-center justify-center rounded-md border border-[#E4E2DD] text-[#292524] transition-colors hover:border-[#141312] cursor-pointer"
+                            >
+                              <ArrowUpRight className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const slug =
+                                  item.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32) ||
+                                  'pagelens';
+                                triggerFileDownload(
+                                  `${slug}.md`,
+                                  exportAuditAsMarkdown(item),
+                                  'text/markdown;charset=utf-8',
+                                );
+                                onNotify('Exported Markdown report');
+                              }}
+                              title="Download Markdown report"
+                              aria-label={`Export ${item.title}`}
+                              className="flex h-8 w-8 items-center justify-center rounded-md border border-[#E4E2DD] text-[#292524] transition-colors hover:border-[#141312] cursor-pointer"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteItem(item.id)}
+                              title="Delete scan"
+                              aria-label={`Delete ${item.title}`}
+                              className="flex h-8 w-8 items-center justify-center rounded-md border border-[#E4E2DD] text-[#78716C] transition-colors hover:border-[#B42318] hover:text-[#B42318] cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

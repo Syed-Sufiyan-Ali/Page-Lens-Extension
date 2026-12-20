@@ -1,0 +1,264 @@
+import type {
+  AuditRecord,
+  AxeViolation,
+  InputMode,
+  NeedsRenderingResponse,
+  OriginalityOnlyRecord,
+  OriginalityReport,
+  RenderedStyleMetrics,
+} from '../src/types/audit.ts';
+import { SCORING_VERSION } from '../src/types/audit.ts';
+import { analyzeTextSignals, extractPageMetrics } from './analyzer.ts';
+import { mergeAxeViolations, runAxeOnHtml } from './axe.ts';
+import { saveAuditRecord } from './db.ts';
+import { badRequest, unprocessableEntity } from './errors.ts';
+import { runPlagiarismAuditWithGemini, runWebsiteAuditWithGemini } from './gemini.ts';
+import { searchWebForMatches } from './originality.ts';
+import { fetchPageSpeedMetrics } from './pagespeed.ts';
+import { safeFetchHtml } from './security.ts';
+
+function sanitizeNumber(value: unknown, min = 0, max = 100_000): number | undefined {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return undefined;
+  return Math.max(min, Math.min(max, n));
+}
+
+function sanitizeAxeViolations(raw: unknown): AxeViolation[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .slice(0, 30)
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .map((item) => ({
+      id: typeof item.id === 'string' ? item.id.slice(0, 80) : 'axe-rule',
+      impact: typeof item.impact === 'string' ? item.impact.slice(0, 24) : 'moderate',
+      wcagTags: Array.isArray(item.wcagTags)
+        ? item.wcagTags.map((t) => String(t).slice(0, 40)).slice(0, 6)
+        : ['wcag-general'],
+      description: typeof item.description === 'string' ? item.description.slice(0, 400) : '',
+      help: typeof item.help === 'string' ? item.help.slice(0, 200) : 'Accessibility rule issue',
+      helpUrl:
+        typeof item.helpUrl === 'string' && /^https?:\/\//i.test(item.helpUrl)
+          ? item.helpUrl.slice(0, 300)
+          : 'https://dequeuniversity.com/rules/axe/',
+      selectors: Array.isArray(item.selectors)
+        ? item.selectors.map((s) => String(s).slice(0, 140)).slice(0, 6)
+        : [],
+      fix: typeof item.fix === 'string' ? item.fix.slice(0, 300) : 'Inspect element and remediate rule.',
+    }));
+}
+
+export function sanitizeRenderedMetrics(raw: unknown): RenderedStyleMetrics | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+
+  const fontFamilies = Array.isArray(obj.fontFamilies)
+    ? Array.from(
+        new Set(
+          obj.fontFamilies
+            .map((f) => String(f).trim().slice(0, 80))
+            .filter(Boolean),
+        ),
+      ).slice(0, 20)
+    : [];
+
+  const fontSizesPx = Array.isArray(obj.fontSizesPx)
+    ? obj.fontSizesPx
+        .map((n) => sanitizeNumber(n, 4, 240))
+        .filter((n): n is number => typeof n === 'number')
+        .slice(0, 30)
+    : [];
+
+  const paletteSample = Array.isArray(obj.paletteSample)
+    ? obj.paletteSample
+        .map((c) => String(c).trim().slice(0, 32))
+        .filter(Boolean)
+        .slice(0, 20)
+    : [];
+
+  const spacingValuesPx = Array.isArray(obj.spacingValuesPx)
+    ? obj.spacingValuesPx
+        .map((n) => sanitizeNumber(n, 0, 400))
+        .filter((n): n is number => typeof n === 'number')
+        .slice(0, 40)
+    : [];
+
+  let screenshotDataUrl: string | undefined;
+  if (
+    typeof obj.screenshotDataUrl === 'string' &&
+    /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(obj.screenshotDataUrl.trim()) &&
+    obj.screenshotDataUrl.length <= 1_400_000
+  ) {
+    screenshotDataUrl = obj.screenshotDataUrl.trim();
+  }
+
+  return {
+    fontFamilies,
+    fontSizesPx,
+    bodyFontSizePx: sanitizeNumber(obj.bodyFontSizePx, 8, 64),
+    paletteHexCount: Math.round(sanitizeNumber(obj.paletteHexCount, 0, 500) ?? paletteSample.length),
+    paletteSample,
+    spacingValuesPx,
+    spacingOnGridRatio: sanitizeNumber(obj.spacingOnGridRatio, 0, 1),
+    smallTapTargets: Math.round(sanitizeNumber(obj.smallTapTargets, 0, 2000) ?? 0),
+    totalTapTargets: Math.round(sanitizeNumber(obj.totalTapTargets, 0, 2000) ?? 0),
+    lowContrastNodes: Math.round(sanitizeNumber(obj.lowContrastNodes, 0, 2000) ?? 0),
+    minContrastRatio: sanitizeNumber(obj.minContrastRatio, 1, 21),
+    viewportWidth: Math.round(sanitizeNumber(obj.viewportWidth, 200, 7680) ?? 1280),
+    viewportHeight: sanitizeNumber(obj.viewportHeight, 200, 4320),
+    screenshotDataUrl,
+    axeViolations: sanitizeAxeViolations(obj.axeViolations),
+  };
+}
+
+export async function executeGradePipeline(body: Record<string, unknown>): Promise<AuditRecord> {
+  const mode: InputMode =
+    body.mode === 'html' || body.mode === 'copy' ? body.mode : 'url';
+  const source: 'web' | 'extension' | 'batch' =
+    body.source === 'extension' || body.source === 'batch' ? body.source : 'web';
+
+  let html = '';
+  let targetUrl: string | undefined;
+  const title: string | undefined =
+    typeof body.title === 'string' ? body.title.trim().slice(0, 140) : undefined;
+  let fetchTimeMs = 0;
+  let statusCode: number | undefined;
+  const renderedMetrics = sanitizeRenderedMetrics(body.renderedMetrics);
+
+  if (mode === 'url') {
+    const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+    if (!rawUrl) {
+      throw badRequest('Enter a website URL to scan.');
+    }
+    try {
+      const fetched = await safeFetchHtml(rawUrl);
+      html = fetched.html;
+      targetUrl = fetched.finalUrl;
+      fetchTimeMs = fetched.fetchTimeMs;
+      statusCode = fetched.statusCode;
+    } catch (err) {
+      throw badRequest(
+        err instanceof Error ? err.message : 'Unable to fetch the provided URL.',
+        'URL_FETCH_FAILED',
+      );
+    }
+  } else if (mode === 'html') {
+    const rawHtml = typeof body.html === 'string' ? body.html : '';
+    if (rawHtml.trim().length < 25) {
+      throw badRequest('Paste at least a small HTML page snippet to grade.');
+    }
+    html = rawHtml.slice(0, 500_000);
+    if (typeof body.url === 'string' && /^https?:\/\//i.test(body.url.trim())) {
+      targetUrl = body.url.trim();
+    }
+  } else {
+    const rawText = typeof body.text === 'string' ? body.text.trim() : '';
+    if (rawText.length < 40) {
+      throw badRequest('Paste at least 40 characters of page copy to evaluate.');
+    }
+    const safeTitle = (title || 'Pasted Copy Snapshot')
+      .replace(/[<>&"]/g, '')
+      .slice(0, 120);
+    const safeParagraphs = rawText
+      .slice(0, 16_000)
+      .split(/\n+/)
+      .map((p: string) => `<p>${p.replace(/[<>&]/g, '')}</p>`)
+      .join('\n');
+    html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title></head><body><main><h1>${safeTitle}</h1>${safeParagraphs}</main></body></html>`;
+  }
+
+  const metrics = extractPageMetrics(html, fetchTimeMs, statusCode, title || targetUrl, targetUrl);
+
+  // Phase 2: Do NOT score empty client-rendered SPA shells (<15 visible words).
+  if (metrics.isSpaShell && !renderedMetrics) {
+    const payload: NeedsRenderingResponse = {
+      status: 'needs-rendering',
+      url: targetUrl,
+      title: metrics.title,
+      wordCount: metrics.wordCount,
+      scoringVersion: SCORING_VERSION,
+      message:
+        'This URL returned a client-rendered app shell with under 15 visible words, so PageLens did not score it.',
+      recommendation:
+        'Install and run the PageLens Chrome Extension on the open tab to capture the rendered DOM, computed styles, contrast, and screenshot.',
+    };
+    throw unprocessableEntity(payload.message, 'NEEDS_RENDERING', payload as unknown as Record<string, unknown>);
+  }
+
+  // Run PageSpeed (for URL scans or extension-provided URLs), axe-core, and web passage search in parallel
+  const [pageSpeed, serverAxeViolations, webSearch] = await Promise.all([
+    targetUrl && mode !== 'copy'
+      ? fetchPageSpeedMetrics(targetUrl)
+      : Promise.resolve({
+          source: 'estimated' as const,
+          note: 'Local HTML/copy snapshot — no public URL provided for PageSpeed Insights.',
+        }),
+    runAxeOnHtml(html, { includeColorContrast: false }),
+    metrics.wordCount >= 25
+      ? searchWebForMatches(metrics.extractedText, targetUrl)
+      : Promise.resolve({ provider: 'none' as const, matches: [] }),
+  ]);
+
+  const axeViolations = mergeAxeViolations(serverAxeViolations, renderedMetrics?.axeViolations);
+
+  const audit = await runWebsiteAuditWithGemini({
+    inputMode: mode,
+    targetUrl,
+    title,
+    metrics,
+    htmlSnippet: html.slice(0, 10_000),
+    pageSpeed,
+    axeViolations,
+    renderedMetrics,
+    webMatches: webSearch.matches,
+    searchProvider: webSearch.provider,
+    source,
+  });
+
+  await saveAuditRecord(audit);
+  return audit;
+}
+
+export async function executePlagiarismPipeline(
+  body: Record<string, unknown>,
+): Promise<OriginalityReport> {
+  const text = typeof body.text === 'string' ? body.text.trim() : '';
+  if (text.length < 40) {
+    throw badRequest('Paste at least 40 characters of text to analyze.');
+  }
+
+  const sourceLabel =
+    typeof body.sourceLabel === 'string' ? body.sourceLabel.trim().slice(0, 120) : undefined;
+  const sourceUrl =
+    typeof body.sourceUrl === 'string' && /^https?:\/\//i.test(body.sourceUrl.trim())
+      ? body.sourceUrl.trim()
+      : undefined;
+  const source: 'web' | 'extension' = body.source === 'extension' ? 'extension' : 'web';
+
+  const stats = analyzeTextSignals(text);
+  const webSearch =
+    stats.wordCount >= 20
+      ? await searchWebForMatches(text, sourceUrl)
+      : { provider: 'none' as const, matches: [] };
+
+  const report = await runPlagiarismAuditWithGemini({
+    text: text.slice(0, 16_000),
+    sourceLabel,
+    sourceUrl,
+    stats,
+    webMatches: webSearch.matches,
+    searchProvider: webSearch.provider,
+  });
+
+  const record: OriginalityOnlyRecord = {
+    id: report.id,
+    type: 'originality',
+    scoringVersion: SCORING_VERSION,
+    createdAt: report.createdAt,
+    targetUrl: report.sourceUrl,
+    title: report.sourceLabel,
+    originality: report,
+    source,
+  };
+  await saveAuditRecord(record);
+  return report;
+}

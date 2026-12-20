@@ -1,10 +1,12 @@
-import { analyzeTextSignals } from '../server/analyzer.ts';
-import { runPlagiarismAuditWithGemini } from '../server/gemini.ts';
+import { executePlagiarismPipeline } from '../server/auditPipeline.ts';
+import { toHttpErrorResponse } from '../server/errors.ts';
+import { enforceRateLimit, extractClientIp } from '../server/ratelimit.ts';
 
 interface ApiRequest {
   method?: string;
   body?: unknown;
   headers: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
 }
 
 interface ApiResponse {
@@ -37,30 +39,21 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   }
 
   try {
+    const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+    const rl = await enforceRateLimit('plagiarism', clientIp);
+    res.setHeader('X-RateLimit-Limit', String(rl.limit));
+    res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
+
     const rawBody =
       typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body ?? {});
-    const body = rawBody as Record<string, unknown>;
-    const text = typeof body.text === 'string' ? body.text.trim() : '';
-    if (text.length < 40) {
-      res.status(400).json({ error: 'Paste at least 40 characters of text to analyze.' });
-      return;
-    }
-
-    const stats = analyzeTextSignals(text);
-    const report = await runPlagiarismAuditWithGemini({
-      text: text.slice(0, 16_000),
-      sourceLabel: typeof body.sourceLabel === 'string' ? body.sourceLabel.slice(0, 120) : undefined,
-      sourceUrl:
-        typeof body.sourceUrl === 'string' && /^https?:\/\//i.test(body.sourceUrl.trim())
-          ? body.sourceUrl.trim()
-          : undefined,
-      stats,
-    });
-
+    const report = await executePlagiarismPipeline(rawBody as Record<string, unknown>);
     res.status(200).json(report);
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unable to complete originality check.';
-    console.error('[POST /api/plagiarism]', message);
-    res.status(400).json({ error: message });
+    const { statusCode, body } = toHttpErrorResponse(err);
+    if (statusCode === 429 && typeof body.retryAfterSeconds === 'number') {
+      res.setHeader('Retry-After', String(body.retryAfterSeconds));
+    }
+    console.error(`[POST /api/plagiarism] ${statusCode}:`, body.error);
+    res.status(statusCode).json(body);
   }
 }

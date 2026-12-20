@@ -1,9 +1,12 @@
+import { badRequest, toHttpErrorResponse } from '../server/errors.ts';
+import { enforceRateLimit, extractClientIp } from '../server/ratelimit.ts';
 import { fetchSitemapUrls, parseSitemapXml } from '../server/sitemap.ts';
 
 interface ApiRequest {
   method?: string;
   body?: unknown;
   headers: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
 }
 
 interface ApiResponse {
@@ -36,6 +39,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   }
 
   try {
+    const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+    const rl = await enforceRateLimit('sitemap', clientIp);
+    res.setHeader('X-RateLimit-Limit', String(rl.limit));
+    res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
+
     const rawBody =
       typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body ?? {});
     const body = rawBody as Record<string, unknown>;
@@ -55,15 +63,17 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     const url = typeof body.url === 'string' ? body.url.trim() : '';
     if (!url) {
-      res.status(400).json({ error: 'Enter a sitemap URL or upload a sitemap.xml file.' });
-      return;
+      throw badRequest('Enter a sitemap URL or upload a sitemap.xml file.');
     }
 
     const result = await fetchSitemapUrls(url, maxUrls);
     res.status(200).json(result);
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unable to parse sitemap XML.';
-    console.error('[POST /api/sitemap]', message);
-    res.status(400).json({ error: message });
+    const { statusCode, body } = toHttpErrorResponse(err);
+    if (statusCode === 429 && typeof body.retryAfterSeconds === 'number') {
+      res.setHeader('Retry-After', String(body.retryAfterSeconds));
+    }
+    console.error(`[POST /api/sitemap] ${statusCode}:`, body.error);
+    res.status(statusCode).json(body);
   }
 }

@@ -78,9 +78,8 @@ export const CoverageScoreGauge = React.memo(function CoverageScoreGauge({
       >
         <defs>
           <linearGradient id="lensGaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#FFF7ED" />
-            <stop offset="55%" stopColor="#FFEDD5" />
-            <stop offset="100%" stopColor="#FFFFFF" />
+            <stop offset="0%" stopColor="#EA580C" />
+            <stop offset="100%" stopColor="#F97316" />
           </linearGradient>
         </defs>
 
@@ -92,7 +91,7 @@ export const CoverageScoreGauge = React.memo(function CoverageScoreGauge({
             y1={t.y1}
             x2={t.x2}
             y2={t.y2}
-            stroke="rgba(255,245,238,0.28)"
+            stroke="rgba(248,247,244,0.22)"
             strokeWidth="1.5"
             strokeLinecap="round"
           />
@@ -102,7 +101,7 @@ export const CoverageScoreGauge = React.memo(function CoverageScoreGauge({
         <path
           d={arcPath}
           fill="none"
-          stroke="rgba(255,245,238,0.18)"
+          stroke="rgba(248,247,244,0.12)"
           strokeWidth={strokeWidth}
           strokeLinecap="round"
         />
@@ -127,13 +126,13 @@ export const CoverageScoreGauge = React.memo(function CoverageScoreGauge({
         <div className="flex items-baseline gap-1.5">
           <span
             ref={numRef}
-            className="font-mono text-[3.1rem] font-semibold leading-none tracking-tight tabular-nums text-[#FFFFFF]"
+            className="font-mono text-[3.1rem] font-semibold leading-none tracking-tight tabular-nums text-[#F8F7F4]"
           >
             {score}
           </span>
-          <span className="font-display text-2xl font-semibold text-[#FFEDD5]">{grade}</span>
+          <span className="font-display text-2xl font-semibold text-[#FDBA74]">{grade}</span>
         </div>
-        <div className="mt-1.5 text-xs font-medium text-[#FFF3E8]">
+        <div className="mt-1.5 text-xs font-medium text-[#D6D3CE]">
           {verdict}
           {potentialGain > 0 ? ` · +${potentialGain} pts available` : ''}
         </div>
@@ -213,14 +212,8 @@ export const ScoreTrendChart = React.memo(function ScoreTrendChart({
         <svg viewBox={`0 0 ${w} ${h}`} className="w-full overflow-visible">
           <defs>
             <linearGradient id="scoreAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#F97316" stopOpacity="0.34" />
-              <stop offset="55%" stopColor="#FB923C" stopOpacity="0.14" />
-              <stop offset="100%" stopColor="#FDBA74" stopOpacity="0.01" />
-            </linearGradient>
-            <linearGradient id="scoreLineGrad" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#C2410C" />
-              <stop offset="50%" stopColor="#EA580C" />
-              <stop offset="100%" stopColor="#F59E0B" />
+              <stop offset="0%" stopColor="#141312" stopOpacity="0.09" />
+              <stop offset="100%" stopColor="#141312" stopOpacity="0.0" />
             </linearGradient>
           </defs>
 
@@ -234,9 +227,8 @@ export const ScoreTrendChart = React.memo(function ScoreTrendChart({
                 y1={gy}
                 x2={w - padX}
                 y2={gy}
-                stroke="#EAE0D2"
+                stroke="#E4E2DD"
                 strokeWidth="1"
-                strokeDasharray="3 4"
               />
             );
           })}
@@ -246,7 +238,7 @@ export const ScoreTrendChart = React.memo(function ScoreTrendChart({
             key={`area-${activeName}`}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ duration: 0.45, ease: EASE_EDITORIAL }}
+            transition={{ duration: 0.4, ease: EASE_EDITORIAL }}
             d={areaPath}
             fill="url(#scoreAreaGrad)"
           />
@@ -256,11 +248,11 @@ export const ScoreTrendChart = React.memo(function ScoreTrendChart({
             key={`line-${activeName}`}
             initial={{ pathLength: 0 }}
             animate={{ pathLength: 1 }}
-            transition={{ duration: 0.65, ease: EASE_EDITORIAL }}
+            transition={{ duration: 0.6, ease: EASE_EDITORIAL }}
             d={linePath}
             fill="none"
-            stroke="url(#scoreLineGrad)"
-            strokeWidth="2.75"
+            stroke="#EA580C"
+            strokeWidth="2.25"
             strokeLinecap="round"
             className="will-change-[stroke-dashoffset]"
           />
@@ -334,7 +326,7 @@ export const MetricBar = React.memo(function MetricBar({
 }) {
   const clamped = Math.max(0, Math.min(1, value / 100));
   return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#EFE5D8]">
+    <div className="h-1.5 w-full overflow-hidden rounded-sm bg-[#E8E6E1]">
       <motion.div
         initial={{ scaleX: 0 }}
         animate={{ scaleX: clamped }}

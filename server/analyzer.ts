@@ -1,7 +1,9 @@
 import * as cheerio from 'cheerio';
 import type { AiStudioOriginCheck, ExtractedPageMetrics } from '../src/types/audit.ts';
 
-const AI_CLICHE_PATTERNS = [
+// High-confidence synthetic phrases only (removed common editorial words that caused false positives:
+// "vibrant", "leverage", "holistic", "beacon", "robust solution", "comprehensive suite").
+export const AI_CLICHE_PATTERNS = [
   'delve into',
   'in today\'s fast-paced',
   'digital landscape',
@@ -17,19 +19,15 @@ const AI_CLICHE_PATTERNS = [
   'cutting-edge',
   'revolutionary',
   'testament to',
-  'beacon of',
   'embark on',
   'foster a',
-  'holistic',
   'synergy',
-  'robust solution',
   'empower your',
   'empowering',
   'transformative',
   'paradigm shift',
   'harness the power',
   'navigate the complexities',
-  'comprehensive suite',
   'at the forefront',
   'realm of',
   'it is important to note',
@@ -39,10 +37,7 @@ const AI_CLICHE_PATTERNS = [
   'stands as a',
   'meticulously crafted',
   'curated experience',
-  'leverage',
   'spearhead',
-  'beacon',
-  'vibrant',
   'bustling',
   'paramount',
 ];
@@ -55,11 +50,48 @@ const STOP_WORDS = new Set([
   'its', 'out', 'also', 'just', 'one', 'two', 'get', 'use', 'any', 'new',
 ]);
 
+/**
+ * Moving-Average Type-Token Ratio (MATTR) normalised across fixed 100-word sliding windows.
+ * Avoids the length bias of raw unique/total ratios on long vs. short articles.
+ */
+export function computeMattr(words: string[], windowSize = 100): number {
+  if (words.length === 0) return 0;
+  if (words.length <= windowSize) {
+    return Math.round((new Set(words).size / words.length) * 100);
+  }
+
+  let ttrSum = 0;
+  let windows = 0;
+  const counts = new Map<string, number>();
+
+  for (let i = 0; i < windowSize; i++) {
+    counts.set(words[i], (counts.get(words[i]) || 0) + 1);
+  }
+  ttrSum += counts.size / windowSize;
+  windows++;
+
+  for (let i = windowSize; i < words.length; i++) {
+    const outWord = words[i - windowSize];
+    const remaining = (counts.get(outWord) || 1) - 1;
+    if (remaining === 0) counts.delete(outWord);
+    else counts.set(outWord, remaining);
+
+    const inWord = words[i];
+    counts.set(inWord, (counts.get(inWord) || 0) + 1);
+
+    ttrSum += counts.size / windowSize;
+    windows++;
+  }
+
+  return Math.round((ttrSum / windows) * 100);
+}
+
 export function analyzeTextSignals(rawText: string): {
   wordCount: number;
   avgSentenceLength: number;
   burstinessRatio: number;
   lexicalDiversity: number;
+  lexicalDiversityMethod: 'MATTR-100';
   clicheHits: string[];
   repeatedPhrases: string[];
   sentences: string[];
@@ -71,6 +103,7 @@ export function analyzeTextSignals(rawText: string): {
       avgSentenceLength: 0,
       burstinessRatio: 0,
       lexicalDiversity: 0,
+      lexicalDiversityMethod: 'MATTR-100',
       clicheHits: [],
       repeatedPhrases: [],
       sentences: [],
@@ -84,8 +117,7 @@ export function analyzeTextSignals(rawText: string): {
     .filter((w) => w.length > 0);
 
   const wordCount = words.length;
-  const uniqueWords = new Set(words);
-  const lexicalDiversity = wordCount > 0 ? Math.round((uniqueWords.size / wordCount) * 100) : 0;
+  const lexicalDiversity = computeMattr(words, 100);
 
   const sentences = cleaned
     .split(/(?<=[.!?])\s+/)
@@ -136,6 +168,7 @@ export function analyzeTextSignals(rawText: string): {
     avgSentenceLength,
     burstinessRatio,
     lexicalDiversity,
+    lexicalDiversityMethod: 'MATTR-100',
     clicheHits: clicheHits.slice(0, 12),
     repeatedPhrases,
     sentences: sentences.slice(0, 40),
@@ -341,6 +374,9 @@ export function extractPageMetrics(
     .trim();
 
   const textStats = analyzeTextSignals(extractedText);
+  const isSpaShell =
+    textStats.wordCount < 15 &&
+    /<(?:div|main)[^>]+id=["'](?:root|app|__next|__nuxt)["']/i.test(html);
 
   return {
     title,
@@ -374,12 +410,14 @@ export function extractPageMetrics(
     avgSentenceLength: textStats.avgSentenceLength,
     burstinessRatio: textStats.burstinessRatio,
     lexicalDiversity: textStats.lexicalDiversity,
+    lexicalDiversityMethod: 'MATTR-100',
     clicheHits: textStats.clicheHits,
     repeatedPhrases: textStats.repeatedPhrases,
     headingsSample,
     extractedText: extractedText.slice(0, 12000),
     fetchTimeMs,
     statusCode,
+    isSpaShell,
     aiStudioCheck: detectAiStudioOrigin(html, targetUrl),
   };
 }

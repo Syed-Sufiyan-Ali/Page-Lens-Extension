@@ -1,3 +1,5 @@
+export const SCORING_VERSION = '2.0.0';
+
 export type InputMode = 'url' | 'html' | 'copy';
 
 export type PillarId =
@@ -28,12 +30,26 @@ export interface PillarMetric {
   hint?: string;
 }
 
+export interface PillarCheck {
+  id: string;
+  label: string;
+  weight: number;
+  passed: boolean;
+  status: FindingStatus;
+  evidence: string;
+  /** Weighted points earned (0..weight) */
+  pointsEarned: number;
+}
+
 export interface PillarFinding {
   id: string;
   title: string;
   status: FindingStatus;
   detail: string;
   fix: string;
+  wcagTags?: string[];
+  selector?: string;
+  ruleId?: string;
 }
 
 export interface PillarResult {
@@ -43,16 +59,76 @@ export interface PillarResult {
   score: number;
   grade: LetterGrade;
   summary: string;
+  /** Deterministic weighted rubric checks */
+  checks: PillarCheck[];
+  /** Human-readable formula explanation */
+  calculationNote: string;
+  /** Whether this pillar used live external/rendered instrumentation or HTML heuristics */
+  source: 'measured' | 'estimated' | 'mixed';
   metrics: PillarMetric[];
   findings: PillarFinding[];
 }
 
+export interface CoreWebVitals {
+  performanceScore: number;
+  lcpMs: number;
+  cls: number;
+  inpOrTbtMs: number;
+  fcpMs: number;
+  metricType: 'INP' | 'TBT';
+  fetchedAt: string;
+}
+
+export interface PageSpeedMetrics {
+  source: 'pagespeed' | 'estimated';
+  mobile?: CoreWebVitals;
+  desktop?: CoreWebVitals;
+  note?: string;
+}
+
+export interface AxeViolation {
+  id: string;
+  impact: 'minor' | 'moderate' | 'serious' | 'critical' | string;
+  wcagTags: string[];
+  description: string;
+  help: string;
+  helpUrl: string;
+  selectors: string[];
+  fix: string;
+}
+
+export interface RenderedStyleMetrics {
+  fontFamilies: string[];
+  fontSizesPx: number[];
+  bodyFontSizePx?: number;
+  paletteHexCount: number;
+  paletteSample: string[];
+  spacingValuesPx: number[];
+  spacingOnGridRatio?: number;
+  smallTapTargets: number;
+  totalTapTargets: number;
+  lowContrastNodes: number;
+  minContrastRatio?: number;
+  viewportWidth: number;
+  viewportHeight?: number;
+  screenshotDataUrl?: string;
+  axeViolations?: AxeViolation[];
+}
+
+export interface WebPassageMatch {
+  query: string;
+  matchedUrl: string;
+  title: string;
+  snippet: string;
+  similarityPct: number;
+}
+
 export type OriginalityVerdict =
   | 'Likely Human'
-  | 'Mostly Human'
-  | 'Mixed / Assisted'
-  | 'Likely AI'
-  | 'Template-Heavy';
+  | 'Possible Light Assistance'
+  | 'Possible AI-Assisted'
+  | 'Likely AI-Generated'
+  | 'Possible Template-Heavy';
 
 export type SpanFlag = 'original' | 'generic' | 'ai-pattern' | 'boilerplate';
 
@@ -77,8 +153,13 @@ export interface OriginalityReport {
   summary: string;
   burstinessScore: number;
   lexicalDiversity: number;
+  lexicalDiversityMethod: 'MATTR-100';
   repeatedPhraseCount: number;
   clicheHits: string[];
+  webMatches: WebPassageMatch[];
+  searchProvider: 'google-cse' | 'brave' | 'none';
+  droppedUnverifiedSentences: number;
+  disclaimer: string;
   signals: Array<{
     label: string;
     value: string;
@@ -86,6 +167,14 @@ export interface OriginalityReport {
   }>;
   sentences: SentenceAnalysis[];
   rawTextPreview: string;
+}
+
+export type AiStudioOriginStatus = 'detected' | 'uncertain' | 'not-detected';
+
+export interface AiStudioOriginCheck {
+  status: AiStudioOriginStatus;
+  label: string;
+  signals: string[];
 }
 
 export interface ExtractedPageMetrics {
@@ -120,39 +209,95 @@ export interface ExtractedPageMetrics {
   avgSentenceLength: number;
   burstinessRatio: number;
   lexicalDiversity: number;
+  lexicalDiversityMethod: 'MATTR-100';
   clicheHits: string[];
   repeatedPhrases: string[];
   headingsSample: string[];
   extractedText: string;
   fetchTimeMs: number;
   statusCode?: number;
+  isSpaShell?: boolean;
   aiStudioCheck?: AiStudioOriginCheck;
 }
 
-export type AiStudioOriginStatus = 'detected' | 'uncertain' | 'not-detected';
-
-export interface AiStudioOriginCheck {
-  status: AiStudioOriginStatus;
-  label: string;
-  signals: string[];
+export interface NeedsRenderingResponse {
+  status: 'needs-rendering';
+  url?: string;
+  title?: string;
+  wordCount: number;
+  scoringVersion: string;
+  message: string;
+  recommendation: string;
 }
 
 export interface AuditRecord {
   id: string;
   type: 'full' | 'originality';
+  status?: 'complete' | 'needs-rendering';
+  scoringVersion: string;
   createdAt: string;
   inputMode: InputMode;
   targetUrl?: string;
   title: string;
+  /** Defined for full audits; omitted for originality-only reports */
   overallScore: number;
   overallGrade: LetterGrade;
   verdictTitle: string;
   executiveSummary: string;
   quickWins: string[];
+  /** Defined only for full website audits (never copied from originalityScore) */
   pillars: Record<PillarId, PillarResult>;
   originality: OriginalityReport;
   pageMetrics?: Omit<ExtractedPageMetrics, 'extractedText'>;
+  pageSpeed?: PageSpeedMetrics;
+  axeViolations?: AxeViolation[];
+  renderedMetrics?: RenderedStyleMetrics;
   sampleId?: string;
+  source?: 'web' | 'extension' | 'batch';
+}
+
+export interface OriginalityOnlyRecord {
+  id: string;
+  type: 'originality';
+  scoringVersion: string;
+  createdAt: string;
+  targetUrl?: string;
+  title: string;
+  originality: OriginalityReport;
+  source?: 'web' | 'extension';
+}
+
+export interface TrendPoint {
+  auditId: string;
+  createdAt: string;
+  scoringVersion: string;
+  overallScore: number;
+  overallGrade: LetterGrade;
+  pillars: Record<PillarId, number>;
+  originalityScore: number;
+}
+
+export interface TrendsResponse {
+  url: string;
+  scoringVersion: string;
+  scanCount: number;
+  scans: TrendPoint[];
+  deltas: {
+    overall: number | null;
+    uiux: number | null;
+    practicality: number | null;
+    aesthetics: number | null;
+    performance: number | null;
+    accessibility: number | null;
+    originality: number | null;
+  };
+  topRecurringFailures: Array<{
+    checkId: string;
+    label: string;
+    pillarId: PillarId;
+    failCount: number;
+  }>;
+  storageBackend: 'supabase' | 'memory';
 }
 
 export interface SitemapParseResult {
@@ -163,7 +308,7 @@ export interface SitemapParseResult {
   childSitemaps: string[];
 }
 
-export type BatchItemStatus = 'queued' | 'scanning' | 'done' | 'error' | 'cancelled';
+export type BatchItemStatus = 'queued' | 'scanning' | 'done' | 'error' | 'cancelled' | 'needs-rendering';
 
 export interface BatchJobItem {
   id: string;

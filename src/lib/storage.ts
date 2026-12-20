@@ -1,76 +1,162 @@
-import type { AuditRecord, BatchSession, OriginalityReport } from '../types/audit';
-import { scoreToGrade } from '../types/audit';
+import type {
+  AuditRecord,
+  BatchSession,
+  OriginalityOnlyRecord,
+  OriginalityReport,
+  TrendsResponse,
+} from '../types/audit';
+import { SCORING_VERSION } from '../types/audit';
 
-const HISTORY_KEY = 'pagelens_audit_history_v1';
+const HISTORY_KEY = 'pagelens_audit_history_v2';
+const LEGACY_HISTORY_KEY = 'pagelens_audit_history_v1';
 const SOUND_KEY = 'pagelens_sound_enabled_v2';
 const BATCH_KEY = 'pagelens_batch_session_v1';
 
-export type HistoryItem = AuditRecord;
+export type StoredHistoryItem = AuditRecord | OriginalityOnlyRecord;
+export type HistoryItem = StoredHistoryItem;
 
-export function loadHistory(): AuditRecord[] {
+function sanitizeStoredItem(raw: unknown): StoredHistoryItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.id !== 'string' || !obj.originality) return null;
+
+  if (obj.type === 'originality') {
+    const orig = obj.originality as OriginalityReport;
+    return {
+      id: obj.id,
+      type: 'originality',
+      scoringVersion:
+        typeof obj.scoringVersion === 'string' ? obj.scoringVersion : SCORING_VERSION,
+      createdAt:
+        typeof obj.createdAt === 'string' ? obj.createdAt : new Date().toISOString(),
+      targetUrl: typeof obj.targetUrl === 'string' ? obj.targetUrl : orig.sourceUrl,
+      title: typeof obj.title === 'string' ? obj.title : orig.sourceLabel,
+      originality: orig,
+      source: obj.source === 'extension' ? 'extension' : 'web',
+    };
+  }
+
+  // Ensure legacy full audits loaded from localStorage don't crash on newly added check fields
+  const full = obj as unknown as AuditRecord;
+  if (!full.pillars) return null;
+  const pillarIds = ['uiux', 'practicality', 'aesthetics', 'performance', 'accessibility'] as const;
+  for (const pid of pillarIds) {
+    const p = full.pillars[pid];
+    if (p) {
+      if (!Array.isArray(p.checks)) p.checks = [];
+      if (!p.calculationNote) p.calculationNote = 'Legacy audit loaded from browser storage.';
+      if (!p.source) p.source = 'estimated';
+    }
+  }
+  if (!full.scoringVersion) {
+    full.scoringVersion = '1.0.0';
+  }
+  return full;
+}
+
+export function loadHistory(): StoredHistoryItem[] {
   try {
-    const raw = localStorage.getItem(HISTORY_KEY);
+    const raw =
+      localStorage.getItem(HISTORY_KEY) ?? localStorage.getItem(LEGACY_HISTORY_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map(sanitizeStoredItem)
+      .filter((item): item is StoredHistoryItem => item !== null);
   } catch {
     return [];
   }
 }
 
-export function saveHistory(items: AuditRecord[]): void {
+export function saveHistory(items: StoredHistoryItem[]): void {
   try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, 50)));
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, 60)));
   } catch {
     // Ignore quota errors cleanly
   }
 }
 
-export function appendAuditToHistory(record: AuditRecord): AuditRecord[] {
+export function appendAuditToHistory(record: StoredHistoryItem): StoredHistoryItem[] {
   const existing = loadHistory().filter((item) => item.id !== record.id);
-  const next = [record, ...existing].slice(0, 50);
+  const next = [record, ...existing].slice(0, 60);
   saveHistory(next);
   return next;
 }
 
-export function wrapOriginalityAsRecord(report: OriginalityReport): AuditRecord {
-  const grade = scoreToGrade(report.originalityScore);
-
-  const stubPillar = (id: 'uiux' | 'practicality' | 'aesthetics' | 'performance' | 'accessibility', name: string, shortName: string) => ({
-    id,
-    name,
-    shortName,
-    score: report.originalityScore,
-    grade,
-    summary: 'Originality-only scan. Run a full site audit for page metrics.',
-    metrics: [],
-    findings: [],
-  });
-
+/**
+ * Keeps originality-only checks strictly separate from full 5-pillar site audits.
+ * Never copies originalityScore into uiux/practicality/aesthetics/performance/accessibility.
+ */
+export function createOriginalityRecord(report: OriginalityReport): OriginalityOnlyRecord {
   return {
     id: report.id,
     type: 'originality',
+    scoringVersion: SCORING_VERSION,
     createdAt: report.createdAt,
-    inputMode: 'copy',
     targetUrl: report.sourceUrl,
     title: report.sourceLabel,
-    overallScore: report.originalityScore,
-    overallGrade: grade,
-    verdictTitle: report.verdict,
-    executiveSummary: report.summary,
-    quickWins: [],
-    pillars: {
-      uiux: stubPillar('uiux', 'UI / UX Clarity', 'UI/UX'),
-      practicality: stubPillar('practicality', 'Practicality', 'Practicality'),
-      aesthetics: stubPillar('aesthetics', 'Aesthetics', 'Aesthetics'),
-      performance: stubPillar('performance', 'Performance', 'Performance'),
-      accessibility: stubPillar('accessibility', 'Accessibility', 'Accessibility'),
-    },
     originality: report,
+    source: 'web',
   };
 }
 
-export function removeHistoryItem(id: string): AuditRecord[] {
+export function mergeHistoryLists(
+  localItems: StoredHistoryItem[],
+  serverItems: StoredHistoryItem[],
+): StoredHistoryItem[] {
+  const byId = new Map<string, StoredHistoryItem>();
+  for (const item of serverItems) {
+    const cleaned = sanitizeStoredItem(item);
+    if (cleaned) byId.set(cleaned.id, cleaned);
+  }
+  for (const item of localItems) {
+    if (!byId.has(item.id)) {
+      byId.set(item.id, item);
+    }
+  }
+  return Array.from(byId.values())
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 60);
+}
+
+export async function fetchServerHistory(limit = 50): Promise<{
+  items: StoredHistoryItem[];
+  storageBackend: 'supabase' | 'memory' | 'offline';
+}> {
+  try {
+    const res = await fetch(`/api/history?limit=${encodeURIComponent(String(limit))}`);
+    if (!res.ok) return { items: [], storageBackend: 'offline' };
+    const json = (await res.json()) as {
+      items?: unknown[];
+      storageBackend?: 'supabase' | 'memory';
+    };
+    const items = Array.isArray(json.items)
+      ? json.items
+          .map(sanitizeStoredItem)
+          .filter((item): item is StoredHistoryItem => item !== null)
+      : [];
+    return { items, storageBackend: json.storageBackend ?? 'memory' };
+  } catch {
+    return { items: [], storageBackend: 'offline' };
+  }
+}
+
+export async function fetchTrendsForUrl(
+  url: string,
+  scoringVersion = SCORING_VERSION,
+): Promise<TrendsResponse | null> {
+  try {
+    const params = new URLSearchParams({ url, scoringVersion });
+    const res = await fetch(`/api/trends?${params.toString()}`);
+    if (!res.ok) return null;
+    return (await res.json()) as TrendsResponse;
+  } catch {
+    return null;
+  }
+}
+
+export function removeHistoryItem(id: string): StoredHistoryItem[] {
   const next = loadHistory().filter((item) => item.id !== id);
   saveHistory(next);
   return next;
@@ -79,6 +165,7 @@ export function removeHistoryItem(id: string): AuditRecord[] {
 export function clearHistory(): void {
   try {
     localStorage.removeItem(HISTORY_KEY);
+    localStorage.removeItem(LEGACY_HISTORY_KEY);
   } catch {
     // ignore
   }
@@ -130,26 +217,46 @@ export function clearBatchSession(): void {
   }
 }
 
-export function exportAuditAsMarkdown(record: AuditRecord): string {
+export function exportAuditAsMarkdown(record: StoredHistoryItem): string {
   const lines: string[] = [
     `# PageLens Report — ${record.title}`,
     ``,
-    `- **Type**: ${record.type === 'full' ? 'Full Website Grade + AI Originality' : 'AI Originality Check'}`,
+    `- **Type**: ${record.type === 'full' ? 'Full Website Grade + AI Originality' : 'AI Originality Check Only'}`,
+    `- **Scoring Version**: ${record.scoringVersion}`,
     record.targetUrl ? `- **URL**: ${record.targetUrl}` : '',
     `- **Date**: ${new Date(record.createdAt).toLocaleString()}`,
-    `- **Overall Score**: ${record.overallScore}/100 (${record.overallGrade})`,
-    `- **Verdict**: ${record.verdictTitle}`,
-    ``,
-    `> ${record.executiveSummary}`,
     ``,
   ].filter((l) => l !== '');
 
   if (record.type === 'full') {
-    lines.push('## Pillar Breakdown', '');
+    lines.push(
+      `- **Overall Score**: ${record.overallScore}/100 (${record.overallGrade})`,
+      `- **Verdict**: ${record.verdictTitle}`,
+      ``,
+      `> ${record.executiveSummary}`,
+      ``,
+      '## Pillar Breakdown',
+      '',
+    );
     (['uiux', 'practicality', 'aesthetics', 'performance', 'accessibility'] as const).forEach(
       (id) => {
         const p = record.pillars[id];
-        lines.push(`### ${p.name} — ${p.score}/100 (${p.grade})`, '', p.summary, '');
+        lines.push(
+          `### ${p.name} — ${p.score}/100 (${p.grade}) [${p.source}]`,
+          '',
+          p.summary,
+          '',
+          `_${p.calculationNote}_`,
+          '',
+        );
+        if (p.checks?.length) {
+          p.checks.forEach((c) => {
+            lines.push(
+              `- **[${c.passed ? 'PASS' : c.status.toUpperCase()}] ${c.label}** (${c.pointsEarned}/${c.weight}): ${c.evidence}`,
+            );
+          });
+          lines.push('');
+        }
         p.findings.forEach((f) => {
           lines.push(`- **[${f.status.toUpperCase()}] ${f.title}**: ${f.detail} _Fix: ${f.fix}_`);
         });
@@ -159,20 +266,30 @@ export function exportAuditAsMarkdown(record: AuditRecord): string {
   }
 
   lines.push(
-    `## AI Originality & Plagiarism Audit`,
+    `## AI Originality & Plagiarism Heuristic`,
     '',
     `- **Originality Score**: ${record.originality.originalityScore}%`,
-    `- **AI Likelihood**: ${record.originality.aiProbability}%`,
+    `- **Possible AI Signal**: ${record.originality.aiProbability}%`,
     `- **Verdict**: ${record.originality.verdict}`,
     `- **Burstiness**: ${record.originality.burstinessScore}/100`,
-    `- **Lexical Diversity**: ${record.originality.lexicalDiversity}%`,
+    `- **Lexical Diversity (${record.originality.lexicalDiversityMethod || 'MATTR-100'})**: ${record.originality.lexicalDiversity}%`,
+    '',
+    `> ${record.originality.disclaimer || 'Heuristic estimate — review highlighted passages in context.'}`,
     '',
     record.originality.summary,
     '',
   );
 
+  if (record.originality.webMatches?.length) {
+    lines.push('### Web Passage Matches', '');
+    record.originality.webMatches.forEach((m) => {
+      lines.push(`- **${m.similarityPct}% overlap** — [${m.title}](${m.matchedUrl})`);
+    });
+    lines.push('');
+  }
+
   if (record.originality.sentences.length) {
-    lines.push('### Sentence Highlights', '');
+    lines.push('### Verified Sentence Highlights', '');
     record.originality.sentences.forEach((s) => {
       lines.push(`- **[${s.flag} · ${s.confidence}%]** "${s.text}" — ${s.reason}`);
       if (s.rewrite && s.flag !== 'original') {

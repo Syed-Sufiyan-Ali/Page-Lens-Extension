@@ -1,0 +1,16 @@
+{
+  "name": "PageLens — Website Grader & AI Originality Checker",
+  "short_name": "PageLens",
+  "description": "Grade any website across UI/UX, practicality, aesthetics, performance, and accessibility. Run batch sitemap audits and AI originality checks.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8F7F4",
+  "theme_color": "#141312",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

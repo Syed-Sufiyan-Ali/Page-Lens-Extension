@@ -1,11 +1,12 @@
-import { extractPageMetrics } from '../server/analyzer.ts';
-import { runWebsiteAuditWithGemini } from '../server/gemini.ts';
-import { safeFetchHtml } from '../server/security.ts';
+import { executeGradePipeline } from '../server/auditPipeline.ts';
+import { toHttpErrorResponse } from '../server/errors.ts';
+import { enforceRateLimit, extractClientIp } from '../server/ratelimit.ts';
 
 interface ApiRequest {
   method?: string;
   body?: unknown;
   headers: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
 }
 
 interface ApiResponse {
@@ -38,69 +39,21 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   }
 
   try {
+    const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+    const rl = await enforceRateLimit('grade', clientIp);
+    res.setHeader('X-RateLimit-Limit', String(rl.limit));
+    res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
+
     const rawBody =
       typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body ?? {});
-    const body = rawBody as Record<string, unknown>;
-    const mode = body.mode === 'html' || body.mode === 'copy' ? body.mode : 'url';
-
-    let html = '';
-    let targetUrl: string | undefined;
-    const title: string | undefined =
-      typeof body.title === 'string' ? body.title.trim().slice(0, 140) : undefined;
-    let fetchTimeMs = 0;
-    let statusCode: number | undefined;
-
-    if (mode === 'url') {
-      const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
-      if (!rawUrl) {
-        res.status(400).json({ error: 'Enter a website URL to scan.' });
-        return;
-      }
-      const fetched = await safeFetchHtml(rawUrl);
-      html = fetched.html;
-      targetUrl = fetched.finalUrl;
-      fetchTimeMs = fetched.fetchTimeMs;
-      statusCode = fetched.statusCode;
-    } else if (mode === 'html') {
-      const rawHtml = typeof body.html === 'string' ? body.html : '';
-      if (rawHtml.trim().length < 25) {
-        res.status(400).json({ error: 'Paste at least a small HTML page snippet to grade.' });
-        return;
-      }
-      html = rawHtml.slice(0, 500_000);
-      if (typeof body.url === 'string' && /^https?:\/\//i.test(body.url.trim())) {
-        targetUrl = body.url.trim();
-      }
-    } else {
-      const rawText = typeof body.text === 'string' ? body.text.trim() : '';
-      if (rawText.length < 40) {
-        res.status(400).json({ error: 'Paste at least 40 characters of page copy to evaluate.' });
-        return;
-      }
-      const safeTitle = (title || 'Pasted Copy Snapshot')
-        .replace(/[<>&"]/g, '')
-        .slice(0, 120);
-      const safeParagraphs = rawText
-        .slice(0, 16_000)
-        .split(/\n+/)
-        .map((p: string) => `<p>${p.replace(/[<>&]/g, '')}</p>`)
-        .join('\n');
-      html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title></head><body><main><h1>${safeTitle}</h1>${safeParagraphs}</main></body></html>`;
-    }
-
-    const metrics = extractPageMetrics(html, fetchTimeMs, statusCode, title || targetUrl, targetUrl);
-    const audit = await runWebsiteAuditWithGemini({
-      inputMode: mode,
-      targetUrl,
-      title,
-      metrics,
-      htmlSnippet: html.slice(0, 3200),
-    });
-
+    const audit = await executeGradePipeline(rawBody as Record<string, unknown>);
     res.status(200).json(audit);
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unable to complete website audit.';
-    console.error('[POST /api/grade]', message);
-    res.status(400).json({ error: message });
+    const { statusCode, body } = toHttpErrorResponse(err);
+    if (statusCode === 429 && typeof body.retryAfterSeconds === 'number') {
+      res.setHeader('Retry-After', String(body.retryAfterSeconds));
+    }
+    console.error(`[POST /api/grade] ${statusCode}:`, body.error);
+    res.status(statusCode).json(body);
   }
 }

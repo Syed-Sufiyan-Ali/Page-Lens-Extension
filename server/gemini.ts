@@ -2,24 +2,36 @@ import { GoogleGenAI } from '@google/genai';
 import crypto from 'node:crypto';
 import type {
   AuditRecord,
+  AxeViolation,
   ExtractedPageMetrics,
   InputMode,
   OriginalityReport,
   OriginalityVerdict,
+  PageSpeedMetrics,
   PillarId,
   PillarResult,
+  RenderedStyleMetrics,
   SentenceAnalysis,
   SpanFlag,
+  WebPassageMatch,
 } from '../src/types/audit.ts';
-import { scoreToGrade } from '../src/types/audit.ts';
+import { SCORING_VERSION } from '../src/types/audit.ts';
+import { badGateway } from './errors.ts';
+import { ORIGINALITY_DISCLAIMER, verifySentencesAgainstSource } from './originality.ts';
+import {
+  computeAllDeterministicScores,
+  computeDeterministicOriginalityScore,
+} from './scoring.ts';
 
 let cachedClient: GoogleGenAI | null = null;
+const DETERMINISTIC_SEED = 42;
 
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    throw new Error(
+    throw badGateway(
       'GEMINI_API_KEY is not configured. Check your Settings > Secrets panel and try again.',
+      'GEMINI_MISSING_KEY',
     );
   }
   if (!cachedClient) {
@@ -48,6 +60,8 @@ async function createJsonInteraction<T>(opts: {
         input: opts.input,
         store: false,
         generation_config: {
+          temperature: 0,
+          seed: DETERMINISTIC_SEED,
           thinking_level: opts.thinkingLevel ?? 'minimal',
         },
         response_format: {
@@ -59,7 +73,7 @@ async function createJsonInteraction<T>(opts: {
 
       const raw = interaction.output_text?.trim();
       if (!raw) {
-        throw new Error('The AI grader returned an empty response. Please try again.');
+        throw badGateway('The AI commentary service returned an empty response.', 'GEMINI_EMPTY');
       }
       return JSON.parse(raw) as T;
     } catch (err) {
@@ -82,26 +96,41 @@ async function createJsonInteraction<T>(opts: {
 }
 
 function formatGeminiError(err: unknown): Error {
-  const raw = err instanceof Error ? err.message : 'Unexpected grading error.';
+  if (err instanceof Error && err.name === 'AppHttpError') {
+    return err;
+  }
+  const raw = err instanceof Error ? err.message : 'Unexpected upstream AI error.';
   if (raw.includes('PERMISSION_DENIED') || raw.includes('API_KEY_INVALID') || raw.includes('403')) {
-    return new Error(
+    return badGateway(
       'The Gemini API key was rejected. Please verify GEMINI_API_KEY in Settings > Secrets.',
+      'GEMINI_AUTH_ERROR',
     );
   }
   if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {
-    return new Error(
-      'Rate limit reached on the AI grading service. Wait a moment and run your scan again.',
+    return badGateway(
+      'Rate limit reached on the upstream AI commentary service. Wait a moment and try again.',
+      'GEMINI_RATE_LIMITED',
     );
   }
-  return new Error(raw);
+  return badGateway(`Upstream AI commentary service failed: ${raw}`, 'GEMINI_FAILURE');
 }
 
-function clampScore(value: unknown, fallback = 65): number {
+function clampPercent(value: unknown, fallback = 60): number {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(0, Math.min(100, Math.round(n)));
 }
 
+function verdictFromOriginalityScore(score: number, clicheCount: number): OriginalityVerdict {
+  if (clicheCount >= 4 && score < 65) return 'Possible Template-Heavy';
+  if (score >= 82) return 'Likely Human';
+  if (score >= 66) return 'Possible Light Assistance';
+  if (score >= 46) return 'Possible AI-Assisted';
+  return 'Likely AI-Generated';
+}
+
+// Gemini does NOT output any numeric pillar or originality scores.
+// All scores are computed deterministically in server/scoring.ts.
 const PILLAR_FINDING_SCHEMA = {
   type: 'object',
   properties: {
@@ -113,17 +142,16 @@ const PILLAR_FINDING_SCHEMA = {
   required: ['title', 'status', 'detail', 'fix'],
 };
 
-const PILLAR_SCHEMA = {
+const PILLAR_COMMENTARY_SCHEMA = {
   type: 'object',
   properties: {
-    score: { type: 'integer' },
     summary: { type: 'string' },
     findings: {
       type: 'array',
       items: PILLAR_FINDING_SCHEMA,
     },
   },
-  required: ['score', 'summary', 'findings'],
+  required: ['summary', 'findings'],
 };
 
 const WEBSITE_AUDIT_SCHEMA = {
@@ -135,29 +163,17 @@ const WEBSITE_AUDIT_SCHEMA = {
     pillars: {
       type: 'object',
       properties: {
-        uiux: PILLAR_SCHEMA,
-        practicality: PILLAR_SCHEMA,
-        aesthetics: PILLAR_SCHEMA,
-        performance: PILLAR_SCHEMA,
-        accessibility: PILLAR_SCHEMA,
+        uiux: PILLAR_COMMENTARY_SCHEMA,
+        practicality: PILLAR_COMMENTARY_SCHEMA,
+        aesthetics: PILLAR_COMMENTARY_SCHEMA,
+        performance: PILLAR_COMMENTARY_SCHEMA,
+        accessibility: PILLAR_COMMENTARY_SCHEMA,
       },
       required: ['uiux', 'practicality', 'aesthetics', 'performance', 'accessibility'],
     },
     originality: {
       type: 'object',
       properties: {
-        originalityScore: { type: 'integer' },
-        aiProbability: { type: 'integer' },
-        verdict: {
-          type: 'string',
-          enum: [
-            'Likely Human',
-            'Mostly Human',
-            'Mixed / Assisted',
-            'Likely AI',
-            'Template-Heavy',
-          ],
-        },
         summary: { type: 'string' },
         sentences: {
           type: 'array',
@@ -177,7 +193,7 @@ const WEBSITE_AUDIT_SCHEMA = {
           },
         },
       },
-      required: ['originalityScore', 'aiProbability', 'verdict', 'summary', 'sentences'],
+      required: ['summary', 'sentences'],
     },
   },
   required: ['verdictTitle', 'executiveSummary', 'quickWins', 'pillars', 'originality'],
@@ -186,18 +202,6 @@ const WEBSITE_AUDIT_SCHEMA = {
 const PLAGIARISM_SCHEMA = {
   type: 'object',
   properties: {
-    originalityScore: { type: 'integer' },
-    aiProbability: { type: 'integer' },
-    verdict: {
-      type: 'string',
-      enum: [
-        'Likely Human',
-        'Mostly Human',
-        'Mixed / Assisted',
-        'Likely AI',
-        'Template-Heavy',
-      ],
-    },
     summary: { type: 'string' },
     signals: {
       type: 'array',
@@ -229,7 +233,7 @@ const PLAGIARISM_SCHEMA = {
       },
     },
   },
-  required: ['originalityScore', 'aiProbability', 'verdict', 'summary', 'signals', 'sentences'],
+  required: ['summary', 'signals', 'sentences'],
 };
 
 interface RawAuditResponse {
@@ -239,7 +243,6 @@ interface RawAuditResponse {
   pillars: Record<
     PillarId,
     {
-      score: number;
       summary: string;
       findings: Array<{
         title: string;
@@ -250,9 +253,6 @@ interface RawAuditResponse {
     }
   >;
   originality: {
-    originalityScore: number;
-    aiProbability: number;
-    verdict: OriginalityVerdict;
     summary: string;
     sentences: Array<{
       text: string;
@@ -265,9 +265,6 @@ interface RawAuditResponse {
 }
 
 interface RawPlagiarismResponse {
-  originalityScore: number;
-  aiProbability: number;
-  verdict: OriginalityVerdict;
   summary: string;
   signals: Array<{
     label: string;
@@ -285,13 +282,26 @@ interface RawPlagiarismResponse {
 
 function buildPillarMetricsMap(
   metrics: ExtractedPageMetrics,
+  pageSpeed?: PageSpeedMetrics,
+  axeViolations?: AxeViolation[],
+  rendered?: RenderedStyleMetrics,
 ): Record<PillarId, Array<{ label: string; value: string; hint?: string }>> {
   const kb = (metrics.htmlBytes / 1024).toFixed(1);
+  const mobilePsi = pageSpeed?.mobile;
+  const desktopPsi = pageSpeed?.desktop;
+
   return {
     uiux: [
-      { label: 'Headings', value: `${metrics.headingCount} total`, hint: `${metrics.h1Count} H1 tags` },
+      { label: 'Headings', value: `${metrics.headingCount} total`, hint: `${metrics.h1Count} H1` },
       { label: 'Controls', value: `${metrics.buttonCount} btn / ${metrics.linkCount} links` },
-      { label: 'Viewport Meta', value: metrics.hasViewport ? 'Present' : 'Missing' },
+      {
+        label: 'Tap Targets',
+        value: rendered
+          ? `${rendered.totalTapTargets - rendered.smallTapTargets}/${rendered.totalTapTargets} OK`
+          : metrics.hasViewport
+            ? 'Viewport OK'
+            : 'No viewport',
+      },
       { label: 'Copy Density', value: `${metrics.wordCount} words` },
     ],
     practicality: [
@@ -300,24 +310,51 @@ function buildPillarMetricsMap(
       { label: 'Canonical URL', value: metrics.hasCanonical ? 'Set' : 'Not set' },
       { label: 'Social Preview', value: metrics.hasOpenGraph ? 'Configured' : 'Missing' },
     ],
-    aesthetics: [
-      { label: 'Heading Skips', value: `${metrics.headingSkips}` },
-      { label: 'DOM Depth', value: `${metrics.maxDomDepth} levels` },
-      { label: 'Images', value: `${metrics.imageCount} tags` },
-      { label: 'Stylesheets', value: `${metrics.stylesheetCount} ext / ${metrics.inlineStyleBlocks} inline` },
-    ],
-    performance: [
-      { label: 'HTML Size', value: `${kb} KB` },
-      { label: 'DOM Nodes', value: `${metrics.domNodes}` },
-      { label: 'Scripts', value: `${metrics.externalScripts} ext / ${metrics.scriptCount} total` },
-      {
-        label: 'Lazy Images',
-        value:
-          metrics.imageCount > 0 ? `${metrics.imagesLazyLoaded}/${metrics.imageCount}` : 'N/A',
-      },
-    ],
+    aesthetics: rendered
+      ? [
+          { label: 'Font Families', value: `${rendered.fontFamilies.length}`, hint: rendered.fontFamilies.slice(0, 2).join(', ') },
+          { label: 'Palette Colors', value: `${rendered.paletteHexCount}` },
+          {
+            label: '4px Grid Ratio',
+            value:
+              typeof rendered.spacingOnGridRatio === 'number'
+                ? `${Math.round(rendered.spacingOnGridRatio * 100)}%`
+                : 'N/A',
+          },
+          { label: 'Low Contrast', value: `${rendered.lowContrastNodes} nodes` },
+        ]
+      : [
+          { label: 'Heading Skips', value: `${metrics.headingSkips}` },
+          { label: 'DOM Depth', value: `${metrics.maxDomDepth} levels` },
+          { label: 'Images', value: `${metrics.imageCount} tags` },
+          { label: 'Stylesheets', value: `${metrics.stylesheetCount} ext / ${metrics.inlineStyleBlocks} inline` },
+        ],
+    performance: mobilePsi
+      ? [
+          { label: 'Lighthouse Mobile', value: `${mobilePsi.performanceScore}/100` },
+          { label: 'Mobile LCP', value: `${(mobilePsi.lcpMs / 1000).toFixed(2)}s` },
+          { label: 'Mobile CLS', value: mobilePsi.cls.toFixed(3) },
+          {
+            label: desktopPsi ? 'Desktop Score' : mobilePsi.metricType,
+            value: desktopPsi ? `${desktopPsi.performanceScore}/100` : `${mobilePsi.inpOrTbtMs}ms`,
+          },
+        ]
+      : [
+          { label: 'HTML Size (est.)', value: `${kb} KB` },
+          { label: 'DOM Nodes', value: `${metrics.domNodes}` },
+          { label: 'Scripts', value: `${metrics.externalScripts} ext / ${metrics.scriptCount} total` },
+          {
+            label: 'Lazy Images',
+            value:
+              metrics.imageCount > 0 ? `${metrics.imagesLazyLoaded}/${metrics.imageCount}` : 'N/A',
+          },
+        ],
     accessibility: [
       { label: 'HTML Lang', value: metrics.lang || 'Missing' },
+      {
+        label: 'axe Violations',
+        value: Array.isArray(axeViolations) ? `${axeViolations.length}` : 'Pending',
+      },
       {
         label: 'Missing Alt',
         value:
@@ -327,7 +364,6 @@ function buildPillarMetricsMap(
         label: 'Unlabeled Inputs',
         value: metrics.formInputs > 0 ? `${metrics.inputsMissingLabel}` : '0',
       },
-      { label: 'Landmarks', value: metrics.landmarks.length > 0 ? metrics.landmarks.join(', ') : 'None' },
     ],
   };
 }
@@ -338,31 +374,90 @@ export async function runWebsiteAuditWithGemini(params: {
   title?: string;
   metrics: ExtractedPageMetrics;
   htmlSnippet: string;
+  pageSpeed?: PageSpeedMetrics;
+  axeViolations?: AxeViolation[];
+  renderedMetrics?: RenderedStyleMetrics;
+  webMatches?: WebPassageMatch[];
+  searchProvider?: 'google-cse' | 'brave' | 'none';
+  source?: 'web' | 'extension' | 'batch';
 }): Promise<AuditRecord> {
-  const { inputMode, targetUrl, metrics, htmlSnippet } = params;
+  const {
+    inputMode,
+    targetUrl,
+    metrics,
+    htmlSnippet,
+    pageSpeed,
+    axeViolations,
+    renderedMetrics,
+    webMatches = [],
+    searchProvider = 'none',
+    source = 'web',
+  } = params;
 
-  const systemInstruction = `You are PageLens, a sharp, candid senior product designer, web performance engineer, accessibility auditor, and editorial originality reviewer.
-You evaluate real web pages and copy strictly from the supplied HTML metrics, heading structure, and visible text.
-Rules:
-- Score honestly on a realistic 0-100 scale. Do not inflate mediocre pages; genuinely crafted pages score 80-95, average pages 60-78, weak/cluttered/AI-slop pages 30-59.
-- Never invent telemetry numbers not present in the input. Cite real facts provided (missing alt tags, HTML size, H1 count, burstiness, cliche phrases, copy specificity).
-- Keep summaries crisp (1 sentence each) and practical—no corporate filler or buzzwords.
-- Give 2-3 concrete findings per pillar (mix of pass, warn, and fail matching the actual page facts) with short one-line fix guidance.
-- In originality.sentences, evaluate 3-6 representative sentences taken directly from the visible page text. Flag generic/AI-sounding/boilerplate phrasing candidly and provide punchy human-voiced rewrites.
-- Keep output compact and well-structured JSON matching the schema.`;
+  const maxWebSimilarityPct = webMatches.reduce(
+    (max, match) => Math.max(max, match.similarityPct),
+    0,
+  );
 
-  const isSpaShell =
-    inputMode === 'url' &&
-    metrics.wordCount < 15 &&
-    /<div[^>]+id=["'](root|app|__next|__nuxt)["']/i.test(htmlSnippet);
+  // Compute every score deterministically in code BEFORE invoking Gemini.
+  const scoreBundle = computeAllDeterministicScores({
+    metrics,
+    pageSpeed,
+    axeViolations,
+    renderedMetrics,
+    maxWebSimilarityPct,
+  });
 
-  const spaNote = isSpaShell
-    ? '\nNOTE: This URL returned a client-rendered SPA shell (<div id="root"></div>) with almost no server-rendered HTML text. Grade honestly based ONLY on the observable <head> tags, title, meta tags, fonts, stylesheets, scripts, and viewport. Mention that installing the PageLens Chrome Extension captures the full JS-rendered DOM automatically from the browser tab.'
-    : '';
+  const systemInstruction = `You are PageLens, a candid senior product designer, web performance engineer, accessibility auditor, and editorial originality reviewer.
+IMPORTANT: All numeric scores have already been computed deterministically by code. Do NOT invent or output numeric scores.
+Your role is strictly to write:
+1. A crisp verdictTitle and 1-2 sentence executiveSummary grounded in the supplied measured data.
+2. Up to 5 actionable quickWins strings.
+3. For each pillar (uiux, practicality, aesthetics, performance, accessibility): a 1-sentence summary and 2-3 findings (status: pass/warn/fail) citing ONLY real facts provided below.
+4. For originality: a concise cautious summary using probabilistic wording ("likely", "possible", never stating AI authorship as fact) and 3-6 representative sentences copied VERBATIM from VISIBLE TEXT EXCERPT. Never paraphrase or invent sentences — any quote not found verbatim in the source text will be automatically dropped.`;
 
-  const userPayload = `AUDIT MODE: ${inputMode}${spaNote}
+  const axeSummary = axeViolations?.length
+    ? axeViolations
+        .slice(0, 8)
+        .map(
+          (v) =>
+            `- [${v.impact}] ${v.id} (${v.wcagTags.join(', ')}): ${v.help} | selector: ${v.selectors[0] || 'n/a'}`,
+        )
+        .join('\n')
+    : 'none detected';
+
+  const psiSummary =
+    pageSpeed?.source === 'pagespeed'
+      ? `Source: Google PageSpeed Insights\nMobile: score=${pageSpeed.mobile?.performanceScore ?? 'n/a'}, LCP=${pageSpeed.mobile?.lcpMs ?? 'n/a'}ms, CLS=${pageSpeed.mobile?.cls ?? 'n/a'}, ${pageSpeed.mobile?.metricType ?? 'TBT'}=${pageSpeed.mobile?.inpOrTbtMs ?? 'n/a'}ms, FCP=${pageSpeed.mobile?.fcpMs ?? 'n/a'}ms\nDesktop: score=${pageSpeed.desktop?.performanceScore ?? 'n/a'}, LCP=${pageSpeed.desktop?.lcpMs ?? 'n/a'}ms, CLS=${pageSpeed.desktop?.cls ?? 'n/a'}`
+      : `Source: estimated fallback (${pageSpeed?.note || 'PageSpeed unavailable'})`;
+
+  const renderedSummary = renderedMetrics
+    ? `Fonts (${renderedMetrics.fontFamilies.length}): ${renderedMetrics.fontFamilies.slice(0, 5).join(', ')}\nPalette colors sampled: ${renderedMetrics.paletteHexCount}\n4px spacing grid ratio: ${renderedMetrics.spacingOnGridRatio ?? 'n/a'}\nSmall tap targets: ${renderedMetrics.smallTapTargets}/${renderedMetrics.totalTapTargets}\nLow contrast nodes: ${renderedMetrics.lowContrastNodes}`
+    : 'Not captured (standard HTML fetch — recommend Chrome extension for computed styles)';
+
+  const webMatchesSummary = webMatches.length
+    ? webMatches
+        .slice(0, 4)
+        .map((m) => `- ${m.similarityPct}% overlap with ${m.matchedUrl}: "${m.snippet.slice(0, 120)}"`)
+        .join('\n')
+    : searchProvider === 'none'
+      ? 'Web search not configured'
+      : 'No high-overlap external web matches found';
+
+  const userPayload = `AUDIT MODE: ${inputMode}
 TARGET: ${targetUrl || params.title || metrics.title}
-MEASURED METRICS:
+SCORING VERSION: ${SCORING_VERSION}
+
+DETERMINISTIC RUBRIC RESULTS (DO NOT OVERRIDE):
+- Overall: ${scoreBundle.overallScore}/100 (${scoreBundle.overallGrade})
+- UI/UX: ${scoreBundle.pillars.uiux.score}/100 [${scoreBundle.pillars.uiux.source}]
+- Practicality: ${scoreBundle.pillars.practicality.score}/100 [${scoreBundle.pillars.practicality.source}]
+- Aesthetics: ${scoreBundle.pillars.aesthetics.score}/100 [${scoreBundle.pillars.aesthetics.source}]
+- Performance: ${scoreBundle.pillars.performance.score}/100 [${scoreBundle.pillars.performance.source}]
+- Accessibility: ${scoreBundle.pillars.accessibility.score}/100 [${scoreBundle.pillars.accessibility.source}]
+- Originality Heuristic: ${scoreBundle.originalityScore}% (possible AI signal: ${scoreBundle.aiProbability}%)
+
+MEASURED DOM METRICS:
 - Title: ${metrics.title}
 - Meta Description: ${metrics.metaDescription || '(missing)'}
 - HTML Lang: ${metrics.lang || '(missing)'}
@@ -382,19 +477,31 @@ MEASURED METRICS:
 - ARIA/Role Attributes: ${metrics.ariaAttributeCount}
 - Word Count: ${metrics.wordCount}
 - Avg Sentence Length: ${metrics.avgSentenceLength} words
-- Burstiness Score (0-100, higher = varied human cadence): ${metrics.burstinessRatio}
-- Lexical Diversity: ${metrics.lexicalDiversity}%
+- Burstiness Score: ${metrics.burstinessRatio}/100
+- Lexical Diversity (MATTR-100): ${metrics.lexicalDiversity}%
 - AI Cliche Hits: ${metrics.clicheHits.length ? metrics.clicheHits.join(', ') : 'none'}
 - Repeated 3-grams: ${metrics.repeatedPhrases.length ? metrics.repeatedPhrases.join(', ') : 'none'}
+
+PAGESPEED / CWV:
+${psiSummary}
+
+RENDERED EXTENSION METRICS:
+${renderedSummary}
+
+AXE-CORE VIOLATIONS:
+${axeSummary}
+
+WEB PASSAGE MATCHES:
+${webMatchesSummary}
 
 HEADINGS SAMPLE:
 ${metrics.headingsSample.length ? metrics.headingsSample.join('\n') : '(no headings found)'}
 
-VISIBLE TEXT EXCERPT:
-${metrics.extractedText.slice(0, 4800) || '(little or no visible text — client-rendered SPA shell)'}
+VISIBLE TEXT EXCERPT (up to 12,000 chars):
+${metrics.extractedText.slice(0, 12_000) || '(little or no visible text)'}
 
-HTML STRUCTURE EXCERPT:
-${htmlSnippet.slice(0, 2600)}`;
+HTML STRUCTURE EXCERPT (up to 10,000 chars):
+${htmlSnippet.slice(0, 10_000)}`;
 
   const aiResult = await createJsonInteraction<RawAuditResponse>({
     systemInstruction,
@@ -403,89 +510,64 @@ ${htmlSnippet.slice(0, 2600)}`;
     thinkingLevel: 'minimal',
   });
 
-  const metricMap = buildPillarMetricsMap(metrics);
-  const pillarMeta: Array<{ id: PillarId; name: string; shortName: string }> = [
-    { id: 'uiux', name: 'UI / UX Clarity', shortName: 'UI/UX' },
-    { id: 'practicality', name: 'Practicality', shortName: 'Practicality' },
-    { id: 'aesthetics', name: 'Aesthetics', shortName: 'Aesthetics' },
-    { id: 'performance', name: 'Performance', shortName: 'Performance' },
-    { id: 'accessibility', name: 'Accessibility', shortName: 'Accessibility' },
+  const metricMap = buildPillarMetricsMap(metrics, pageSpeed, axeViolations, renderedMetrics);
+  const pillarIds: PillarId[] = [
+    'uiux',
+    'practicality',
+    'aesthetics',
+    'performance',
+    'accessibility',
   ];
 
   const pillars = {} as Record<PillarId, PillarResult>;
-  let weightedSum = 0;
 
-  for (const meta of pillarMeta) {
-    const rawPillar = aiResult.pillars[meta.id];
-    const score = clampScore(rawPillar?.score, 62);
-    weightedSum += score;
-    pillars[meta.id] = {
-      id: meta.id,
-      name: meta.name,
-      shortName: meta.shortName,
-      score,
-      grade: scoreToGrade(score),
-      summary: rawPillar?.summary || 'Measured from page structure and visible copy.',
-      metrics: metricMap[meta.id],
-      findings: (rawPillar?.findings || []).slice(0, 6).map((f, idx) => ({
-        id: `${meta.id}-${idx}`,
-        title: f.title,
-        status: f.status === 'pass' || f.status === 'warn' || f.status === 'fail' ? f.status : 'warn',
-        detail: f.detail,
-        fix: f.fix,
-      })),
+  for (const id of pillarIds) {
+    const det = scoreBundle.pillars[id];
+    const commentary = aiResult.pillars[id];
+    const baseFindings = (commentary?.findings || []).slice(0, 5).map((f, idx) => ({
+      id: `${id}-${idx}`,
+      title: f.title,
+      status:
+        f.status === 'pass' || f.status === 'warn' || f.status === 'fail' ? f.status : 'warn',
+      detail: f.detail,
+      fix: f.fix,
+    }));
+
+    // For accessibility, append real axe-core violations directly so rule IDs, WCAG tags, and selectors are always accurate.
+    const axeFindings =
+      id === 'accessibility' && axeViolations?.length
+        ? axeViolations.slice(0, 8).map((v) => ({
+            id: `axe-${v.id}`,
+            ruleId: v.id,
+            wcagTags: v.wcagTags,
+            selector: v.selectors[0],
+            title: `${v.help} (${v.id})`,
+            status: (v.impact === 'critical' || v.impact === 'serious' ? 'fail' : 'warn') as
+              | 'fail'
+              | 'warn',
+            detail: `${v.description} [${v.wcagTags.join(', ')}]${v.selectors.length ? ` — ${v.selectors.slice(0, 2).join(', ')}` : ''}`,
+            fix: v.fix,
+          }))
+        : [];
+
+    pillars[id] = {
+      id,
+      name: det.name,
+      shortName: det.shortName,
+      score: det.score,
+      grade: det.grade,
+      summary: commentary?.summary || det.calculationNote,
+      checks: det.checks,
+      calculationNote: det.calculationNote,
+      source: det.source,
+      metrics: metricMap[id],
+      findings: [...axeFindings, ...baseFindings].slice(0, 10),
     };
   }
 
-  const originalityScore = clampScore(aiResult.originality?.originalityScore, 70);
-  const aiProbability = clampScore(aiResult.originality?.aiProbability, 100 - originalityScore);
-  // Overall composite weights the 5 core website pillars cleanly (20% each)
-  const overallScore = Math.round(weightedSum / 5);
-
-  const createdAt = new Date().toISOString();
-  const auditId = crypto.randomUUID();
-
-  const originality: OriginalityReport = {
-    id: crypto.randomUUID(),
-    createdAt,
-    sourceLabel: params.title || metrics.title || targetUrl || 'Scanned Page',
-    sourceUrl: targetUrl,
-    wordCount: metrics.wordCount,
-    originalityScore,
-    aiProbability,
-    verdict: aiResult.originality?.verdict || 'Mixed / Assisted',
-    summary: aiResult.originality?.summary || 'Copy originality assessed from rhythm and phrasing.',
-    burstinessScore: metrics.burstinessRatio,
-    lexicalDiversity: metrics.lexicalDiversity,
-    repeatedPhraseCount: metrics.repeatedPhrases.length,
-    clicheHits: metrics.clicheHits,
-    signals: [
-      {
-        label: 'Sentence Burstiness',
-        value: `${metrics.burstinessRatio}/100`,
-        interpretation:
-          metrics.burstinessRatio >= 55
-            ? 'Natural variation in sentence rhythm'
-            : 'Uniform cadence typical of draft templates',
-      },
-      {
-        label: 'Lexical Diversity',
-        value: `${metrics.lexicalDiversity}%`,
-        interpretation:
-          metrics.lexicalDiversity >= 58
-            ? 'Rich, specific vocabulary range'
-            : 'Repeated phrasing across paragraphs',
-      },
-      {
-        label: 'AI Cliché Hits',
-        value: `${metrics.clicheHits.length}`,
-        interpretation:
-          metrics.clicheHits.length === 0
-            ? 'No high-frequency stock buzzwords found'
-            : `Matched: ${metrics.clicheHits.slice(0, 3).join(', ')}`,
-      },
-    ],
-    sentences: (aiResult.originality?.sentences || []).slice(0, 12).map((s, idx): SentenceAnalysis => ({
+  const candidateSentences: SentenceAnalysis[] = (aiResult.originality?.sentences || [])
+    .slice(0, 12)
+    .map((s, idx) => ({
       id: `orig-s-${idx}`,
       text: s.text,
       flag:
@@ -495,10 +577,86 @@ ${htmlSnippet.slice(0, 2600)}`;
         s.flag === 'boilerplate'
           ? s.flag
           : 'generic',
-      confidence: clampScore(s.confidence, 60),
+      confidence: clampPercent(s.confidence, 60),
       reason: s.reason,
       rewrite: s.rewrite,
-    })),
+    }));
+
+  const { verified: verifiedSentences, droppedCount } = verifySentencesAgainstSource(
+    candidateSentences,
+    metrics.extractedText,
+  );
+
+  const createdAt = new Date().toISOString();
+  const auditId = crypto.randomUUID();
+  const verdict = verdictFromOriginalityScore(
+    scoreBundle.originalityScore,
+    metrics.clicheHits.length,
+  );
+
+  const originality: OriginalityReport = {
+    id: crypto.randomUUID(),
+    createdAt,
+    sourceLabel: params.title || metrics.title || targetUrl || 'Scanned Page',
+    sourceUrl: targetUrl,
+    wordCount: metrics.wordCount,
+    originalityScore: scoreBundle.originalityScore,
+    aiProbability: scoreBundle.aiProbability,
+    verdict,
+    summary:
+      aiResult.originality?.summary ||
+      'Copy originality estimated from rhythm variance, MATTR-100 lexical diversity, and phrasing checks.',
+    burstinessScore: metrics.burstinessRatio,
+    lexicalDiversity: metrics.lexicalDiversity,
+    lexicalDiversityMethod: 'MATTR-100',
+    repeatedPhraseCount: metrics.repeatedPhrases.length,
+    clicheHits: metrics.clicheHits,
+    webMatches,
+    searchProvider,
+    droppedUnverifiedSentences: droppedCount,
+    disclaimer: ORIGINALITY_DISCLAIMER,
+    signals: [
+      {
+        label: 'Sentence Burstiness',
+        value: `${metrics.burstinessRatio}/100`,
+        interpretation:
+          metrics.burstinessRatio >= 55
+            ? 'Higher rhythm variation (often seen in natural prose)'
+            : 'More uniform cadence (possible template or assisted draft)',
+      },
+      {
+        label: 'Lexical Diversity (MATTR-100)',
+        value: `${metrics.lexicalDiversity}%`,
+        interpretation:
+          metrics.lexicalDiversity >= 58
+            ? 'Length-normalised vocabulary variety is healthy'
+            : 'Repeated terminology across 100-word windows',
+      },
+      {
+        label: 'Web Passage Overlap',
+        value:
+          searchProvider === 'none'
+            ? 'Unchecked'
+            : webMatches.length
+              ? `${maxWebSimilarityPct}% max`
+              : '0 matches',
+        interpretation:
+          searchProvider === 'none'
+            ? 'Configure SEARCH_API_KEY to enable live web passage checks'
+            : webMatches.length
+              ? `${webMatches.length} external page(s) shared overlapping phrasing`
+              : 'No high-similarity external pages found for sampled passages',
+      },
+      {
+        label: 'Refined Cliché Hits',
+        value: `${metrics.clicheHits.length}`,
+        interpretation:
+          metrics.clicheHits.length === 0
+            ? 'No high-confidence stock phrases detected'
+            : `Matched: ${metrics.clicheHits.slice(0, 3).join(', ')}`,
+      },
+    ],
+    sentences: verifiedSentences,
     rawTextPreview: metrics.extractedText.slice(0, 1400),
   };
 
@@ -508,19 +666,26 @@ ${htmlSnippet.slice(0, 2600)}`;
   return {
     id: auditId,
     type: 'full',
+    status: 'complete',
+    scoringVersion: SCORING_VERSION,
     createdAt,
     inputMode,
     targetUrl,
     title: params.title || metrics.title || targetUrl || 'Untitled Page',
-    overallScore,
-    overallGrade: scoreToGrade(overallScore),
-    verdictTitle: aiResult.verdictTitle || 'Solid foundation with room to tighten',
+    overallScore: scoreBundle.overallScore,
+    overallGrade: scoreBundle.overallGrade,
+    verdictTitle: aiResult.verdictTitle || 'Measured audit complete',
     executiveSummary:
-      aiResult.executiveSummary || 'Review the five pillar dials below for targeted improvements.',
+      aiResult.executiveSummary ||
+      'Review each deterministic pillar rubric and check list below.',
     quickWins: (aiResult.quickWins || []).slice(0, 5),
     pillars,
     originality,
     pageMetrics,
+    pageSpeed,
+    axeViolations,
+    renderedMetrics,
+    source,
   };
 }
 
@@ -533,31 +698,59 @@ export async function runPlagiarismAuditWithGemini(params: {
     avgSentenceLength: number;
     burstinessRatio: number;
     lexicalDiversity: number;
+    lexicalDiversityMethod: 'MATTR-100';
     clicheHits: string[];
     repeatedPhrases: string[];
     sentences: string[];
   };
+  webMatches?: WebPassageMatch[];
+  searchProvider?: 'google-cse' | 'brave' | 'none';
 }): Promise<OriginalityReport> {
-  const { text, stats } = params;
+  const { text, stats, webMatches = [], searchProvider = 'none' } = params;
 
-  const systemInstruction = `You are PageLens Originality, a forensic editor and AI-writing detector.
-Evaluate the supplied text for originality, boilerplate phrasing, template repetition, and synthetic AI writing patterns.
+  const maxWebSimilarityPct = webMatches.reduce(
+    (max, match) => Math.max(max, match.similarityPct),
+    0,
+  );
+
+  const { originalityScore, aiProbability } = computeDeterministicOriginalityScore({
+    wordCount: stats.wordCount,
+    burstinessRatio: stats.burstinessRatio,
+    mattrLexicalDiversity: stats.lexicalDiversity,
+    clicheCount: stats.clicheHits.length,
+    repeatedPhraseCount: stats.repeatedPhrases.length,
+    maxWebSimilarityPct,
+  });
+
+  const verdict = verdictFromOriginalityScore(originalityScore, stats.clicheHits.length);
+
+  const systemInstruction = `You are PageLens Originality, a careful editorial reviewer.
+IMPORTANT: The originality heuristic score has already been computed deterministically in code. Do NOT output scores or verdicts.
 Rules:
-- Be balanced and evidence-driven. Concrete specifics, lived anecdotes, uneven sentence rhythm, and domain voice point toward Likely Human. Buzzwords, symmetric three-part hype lists, vague abstractions, and uniform transitions point toward Likely AI or Template-Heavy.
-- Break out 6-14 key sentences directly from the input text. Give each a flag ('original', 'generic', 'ai-pattern', or 'boilerplate'), confidence (0-100), a concise plain-English reason, and a crisp human-voiced rewrite (for 'original' sentences, keep the rewrite minimal or polish lightly).
-- Provide 3-4 sharp signal observations grounded in the measured statistics provided.`;
+- Use probabilistic, hedged language ("likely", "possible", "suggests") and never claim AI authorship or plagiarism as proven fact.
+- Quote 6-14 sentences VERBATIM from TEXT TO INSPECT. Any sentence not found verbatim in the source text will be automatically dropped.
+- For each sentence, assign flag ('original', 'generic', 'ai-pattern', or 'boilerplate'), confidence (0-100), a short evidence-based reason, and a human-voiced rewrite suggestion.
+- Provide 3-4 concise signal observations grounded in the supplied measurements.`;
 
   const userPayload = `SOURCE: ${params.sourceLabel || 'Pasted Copy'}
+DETERMINISTIC ORIGINALITY SCORE: ${originalityScore}% (possible AI signal: ${aiProbability}%, label: ${verdict})
 MEASURED TEXT SIGNALS:
 - Word count: ${stats.wordCount}
 - Average sentence length: ${stats.avgSentenceLength} words
-- Burstiness (0-100, higher = more human rhythm variance): ${stats.burstinessRatio}
-- Lexical diversity: ${stats.lexicalDiversity}%
-- AI cliché matches: ${stats.clicheHits.length ? stats.clicheHits.join(', ') : 'none'}
+- Burstiness: ${stats.burstinessRatio}/100
+- Lexical diversity (MATTR-100): ${stats.lexicalDiversity}%
+- Refined AI cliché matches: ${stats.clicheHits.length ? stats.clicheHits.join(', ') : 'none'}
 - Repeated 3-grams: ${stats.repeatedPhrases.length ? stats.repeatedPhrases.join(', ') : 'none'}
+- Web passage matches: ${
+    webMatches.length
+      ? webMatches.map((m) => `${m.similarityPct}% (${m.matchedUrl})`).join(', ')
+      : searchProvider === 'none'
+        ? 'web search not configured'
+        : 'none'
+  }
 
 TEXT TO INSPECT:
-${text.slice(0, 9000)}`;
+${text.slice(0, 12_000)}`;
 
   const aiResult = await createJsonInteraction<RawPlagiarismResponse>({
     systemInstruction,
@@ -566,22 +759,9 @@ ${text.slice(0, 9000)}`;
     thinkingLevel: 'minimal',
   });
 
-  return {
-    id: crypto.randomUUID(),
-    createdAt: new Date().toISOString(),
-    sourceLabel: params.sourceLabel?.trim() || 'Pasted Copy',
-    sourceUrl: params.sourceUrl,
-    wordCount: stats.wordCount,
-    originalityScore: clampScore(aiResult.originalityScore, 65),
-    aiProbability: clampScore(aiResult.aiProbability, 35),
-    verdict: aiResult.verdict || 'Mixed / Assisted',
-    summary: aiResult.summary || 'Originality audit completed.',
-    burstinessScore: stats.burstinessRatio,
-    lexicalDiversity: stats.lexicalDiversity,
-    repeatedPhraseCount: stats.repeatedPhrases.length,
-    clicheHits: stats.clicheHits,
-    signals: (aiResult.signals || []).slice(0, 5),
-    sentences: (aiResult.sentences || []).slice(0, 16).map((s, idx) => ({
+  const candidateSentences: SentenceAnalysis[] = (aiResult.sentences || [])
+    .slice(0, 16)
+    .map((s, idx) => ({
       id: `plag-s-${idx}`,
       text: s.text,
       flag:
@@ -591,10 +771,37 @@ ${text.slice(0, 9000)}`;
         s.flag === 'boilerplate'
           ? s.flag
           : 'generic',
-      confidence: clampScore(s.confidence, 60),
+      confidence: clampPercent(s.confidence, 60),
       reason: s.reason,
       rewrite: s.rewrite,
-    })),
+    }));
+
+  const { verified: verifiedSentences, droppedCount } = verifySentencesAgainstSource(
+    candidateSentences,
+    text,
+  );
+
+  return {
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+    sourceLabel: params.sourceLabel?.trim() || 'Pasted Copy',
+    sourceUrl: params.sourceUrl,
+    wordCount: stats.wordCount,
+    originalityScore,
+    aiProbability,
+    verdict,
+    summary: aiResult.summary || 'Originality heuristic analysis completed.',
+    burstinessScore: stats.burstinessRatio,
+    lexicalDiversity: stats.lexicalDiversity,
+    lexicalDiversityMethod: 'MATTR-100',
+    repeatedPhraseCount: stats.repeatedPhrases.length,
+    clicheHits: stats.clicheHits,
+    webMatches,
+    searchProvider,
+    droppedUnverifiedSentences: droppedCount,
+    disclaimer: ORIGINALITY_DISCLAIMER,
+    signals: (aiResult.signals || []).slice(0, 5),
+    sentences: verifiedSentences,
     rawTextPreview: text.slice(0, 1800),
   };
 }
