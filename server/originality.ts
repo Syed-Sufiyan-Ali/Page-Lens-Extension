@@ -143,11 +143,13 @@ function sameSiteHost(urlA?: string, urlB?: string): boolean {
   }
 }
 
+export type WebSearchProvider = 'google-cse' | 'brave' | 'tavily' | 'serper' | 'none';
+
 export async function searchWebForMatches(
   text: string,
   excludeUrl?: string,
 ): Promise<{
-  provider: 'google-cse' | 'brave' | 'none';
+  provider: WebSearchProvider;
   matches: WebPassageMatch[];
 }> {
   const apiKey = process.env.SEARCH_API_KEY?.trim();
@@ -158,8 +160,17 @@ export async function searchWebForMatches(
     return { provider: 'none', matches: [] };
   }
 
-  const useGoogleCse = preferred === 'google' || (preferred !== 'brave' && Boolean(cseId));
-  const provider: 'google-cse' | 'brave' = useGoogleCse && cseId ? 'google-cse' : 'brave';
+  let provider: Exclude<WebSearchProvider, 'none'>;
+  if (preferred === 'tavily' || (!preferred && apiKey.startsWith('tvly-'))) {
+    provider = 'tavily';
+  } else if (preferred === 'serper') {
+    provider = 'serper';
+  } else if (preferred === 'google' || (preferred !== 'brave' && Boolean(cseId))) {
+    provider = cseId ? 'google-cse' : 'serper';
+  } else {
+    provider = 'brave';
+  }
+
   const chunks = chunkTextForSearch(text, 3);
   if (chunks.length === 0) {
     return { provider, matches: [] };
@@ -175,7 +186,56 @@ export async function searchWebForMatches(
     try {
       let candidates: Array<{ url: string; title: string; snippet: string }> = [];
 
-      if (provider === 'google-cse' && cseId) {
+      if (provider === 'tavily') {
+        const res = await fetch('https://api.tavily.com/search', {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            query: `"${chunk}"`,
+            max_results: 3,
+            search_depth: 'basic',
+          }),
+        });
+        if (!res.ok) continue;
+        const json = (await res.json()) as {
+          results?: Array<{ url?: string; title?: string; content?: string }>;
+        };
+        candidates = (json.results || [])
+          .filter((item) => Boolean(item.url))
+          .map((item) => ({
+            url: item.url || '',
+            title: item.title || item.url || '',
+            snippet: item.content || '',
+          }));
+      } else if (provider === 'serper') {
+        const res = await fetch('https://google.serper.dev/search', {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-API-KEY': apiKey,
+          },
+          body: JSON.stringify({
+            q: `"${chunk}"`,
+            num: 3,
+          }),
+        });
+        if (!res.ok) continue;
+        const json = (await res.json()) as {
+          organic?: Array<{ link?: string; title?: string; snippet?: string }>;
+        };
+        candidates = (json.organic || [])
+          .filter((item) => Boolean(item.link))
+          .map((item) => ({
+            url: item.link || '',
+            title: item.title || item.link || '',
+            snippet: item.snippet || '',
+          }));
+      } else if (provider === 'google-cse' && cseId) {
         const endpoint = new URL('https://www.googleapis.com/customsearch/v1');
         endpoint.searchParams.set('key', apiKey);
         endpoint.searchParams.set('cx', cseId);

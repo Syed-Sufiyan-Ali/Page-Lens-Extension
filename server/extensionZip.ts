@@ -221,10 +221,130 @@ function collectRenderedMetrics() {
   };
 }
 
-(() => {
+function collectMemoryTelemetry() {
+  let styleRuleCount = 0;
+  try {
+    for (const sheet of Array.from(document.styleSheets || [])) {
+      try {
+        if (sheet.cssRules) styleRuleCount += sheet.cssRules.length;
+      } catch {
+        // Cross-origin stylesheet cannot be inspected
+      }
+    }
+  } catch {
+    // Ignore stylesheet inspection errors
+  }
+
+  const base = {
+    styleRuleCount,
+    decodedImageCount: document.querySelectorAll('img').length,
+    canvasCount: document.querySelectorAll('canvas').length,
+    iframeCount: document.querySelectorAll('iframe').length,
+    svgCount: document.querySelectorAll('svg').length,
+    source: 'dom-only',
+  };
+
+  if (performance && performance.memory && typeof performance.memory.usedJSHeapSize === 'number') {
+    const toMb = (b) => Number((b / (1024 * 1024)).toFixed(2));
+    return Object.assign({}, base, {
+      usedJsHeapMb: toMb(performance.memory.usedJSHeapSize),
+      totalJsHeapMb: toMb(performance.memory.totalJSHeapSize || 0),
+      jsHeapLimitMb: toMb(performance.memory.jsHeapSizeLimit || 0),
+      source: 'chromium-performance-memory',
+    });
+  }
+  return base;
+}
+
+function collectRuntimeTiming() {
+  return new Promise((resolve) => {
+    const nav = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+    const paints = performance.getEntriesByType ? performance.getEntriesByType('paint') : [];
+    const fp = paints.find((p) => p.name === 'first-paint');
+    const fcp = paints.find((p) => p.name === 'first-contentful-paint');
+
+    let lcpMs;
+    try {
+      const lcps = performance.getEntriesByType('largest-contentful-paint');
+      if (lcps && lcps.length) lcpMs = Math.round(lcps[lcps.length - 1].startTime);
+    } catch {
+      // Optional API
+    }
+
+    let cls;
+    try {
+      const shifts = performance.getEntriesByType('layout-shift');
+      if (shifts && shifts.length) {
+        cls = Number(shifts.filter((e) => !e.hadRecentInput).reduce((sum, e) => sum + (e.value || 0), 0).toFixed(3));
+      }
+    } catch {
+      // Optional API
+    }
+
+    let longTaskCount = 0;
+    let longTaskTotalMs = 0;
+    try {
+      const tasks = performance.getEntriesByType('longtask');
+      if (tasks && tasks.length) {
+        longTaskCount = tasks.length;
+        longTaskTotalMs = Math.round(tasks.reduce((sum, t) => sum + (t.duration || 0), 0));
+      }
+    } catch {
+      // Optional API
+    }
+
+    const deltas = [];
+    let last = performance.now();
+    const start = last;
+
+    function tick(now) {
+      const d = now - last;
+      if (d > 0 && d < 500) deltas.push(Number(d.toFixed(1)));
+      last = now;
+      if (now - start < 320 && deltas.length < 24) {
+        requestAnimationFrame(tick);
+        return;
+      }
+      const avgFrameMs = deltas.length
+        ? Number((deltas.reduce((a, b) => a + b, 0) / deltas.length).toFixed(1))
+        : undefined;
+      const sorted = deltas.slice().sort((a, b) => a - b);
+      const p95FrameMs = sorted.length
+        ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]
+        : undefined;
+      const fpsEstimate = avgFrameMs ? Math.min(144, Math.round(1000 / avgFrameMs)) : undefined;
+      const droppedFrames = deltas.filter((ms) => ms > 24).length;
+
+      resolve({
+        ttfbMs: nav ? Math.round(nav.responseStart - nav.requestStart) : undefined,
+        domInteractiveMs: nav ? Math.round(nav.domInteractive) : undefined,
+        domContentLoadedMs: nav ? Math.round(nav.domContentLoadedEventEnd) : undefined,
+        loadEventMs: nav && nav.loadEventEnd > 0 ? Math.round(nav.loadEventEnd) : undefined,
+        firstPaintMs: fp ? Math.round(fp.startTime) : undefined,
+        fcpMs: fcp ? Math.round(fcp.startTime) : undefined,
+        lcpMs,
+        cls,
+        fpsEstimate,
+        avgFrameMs,
+        p95FrameMs,
+        droppedFrames,
+        longTaskCount,
+        longTaskTotalMs,
+        transferSizeKb: nav && nav.transferSize ? Math.round(nav.transferSize / 1024) : undefined,
+        frameSamplesMs: deltas,
+      });
+    }
+
+    requestAnimationFrame(tick);
+  });
+}
+
+(async () => {
   const html = captureRedactedHtml();
   const text = (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').trim().slice(0, 12000);
   const renderedMetrics = collectRenderedMetrics();
+  renderedMetrics.memoryTelemetry = collectMemoryTelemetry();
+  renderedMetrics.runtimeTiming = await collectRuntimeTiming();
   return {
     url: location.href,
     title: document.title || location.hostname,
@@ -547,6 +667,18 @@ function renderAudit(data) {
       rm.lowContrastNodes + ' low-contrast node(s) · ' +
       rm.smallTapTargets + '/' + rm.totalTapTargets + ' small tap targets'));
     root.appendChild(styleCard);
+  }
+
+  if (data.diagnostics) {
+    const diag = data.diagnostics;
+    const diagCard = el('div', 'card');
+    diagCard.appendChild(el('strong', '', 'System & Security Diagnostics'));
+    diagCard.appendChild(el('div', 'muted mono',
+      'Speed ' + diag.renderingSpeed.score + '/100 · Quality ' + diag.renderingQuality.score + '/100'));
+    diagCard.appendChild(el('div', 'muted mono',
+      'RAM ' + (diag.memory.usedJsHeapMb ? diag.memory.usedJsHeapMb.toFixed(1) + ' MB heap' : '~' + diag.memory.estimatedTotalMb.toFixed(1) + ' MB est.') +
+      ' · Security ' + diag.security.score + '/100 (' + diag.security.riskLevel + ' risk)'));
+    root.appendChild(diagCard);
   }
 
   if (data.originality) {

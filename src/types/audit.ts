@@ -75,6 +75,9 @@ export interface CoreWebVitals {
   cls: number;
   inpOrTbtMs: number;
   fcpMs: number;
+  speedIndexMs?: number;
+  ttfbMs?: number;
+  totalByteWeightKb?: number;
   metricType: 'INP' | 'TBT';
   fetchedAt: string;
 }
@@ -97,6 +100,37 @@ export interface AxeViolation {
   fix: string;
 }
 
+export interface RuntimeTimingSnapshot {
+  ttfbMs?: number;
+  domInteractiveMs?: number;
+  domContentLoadedMs?: number;
+  loadEventMs?: number;
+  firstPaintMs?: number;
+  fcpMs?: number;
+  lcpMs?: number;
+  cls?: number;
+  fpsEstimate?: number;
+  avgFrameMs?: number;
+  p95FrameMs?: number;
+  droppedFrames?: number;
+  longTaskCount?: number;
+  longTaskTotalMs?: number;
+  transferSizeKb?: number;
+  frameSamplesMs?: number[];
+}
+
+export interface BrowserMemoryTelemetry {
+  usedJsHeapMb?: number;
+  totalJsHeapMb?: number;
+  jsHeapLimitMb?: number;
+  styleRuleCount?: number;
+  decodedImageCount?: number;
+  canvasCount?: number;
+  iframeCount?: number;
+  svgCount?: number;
+  source: 'chromium-performance-memory' | 'dom-only';
+}
+
 export interface RenderedStyleMetrics {
   fontFamilies: string[];
   fontSizesPx: number[];
@@ -113,6 +147,152 @@ export interface RenderedStyleMetrics {
   viewportHeight?: number;
   screenshotDataUrl?: string;
   axeViolations?: AxeViolation[];
+  runtimeTiming?: RuntimeTimingSnapshot;
+  memoryTelemetry?: BrowserMemoryTelemetry;
+}
+
+export interface DiagnosticCheckItem {
+  id: string;
+  label: string;
+  status: FindingStatus;
+  value: string;
+  target: string;
+  detail: string;
+}
+
+export interface RenderingTimelineStage {
+  label: string;
+  ms: number;
+  source: 'measured' | 'estimated';
+  note: string;
+}
+
+export interface RenderingSpeedReport {
+  score: number;
+  grade: LetterGrade;
+  source: 'measured' | 'mixed' | 'estimated';
+  summary: string;
+  ttfbMs: number;
+  fcpMs: number;
+  lcpMs: number;
+  speedIndexMs?: number;
+  inpOrTbtMs: number;
+  metricType: 'INP' | 'TBT';
+  cls: number;
+  fpsEstimate?: number;
+  avgFrameMs?: number;
+  p95FrameMs?: number;
+  droppedFrames?: number;
+  longTaskCount: number;
+  longTaskTotalMs: number;
+  renderBlockingScripts: number;
+  renderBlockingStyles: number;
+  frameSamplesMs: number[];
+  timeline: RenderingTimelineStage[];
+  bottlenecks: string[];
+  checks: DiagnosticCheckItem[];
+}
+
+export interface RenderingQualityReport {
+  score: number;
+  grade: LetterGrade;
+  source: 'measured' | 'mixed' | 'estimated';
+  summary: string;
+  checks: DiagnosticCheckItem[];
+  assetStats: {
+    totalImages: number;
+    imagesWithDimensions: number;
+    imagesWithSrcset: number;
+    pictureElements: number;
+    lazyImages: number;
+    inlineSvgs: number;
+    fontPreloads: number;
+    cssCustomPropsCount: number;
+    hasColorSchemeMeta: boolean;
+    paletteCount?: number;
+    fontFamilyCount?: number;
+    minContrastRatio?: number;
+    lowContrastNodes?: number;
+    smallTapTargets?: number;
+    totalTapTargets?: number;
+  };
+}
+
+export interface MemoryBreakdownSegment {
+  id: 'dom' | 'scripts' | 'styles' | 'media' | 'embeds';
+  label: string;
+  mb: number;
+  sharePct: number;
+  detail: string;
+}
+
+export interface MemoryConsumptionReport {
+  score: number;
+  grade: LetterGrade;
+  pressureLevel: 'Low' | 'Moderate' | 'High' | 'Critical';
+  source: 'measured-heap' | 'estimated-footprint';
+  summary: string;
+  usedJsHeapMb?: number;
+  totalJsHeapMb?: number;
+  jsHeapLimitMb?: number;
+  estimatedTotalMb: number;
+  domNodes: number;
+  maxDomDepth: number;
+  breakdown: MemoryBreakdownSegment[];
+  heavyDrivers: string[];
+  recommendations: string[];
+}
+
+export type SecuritySeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
+
+export interface SecurityHeaderFinding {
+  name: string;
+  present: boolean;
+  status: 'pass' | 'warn' | 'fail' | 'not-observed';
+  value: string;
+  recommendation: string;
+}
+
+export interface SecurityVulnerability {
+  id: string;
+  title: string;
+  severity: SecuritySeverity;
+  category:
+    | 'Transport & Headers'
+    | 'Cookies & Sessions'
+    | 'XSS & Script Surface'
+    | 'Supply Chain & Integrity'
+    | 'Information Exposure'
+    | 'Forms & Navigation';
+  reference: string;
+  evidence: string;
+  fix: string;
+}
+
+export interface SecurityAuditReport {
+  score: number;
+  grade: LetterGrade;
+  riskLevel: 'Low' | 'Moderate' | 'Elevated' | 'High';
+  source: 'headers+html' | 'html-only';
+  httpsEnabled: boolean;
+  summary: string;
+  headers: SecurityHeaderFinding[];
+  vulnerabilities: SecurityVulnerability[];
+  counts: {
+    critical: number;
+    high: number;
+    medium: number;
+    low: number;
+    info: number;
+  };
+}
+
+export interface TechnicalDiagnostics {
+  computedAt: string;
+  renderingSpeed: RenderingSpeedReport;
+  renderingQuality: RenderingQualityReport;
+  memory: MemoryConsumptionReport;
+  security: SecurityAuditReport;
 }
 
 export interface WebPassageMatch {
@@ -157,7 +337,7 @@ export interface OriginalityReport {
   repeatedPhraseCount: number;
   clicheHits: string[];
   webMatches: WebPassageMatch[];
-  searchProvider: 'google-cse' | 'brave' | 'none';
+  searchProvider: 'google-cse' | 'brave' | 'tavily' | 'serper' | 'none';
   droppedUnverifiedSentences: number;
   disclaimer: string;
   signals: Array<{
@@ -252,6 +432,7 @@ export interface AuditRecord {
   pageSpeed?: PageSpeedMetrics;
   axeViolations?: AxeViolation[];
   renderedMetrics?: RenderedStyleMetrics;
+  diagnostics?: TechnicalDiagnostics;
   sampleId?: string;
   source?: 'web' | 'extension' | 'batch';
 }

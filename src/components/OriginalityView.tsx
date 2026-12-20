@@ -306,11 +306,15 @@ export function OriginalityView({
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E2DD] bg-[#F1EFEA] px-5 py-3 text-xs">
                 <span className="font-medium text-[#292524]">Web Passage Overlap Search</span>
                 <span className="font-mono text-[#78716C]">
-                  {report.searchProvider === 'google-cse'
-                    ? 'Google Programmable Search'
-                    : report.searchProvider === 'brave'
-                      ? 'Brave Search'
-                      : 'Not configured (set SEARCH_API_KEY)'}
+                  {report.searchProvider === 'tavily'
+                    ? 'Tavily Search'
+                    : report.searchProvider === 'serper'
+                      ? 'Serper (Google)'
+                      : report.searchProvider === 'google-cse'
+                        ? 'Google Programmable Search'
+                        : report.searchProvider === 'brave'
+                          ? 'Brave Search'
+                          : 'Not configured (set SEARCH_API_KEY)'}
                 </span>
               </div>
               {report.webMatches && report.webMatches.length > 0 ? (

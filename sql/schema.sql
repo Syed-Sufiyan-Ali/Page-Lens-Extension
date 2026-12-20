@@ -65,3 +65,20 @@ create table if not exists metrics_raw (
   web_matches jsonb,
   captured_at timestamptz not null default now()
 );
+
+-- Keep tables locked to backend service_role only (prevents public anon read/write)
+alter table if exists public.audits enable row level security;
+alter table if exists public.pillar_scores enable row level security;
+alter table if exists public.checks enable row level security;
+alter table if exists public.metrics_raw enable row level security;
+
+-- Explicit privileges required by newer Supabase projects where service_role lacks default table grants
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.audits to service_role;
+grant select, insert, update, delete on table public.pillar_scores to service_role;
+grant select, insert, update, delete on table public.checks to service_role;
+grant select, insert, update, delete on table public.metrics_raw to service_role;
+grant usage, select on sequence public.pillar_scores_id_seq to service_role;
+grant usage, select on sequence public.checks_id_seq to service_role;
+grant usage, select on sequence public.metrics_raw_id_seq to service_role;
+

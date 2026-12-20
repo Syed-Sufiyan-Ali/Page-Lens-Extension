@@ -263,6 +263,31 @@ export function exportAuditAsMarkdown(record: StoredHistoryItem): string {
         lines.push('');
       },
     );
+
+    if (record.diagnostics) {
+      const d = record.diagnostics;
+      lines.push(
+        '## Technical Diagnostics',
+        '',
+        `### Rendering Speed — ${d.renderingSpeed.score}/100 (${d.renderingSpeed.grade}) [${d.renderingSpeed.source}]`,
+        d.renderingSpeed.summary,
+        `- TTFB: ${d.renderingSpeed.ttfbMs}ms · FCP: ${d.renderingSpeed.fcpMs}ms · LCP: ${d.renderingSpeed.lcpMs}ms · ${d.renderingSpeed.metricType}: ${d.renderingSpeed.inpOrTbtMs}ms · CLS: ${d.renderingSpeed.cls}`,
+        '',
+        `### Rendering Quality — ${d.renderingQuality.score}/100 (${d.renderingQuality.grade}) [${d.renderingQuality.source}]`,
+        d.renderingQuality.summary,
+        '',
+        `### RAM Consumption — ${d.memory.pressureLevel} pressure [${d.memory.source}]`,
+        d.memory.summary,
+        ...d.memory.breakdown.map((s) => `- **${s.label}**: ${s.mb.toFixed(2)} MB (${s.sharePct}%) — ${s.detail}`),
+        '',
+        `### Passive Security & Threat Posture — ${d.security.score}/100 (${d.security.riskLevel} risk) [${d.security.source}]`,
+        d.security.summary,
+        ...d.security.vulnerabilities.map(
+          (v) => `- **[${v.severity.toUpperCase()}] ${v.title}** (${v.reference}): ${v.evidence} _Fix: ${v.fix}_`,
+        ),
+        '',
+      );
+    }
   }
 
   lines.push(

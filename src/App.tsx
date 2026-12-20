@@ -3,6 +3,7 @@ import { ChevronUp, Download, Menu } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { AiStudioQuickFixModal } from './components/AiStudioQuickFixModal';
 import { BatchAuditView } from './components/BatchAuditView';
+import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { ExtensionSimulator } from './components/ExtensionSimulator';
 import { HistoryView } from './components/HistoryView';
 import { InstallGuideView } from './components/InstallGuideView';
@@ -18,6 +19,7 @@ import { OriginalityView } from './components/OriginalityView';
 import { PillarInspector } from './components/PillarInspector';
 import { SampleBrowserStage } from './components/SampleBrowserStage';
 import { SAMPLE_SITES } from './data/samples';
+import { exportAuditAsPdf } from './lib/pdfReport';
 import { playCopyPop, playMechanicalReload, playScanComplete, playTick } from './lib/sound';
 import {
   appendAuditToHistory,
@@ -677,21 +679,31 @@ export default function App() {
                   />
                 </div>
 
-                {/* Detailed Five-Pillar Breakdown below the fold */}
+                {/* Detailed Five-Pillar Breakdown & Technical Diagnostics below the fold */}
                 {activeAudit && activeAudit.type === 'full' && (
-                  <PillarInspector
-                    audit={activeAudit}
-                    selectedPillar={selectedPillar}
-                    onSelectPillar={(id) => {
-                      playTick(soundEnabled);
-                      setSelectedPillar(id);
-                    }}
-                    onExportFeedback={showToast}
-                    onOpenQuickFixesAiStudio={() => {
-                      playTick(soundEnabled);
-                      setQuickFixModalOpen(true);
-                    }}
-                  />
+                  <>
+                    <PillarInspector
+                      audit={activeAudit}
+                      selectedPillar={selectedPillar}
+                      onSelectPillar={(id) => {
+                        playTick(soundEnabled);
+                        setSelectedPillar(id);
+                      }}
+                      onExportFeedback={showToast}
+                      onOpenQuickFixesAiStudio={() => {
+                        playTick(soundEnabled);
+                        setQuickFixModalOpen(true);
+                      }}
+                    />
+                    <DiagnosticsPanel
+                      audit={activeAudit}
+                      onExportPdf={() => {
+                        const filename = exportAuditAsPdf(activeAudit);
+                        showToast(`Downloaded ${filename}`);
+                      }}
+                      onRescanNeeded={() => handleRunScan(selectedSample || undefined)}
+                    />
+                  </>
                 )}
               </motion.div>
             )}

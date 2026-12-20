@@ -108,7 +108,14 @@ export async function safeFetchHtml(
   rawUrl: string,
   maxBytes = 2_000_000,
   timeoutMs = 12_000,
-): Promise<{ html: string; finalUrl: string; statusCode: number; fetchTimeMs: number }> {
+): Promise<{
+  html: string;
+  finalUrl: string;
+  statusCode: number;
+  fetchTimeMs: number;
+  responseHeaders: Record<string, string>;
+  setCookies: string[];
+}> {
   const result = await safeFetchText(rawUrl, {
     maxBytes,
     timeoutMs,
@@ -121,7 +128,36 @@ export async function safeFetchHtml(
     finalUrl: result.finalUrl,
     statusCode: result.statusCode,
     fetchTimeMs: result.fetchTimeMs,
+    responseHeaders: result.responseHeaders,
+    setCookies: result.setCookies,
   };
+}
+
+function extractHeadersSnapshot(headers: Headers): {
+  responseHeaders: Record<string, string>;
+  setCookies: string[];
+} {
+  const responseHeaders: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    const lk = key.toLowerCase();
+    // Skip echoing raw Set-Cookie values into general headers map; inspect flags separately
+    if (lk === 'set-cookie') return;
+    responseHeaders[lk] = value.slice(0, 1000);
+  });
+
+  const maybeGetSetCookie = (headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
+  let setCookies: string[] = [];
+  if (typeof maybeGetSetCookie === 'function') {
+    try {
+      setCookies = maybeGetSetCookie.call(headers).slice(0, 20);
+    } catch {
+      setCookies = [];
+    }
+  } else {
+    const combined = headers.get('set-cookie');
+    if (combined) setCookies = [combined];
+  }
+  return { responseHeaders, setCookies };
 }
 
 export async function safeFetchText(
@@ -133,7 +169,14 @@ export async function safeFetchText(
     allowedContentTypes?: string[];
     unexpectedTypeMessage?: (contentType: string) => string;
   } = {},
-): Promise<{ text: string; finalUrl: string; statusCode: number; fetchTimeMs: number }> {
+): Promise<{
+  text: string;
+  finalUrl: string;
+  statusCode: number;
+  fetchTimeMs: number;
+  responseHeaders: Record<string, string>;
+  setCookies: string[];
+}> {
   const maxBytes = opts.maxBytes ?? 2_000_000;
   const timeoutMs = opts.timeoutMs ?? 12_000;
   const allowedContentTypes = opts.allowedContentTypes ?? [
@@ -192,6 +235,7 @@ export async function safeFetchText(
         );
       }
 
+      const { responseHeaders, setCookies } = extractHeadersSnapshot(response.headers);
       const reader = response.body?.getReader();
       if (!reader) {
         const text = await response.text();
@@ -200,6 +244,8 @@ export async function safeFetchText(
           finalUrl: currentUrl,
           statusCode: response.status,
           fetchTimeMs: Date.now() - start,
+          responseHeaders,
+          setCookies,
         };
       }
 
@@ -234,6 +280,8 @@ export async function safeFetchText(
         finalUrl: currentUrl,
         statusCode: response.status,
         fetchTimeMs: Date.now() - start,
+        responseHeaders,
+        setCookies,
       };
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {

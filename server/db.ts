@@ -30,10 +30,27 @@ export function normalizeAuditUrl(rawUrl?: string): string | null {
   }
 }
 
+function normalizeSupabaseOrigin(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    // Always use origin only so values copied from Supabase's "Data API" page
+    // (which end in /rest/v1 or /rest/v1/) never produce /rest/v1/rest/v1/... (PGRST125).
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
 function getSupabaseConfig(): { url: string; key: string } | null {
-  const url = process.env.SUPABASE_URL?.trim().replace(/\/+$/, '');
+  const rawUrl = process.env.SUPABASE_URL?.trim();
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!url || !key) return null;
+  if (!rawUrl || !key) return null;
+  const url = normalizeSupabaseOrigin(rawUrl);
+  if (!url) return null;
   return { url, key };
 }
 
@@ -47,7 +64,8 @@ async function supabaseFetch<T>(
     ? { apikey: cfg.key }
     : { apikey: cfg.key, Authorization: `Bearer ${cfg.key}` };
 
-  const res = await fetch(`${cfg.url}/rest/v1/${pathAndQuery}`, {
+  const cleanPath = pathAndQuery.replace(/^\/+/, '');
+  const res = await fetch(`${cfg.url}/rest/v1/${cleanPath}`, {
     ...init,
     headers: {
       ...authHeaders,
@@ -59,7 +77,10 @@ async function supabaseFetch<T>(
 
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw new Error(`Supabase REST error (${res.status}): ${body.slice(0, 240)}`);
+    const hint = body.includes('42501')
+      ? ' (Run the GRANT statements at the bottom of sql/schema.sql in the Supabase SQL Editor.)'
+      : '';
+    throw new Error(`Supabase REST error (${res.status}): ${body.slice(0, 240)}${hint}`);
   }
 
   if (res.status === 204 || res.headers.get('content-length') === '0') {

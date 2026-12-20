@@ -7,11 +7,13 @@ import {
   Download,
   ExternalLink,
   FileCode2,
+  FileDown,
   Gauge,
   ShieldAlert,
 } from 'lucide-react';
 import React from 'react';
 import type { AuditRecord, PillarId } from '../types/audit';
+import { exportAuditAsPdf } from '../lib/pdfReport';
 import { exportAuditAsMarkdown, triggerFileDownload } from '../lib/storage';
 import { SPRING_CRISP, TiltCard, toneLabel, toneTextClass } from './LensMotion';
 
@@ -59,6 +61,11 @@ export function PillarInspector({
     onExportFeedback('Downloaded JSON report');
   };
 
+  const handleDownloadPdf = () => {
+    const filename = exportAuditAsPdf(audit);
+    onExportFeedback(`Downloaded ${filename}`);
+  };
+
   return (
     <section className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E4E2DD] pb-4">
@@ -81,6 +88,14 @@ export function PillarInspector({
           >
             <ExternalLink className="h-3.5 w-3.5" />
             <span>Quick Fixes in AI Studio</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            className="flex items-center gap-1.5 rounded-lg bg-[#141312] px-3 py-2 text-xs font-medium text-[#FFFFFF] transition-colors hover:bg-[#292524] whitespace-nowrap cursor-pointer"
+          >
+            <FileDown className="h-3.5 w-3.5" />
+            <span>Export PDF</span>
           </button>
           <button
             type="button"

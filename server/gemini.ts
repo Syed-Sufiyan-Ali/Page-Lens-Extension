@@ -378,7 +378,7 @@ export async function runWebsiteAuditWithGemini(params: {
   axeViolations?: AxeViolation[];
   renderedMetrics?: RenderedStyleMetrics;
   webMatches?: WebPassageMatch[];
-  searchProvider?: 'google-cse' | 'brave' | 'none';
+  searchProvider?: 'google-cse' | 'brave' | 'tavily' | 'serper' | 'none';
   source?: 'web' | 'extension' | 'batch';
 }): Promise<AuditRecord> {
   const {
@@ -704,7 +704,7 @@ export async function runPlagiarismAuditWithGemini(params: {
     sentences: string[];
   };
   webMatches?: WebPassageMatch[];
-  searchProvider?: 'google-cse' | 'brave' | 'none';
+  searchProvider?: 'google-cse' | 'brave' | 'tavily' | 'serper' | 'none';
 }): Promise<OriginalityReport> {
   const { text, stats, webMatches = [], searchProvider = 'none' } = params;
 

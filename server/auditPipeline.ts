@@ -11,6 +11,7 @@ import { SCORING_VERSION } from '../src/types/audit.ts';
 import { analyzeTextSignals, extractPageMetrics } from './analyzer.ts';
 import { mergeAxeViolations, runAxeOnHtml } from './axe.ts';
 import { saveAuditRecord } from './db.ts';
+import { buildTechnicalDiagnostics } from './diagnostics.ts';
 import { badRequest, unprocessableEntity } from './errors.ts';
 import { runPlagiarismAuditWithGemini, runWebsiteAuditWithGemini } from './gemini.ts';
 import { searchWebForMatches } from './originality.ts';
@@ -91,6 +92,57 @@ export function sanitizeRenderedMetrics(raw: unknown): RenderedStyleMetrics | un
     screenshotDataUrl = obj.screenshotDataUrl.trim();
   }
 
+  const rawRt =
+    obj.runtimeTiming && typeof obj.runtimeTiming === 'object'
+      ? (obj.runtimeTiming as Record<string, unknown>)
+      : undefined;
+  const runtimeTiming = rawRt
+    ? {
+        ttfbMs: sanitizeNumber(rawRt.ttfbMs, 0, 120_000),
+        domInteractiveMs: sanitizeNumber(rawRt.domInteractiveMs, 0, 120_000),
+        domContentLoadedMs: sanitizeNumber(rawRt.domContentLoadedMs, 0, 120_000),
+        loadEventMs: sanitizeNumber(rawRt.loadEventMs, 0, 120_000),
+        firstPaintMs: sanitizeNumber(rawRt.firstPaintMs, 0, 120_000),
+        fcpMs: sanitizeNumber(rawRt.fcpMs, 0, 120_000),
+        lcpMs: sanitizeNumber(rawRt.lcpMs, 0, 120_000),
+        cls: sanitizeNumber(rawRt.cls, 0, 10),
+        fpsEstimate: sanitizeNumber(rawRt.fpsEstimate, 1, 240),
+        avgFrameMs: sanitizeNumber(rawRt.avgFrameMs, 1, 1000),
+        p95FrameMs: sanitizeNumber(rawRt.p95FrameMs, 1, 2000),
+        droppedFrames: sanitizeNumber(rawRt.droppedFrames, 0, 1000),
+        longTaskCount: sanitizeNumber(rawRt.longTaskCount, 0, 1000),
+        longTaskTotalMs: sanitizeNumber(rawRt.longTaskTotalMs, 0, 120_000),
+        transferSizeKb: sanitizeNumber(rawRt.transferSizeKb, 0, 200_000),
+        frameSamplesMs: Array.isArray(rawRt.frameSamplesMs)
+          ? rawRt.frameSamplesMs
+              .map((n) => sanitizeNumber(n, 0, 1000))
+              .filter((n): n is number => typeof n === 'number')
+              .slice(0, 60)
+          : undefined,
+      }
+    : undefined;
+
+  const rawMem =
+    obj.memoryTelemetry && typeof obj.memoryTelemetry === 'object'
+      ? (obj.memoryTelemetry as Record<string, unknown>)
+      : undefined;
+  const memoryTelemetry = rawMem
+    ? {
+        usedJsHeapMb: sanitizeNumber(rawMem.usedJsHeapMb, 0, 16_384),
+        totalJsHeapMb: sanitizeNumber(rawMem.totalJsHeapMb, 0, 16_384),
+        jsHeapLimitMb: sanitizeNumber(rawMem.jsHeapLimitMb, 0, 32_768),
+        styleRuleCount: sanitizeNumber(rawMem.styleRuleCount, 0, 200_000),
+        decodedImageCount: sanitizeNumber(rawMem.decodedImageCount, 0, 5000),
+        canvasCount: sanitizeNumber(rawMem.canvasCount, 0, 500),
+        iframeCount: sanitizeNumber(rawMem.iframeCount, 0, 500),
+        svgCount: sanitizeNumber(rawMem.svgCount, 0, 5000),
+        source:
+          rawMem.source === 'chromium-performance-memory'
+            ? ('chromium-performance-memory' as const)
+            : ('dom-only' as const),
+      }
+    : undefined;
+
   return {
     fontFamilies,
     fontSizesPx,
@@ -107,6 +159,8 @@ export function sanitizeRenderedMetrics(raw: unknown): RenderedStyleMetrics | un
     viewportHeight: sanitizeNumber(obj.viewportHeight, 200, 4320),
     screenshotDataUrl,
     axeViolations: sanitizeAxeViolations(obj.axeViolations),
+    runtimeTiming,
+    memoryTelemetry,
   };
 }
 
@@ -122,6 +176,8 @@ export async function executeGradePipeline(body: Record<string, unknown>): Promi
     typeof body.title === 'string' ? body.title.trim().slice(0, 140) : undefined;
   let fetchTimeMs = 0;
   let statusCode: number | undefined;
+  let responseHeaders: Record<string, string> | undefined;
+  let setCookies: string[] | undefined;
   const renderedMetrics = sanitizeRenderedMetrics(body.renderedMetrics);
 
   if (mode === 'url') {
@@ -135,6 +191,8 @@ export async function executeGradePipeline(body: Record<string, unknown>): Promi
       targetUrl = fetched.finalUrl;
       fetchTimeMs = fetched.fetchTimeMs;
       statusCode = fetched.statusCode;
+      responseHeaders = fetched.responseHeaders;
+      setCookies = fetched.setCookies;
     } catch (err) {
       throw badRequest(
         err instanceof Error ? err.message : 'Unable to fetch the provided URL.',
@@ -214,6 +272,18 @@ export async function executeGradePipeline(body: Record<string, unknown>): Promi
     source,
   });
 
+  const diagnostics = buildTechnicalDiagnostics({
+    html,
+    inputMode: mode,
+    targetUrl,
+    metrics,
+    pageSpeed,
+    renderedMetrics,
+    responseHeaders,
+    setCookies,
+  });
+
+  audit.diagnostics = diagnostics;
   await saveAuditRecord(audit);
   return audit;
 }

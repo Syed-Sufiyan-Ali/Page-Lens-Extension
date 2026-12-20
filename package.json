@@ -26,6 +26,8 @@
     "express": "^4.21.2",
     "framer-motion": "^15.0.3",
     "jsdom": "^31.3.0",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "jszip": "^3.10.2",
     "lucide-react": "^0.546.0",
     "react": "^19.0.1",

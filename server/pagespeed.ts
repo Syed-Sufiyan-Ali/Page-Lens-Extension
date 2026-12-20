@@ -23,6 +23,9 @@ interface PsiResponse {
       'cumulative-layout-shift'?: PsiAuditItem;
       'total-blocking-time'?: PsiAuditItem;
       'first-contentful-paint'?: PsiAuditItem;
+      'speed-index'?: PsiAuditItem;
+      'server-response-time'?: PsiAuditItem;
+      'total-byte-weight'?: PsiAuditItem;
     };
   };
 }
@@ -64,12 +67,28 @@ function parsePsiVitals(data: PsiResponse): CoreWebVitals | undefined {
       0,
   );
 
+  const speedIndexRaw = audits['speed-index']?.numericValue;
+  const ttfbRaw = audits['server-response-time']?.numericValue;
+  const byteWeightRaw = audits['total-byte-weight']?.numericValue;
+
   return {
     performanceScore: Math.round(rawScore * 100),
     lcpMs,
     cls,
     inpOrTbtMs,
     fcpMs,
+    speedIndexMs:
+      typeof speedIndexRaw === 'number' && Number.isFinite(speedIndexRaw)
+        ? Math.round(speedIndexRaw)
+        : undefined,
+    ttfbMs:
+      typeof ttfbRaw === 'number' && Number.isFinite(ttfbRaw)
+        ? Math.round(ttfbRaw)
+        : undefined,
+    totalByteWeightKb:
+      typeof byteWeightRaw === 'number' && Number.isFinite(byteWeightRaw)
+        ? Math.round(byteWeightRaw / 1024)
+        : undefined,
     metricType: hasFieldInp ? 'INP' : 'TBT',
     fetchedAt: new Date().toISOString(),
   };
