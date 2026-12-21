@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="plBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7a1730" />
+      <stop offset="100%" stop-color="#4A0C1C" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#plBg)" />
+  <circle cx="32" cy="32" r="21" stroke="#FBF7F0" stroke-width="3.5" />
+  <g stroke="#FBF7F0" stroke-width="3" stroke-linecap="round">
+    <line x1="27.5" y1="12.2" x2="36.2" y2="25.2" />
+    <line x1="48.5" y1="20.5" x2="38.2" y2="33.5" />
+    <line x1="48.5" y1="43.5" x2="32.5" y2="39.2" />
+    <line x1="36.5" y1="51.8" x2="27.8" y2="38.8" />
+    <line x1="15.5" y1="43.5" x2="25.8" y2="30.5" />
+    <line x1="15.5" y1="20.5" x2="31.5" y2="24.8" />
+  </g>
+  <circle cx="32" cy="32" r="5" fill="#F59E0B" />
+</svg>

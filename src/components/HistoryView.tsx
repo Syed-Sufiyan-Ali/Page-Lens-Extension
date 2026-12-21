@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { ArrowUpRight, Download, Lock, RefreshCw, Search, ShieldCheck, Trash2, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, Download, RefreshCw, Search, ShieldCheck, Trash2, TrendingUp } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { OrgSessionInfo } from '../lib/auth';
 import {
@@ -21,8 +21,6 @@ interface HistoryViewProps {
   storageBackend?: 'supabase' | 'memory' | 'offline';
   retentionDays?: number;
   session?: OrgSessionInfo | null;
-  setupRequired?: boolean;
-  onOpenAuth?: () => void;
   onRefreshHistory?: () => void;
   onOpenAudit: (item: StoredHistoryItem) => void;
   onDeleteItem: (id: string) => void;
@@ -50,8 +48,6 @@ export function HistoryView({
   storageBackend = 'offline',
   retentionDays = 90,
   session = null,
-  setupRequired = false,
-  onOpenAuth,
   onRefreshHistory,
   onOpenAudit,
   onDeleteItem,
@@ -261,36 +257,6 @@ export function HistoryView({
           )}
         </div>
       </div>
-
-      {/* Organization sign-in prompt when not signed in */}
-      {!session && (
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#F0D6BE] bg-[#FFF9F2] px-5 py-4">
-          <div className="flex items-start gap-3">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#5C1025]" />
-            <div>
-              <div className="text-sm font-semibold text-[#241016]">
-                {setupRequired
-                  ? 'Initialize your organization workspace'
-                  : 'Sign in to sync organization history, trends & audit logs'}
-              </div>
-              <p className="mt-0.5 text-xs text-[#5E4B50]">
-                {setupRequired
-                  ? 'Create the first admin account once to lock server history, trend deltas, and retention cleanup behind per-org access control.'
-                  : 'Server history and trends are protected per organization. Without signing in, scans stay only in this browser.'}
-              </p>
-            </div>
-          </div>
-          {onOpenAuth && (
-            <button
-              type="button"
-              onClick={onOpenAuth}
-              className="rounded-lg bg-[#241016] px-4 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-[#4A1A26] whitespace-nowrap cursor-pointer"
-            >
-              {setupRequired ? 'Set Up Admin' : 'Sign In'}
-            </button>
-          )}
-        </section>
-      )}
 
       {activeTab === 'audit-log' && session ? (
         <section className="overflow-x-auto rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">

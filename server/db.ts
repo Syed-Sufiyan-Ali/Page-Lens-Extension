@@ -7,6 +7,7 @@ import type {
   TrendsResponse,
 } from '../src/types/audit.ts';
 import { SCORING_VERSION } from '../src/types/audit.ts';
+import { normalizeAuditHistoryKey } from '../src/lib/urlUtils.ts';
 import { redactObjectStrings, redactUrlSecrets } from './redact.ts';
 
 export type StoredRecord = AuditRecord | OriginalityOnlyRecord;
@@ -50,16 +51,7 @@ export function getRetentionDays(): number {
 }
 
 export function normalizeAuditUrl(rawUrl?: string): string | null {
-  if (!rawUrl) return null;
-  try {
-    const parsed = new URL(rawUrl.trim());
-    parsed.hash = '';
-    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
-    const pathname = parsed.pathname.replace(/\/+$/, '') || '/';
-    return `${parsed.protocol}//${host}${pathname}${parsed.search}`;
-  } catch {
-    return null;
-  }
+  return normalizeAuditHistoryKey(rawUrl);
 }
 
 function normalizeSupabaseOrigin(rawUrl: string): string | null {

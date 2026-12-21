@@ -105,6 +105,34 @@ export function toHttpErrorResponse(err: unknown): {
     };
   }
 
+  if (err && typeof err === 'object') {
+    const bodyErr = err as { statusCode?: unknown; status?: unknown; type?: unknown };
+    const status =
+      typeof bodyErr.statusCode === 'number'
+        ? bodyErr.statusCode
+        : typeof bodyErr.status === 'number'
+          ? bodyErr.status
+          : undefined;
+    if (bodyErr.type === 'entity.parse.failed' || (err instanceof SyntaxError && status === 400)) {
+      return {
+        statusCode: 400,
+        body: {
+          error: 'Invalid JSON request body. Check the payload syntax and try again.',
+          code: 'INVALID_JSON',
+        },
+      };
+    }
+    if (bodyErr.type === 'entity.too.large' || status === 413) {
+      return {
+        statusCode: 413,
+        body: {
+          error: 'Request payload is too large. Reduce the pasted HTML size or scan a URL instead.',
+          code: 'PAYLOAD_TOO_LARGE',
+        },
+      };
+    }
+  }
+
   // Never expose raw internal stack traces, provider keys, or low-level DB errors
   const raw = err instanceof Error ? err.message : '';
   if (raw) {

@@ -259,13 +259,18 @@ export function extractPageMetrics(
   const $ = cheerio.load(html);
   const htmlBytes = Buffer.byteLength(html, 'utf8');
 
-  const title = $('title').first().text().trim() || fallbackTitle;
-  const metaDescription = $('meta[name="description"]').attr('content')?.trim() || '';
-  const lang = $('html').attr('lang')?.trim() || '';
-  const hasViewport = $('meta[name="viewport"]').length > 0;
-  const hasCanonical = $('link[rel="canonical"]').length > 0;
+  const title =
+    $('head title').first().text().trim() ||
+    $('title').first().text().trim() ||
+    fallbackTitle;
+  const metaDescription =
+    ($('meta[name="description" i]').attr('content') || '').trim();
+  const lang = ($('html').attr('lang') || '').trim();
+  const hasViewport = $('meta[name="viewport" i]').length > 0;
+  const hasCanonical = Boolean(($('link[rel~="canonical" i]').attr('href') || '').trim());
   const hasOpenGraph =
-    $('meta[property="og:title"]').length > 0 || $('meta[property="og:description"]').length > 0;
+    $('meta[property="og:title" i], meta[name="og:title" i]').length > 0 ||
+    $('meta[property="og:description" i], meta[name="og:description" i]').length > 0;
 
   const domNodes = $('*').length;
   let maxDomDepth = 0;
@@ -277,7 +282,7 @@ export function extractPageMetrics(
   const scripts = $('script');
   const scriptCount = scripts.length;
   const externalScripts = scripts.filter((_, el) => Boolean($(el).attr('src'))).length;
-  const stylesheetCount = $('link[rel="stylesheet"]').length;
+  const stylesheetCount = $('link[rel~="stylesheet" i]').length;
   const inlineStyleBlocks = $('style').length;
 
   const imgs = $('img');
@@ -319,14 +324,14 @@ export function extractPageMetrics(
 
   const inputs = $('input, select, textarea').filter((_, el) => {
     const type = ($(el).attr('type') || '').toLowerCase();
-    return type !== 'hidden' && type !== 'submit' && type !== 'button' && type !== 'reset';
+    return type !== 'hidden' && type !== 'submit' && type !== 'button' && type !== 'reset' && type !== 'image';
   });
   const formInputs = inputs.length;
   let inputsMissingLabel = 0;
   inputs.each((_, el) => {
     const $el = $(el);
     const id = $el.attr('id');
-    const ariaLabel = $el.attr('aria-label') || $el.attr('aria-labelledby');
+    const ariaLabel = $el.attr('aria-label') || $el.attr('aria-labelledby') || $el.attr('title');
     const hasWrappingLabel = $el.closest('label').length > 0;
     const hasForLabel = id ? $(`label[for="${id.replace(/"/g, '\\"')}"]`).length > 0 : false;
     if (!ariaLabel && !hasWrappingLabel && !hasForLabel) {
@@ -337,18 +342,34 @@ export function extractPageMetrics(
   const links = $('a');
   const buttons = $('button');
   let emptyInteractiveCount = 0;
+  const hasSvgAccessibleLabel = ($el: cheerio.Cheerio<any>) => {
+    const svgAria = ($el.find('svg[aria-label]').attr('aria-label') || '').trim();
+    const svgTitle = ($el.find('svg title').first().text() || '').trim();
+    return Boolean(svgAria || svgTitle);
+  };
   links.each((_, el) => {
     const $el = $(el);
     const txt = $el.text().trim();
-    const aria = ($el.attr('aria-label') || $el.attr('title') || '').trim();
-    const imgAlt = $el.find('img[alt]').attr('alt')?.trim() || '';
-    if (!txt && !aria && !imgAlt) emptyInteractiveCount++;
+    const aria = (
+      $el.attr('aria-label') ||
+      $el.attr('aria-labelledby') ||
+      $el.attr('title') ||
+      ''
+    ).trim();
+    const imgAlt = ($el.find('img[alt]').attr('alt') || '').trim();
+    if (!txt && !aria && !imgAlt && !hasSvgAccessibleLabel($el)) emptyInteractiveCount++;
   });
   buttons.each((_, el) => {
     const $el = $(el);
     const txt = $el.text().trim();
-    const aria = ($el.attr('aria-label') || $el.attr('title') || '').trim();
-    if (!txt && !aria) emptyInteractiveCount++;
+    const aria = (
+      $el.attr('aria-label') ||
+      $el.attr('aria-labelledby') ||
+      $el.attr('title') ||
+      ''
+    ).trim();
+    const imgAlt = ($el.find('img[alt]').attr('alt') || '').trim();
+    if (!txt && !aria && !imgAlt && !hasSvgAccessibleLabel($el)) emptyInteractiveCount++;
   });
 
   const hasSkipLink = $('a[href^="#"]').filter((_, el) => {
@@ -376,7 +397,8 @@ export function extractPageMetrics(
   const textStats = analyzeTextSignals(extractedText);
   const isSpaShell =
     textStats.wordCount < 15 &&
-    /<(?:div|main)[^>]+id=["'](?:root|app|__next|__nuxt)["']/i.test(html);
+    (/<(?:div|main)[^>]+id=["'](?:root|app|__next|__nuxt|svelte|___gatsby)["']/i.test(html) ||
+      /<app-root\b/i.test(html));
 
   return {
     title,

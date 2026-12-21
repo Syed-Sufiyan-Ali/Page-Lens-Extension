@@ -1,29 +1,26 @@
 import { z } from 'zod';
+import { normalizeUrlInput } from '../src/lib/urlUtils.ts';
 import { badRequest } from './errors.ts';
 
 const safeString = (max: number) => z.string().trim().max(max);
 
-const optionalHttpUrl = z
-  .string()
-  .trim()
-  .max(2048)
-  .refine(
-    (val) => {
-      if (!val) return true;
-      if (/^[a-z][a-z0-9+.-]*:/i.test(val) && !/^https?:\/\//i.test(val)) {
-        return false;
-      }
-      const candidate = /^https?:\/\//i.test(val) ? val : `https://${val}`;
-      try {
-        const parsed = new URL(candidate);
-        return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
-      } catch {
-        return false;
-      }
-    },
-    { message: 'Must be a valid http or https URL.' },
-  )
-  .optional();
+const optionalHttpUrl = z.preprocess(
+  (val) => {
+    if (typeof val !== 'string') return val;
+    const trimmed = val.trim();
+    if (!trimmed) return undefined;
+    return normalizeUrlInput(trimmed, { stripHash: true, allowLocalhost: true }) ?? trimmed;
+  },
+  z
+    .string()
+    .trim()
+    .max(2048)
+    .refine(
+      (val) => Boolean(normalizeUrlInput(val, { stripHash: true, allowLocalhost: true })),
+      { message: 'Must be a valid http or https URL (for example, https://example.com).' },
+    )
+    .optional(),
+);
 
 export const gradeRequestSchema = z
   .object({
@@ -71,7 +68,7 @@ export const plagiarismRequestSchema = z
 
 export const sitemapRequestSchema = z
   .object({
-    url: z.string().trim().max(2048).optional(),
+    url: optionalHttpUrl,
     xml: z.string().max(2_500_000).optional(),
     source: safeString(140).optional(),
     maxUrls: z.number().int().min(1).max(200).optional(),
@@ -97,7 +94,23 @@ export const historyQuerySchema = z.object({
 });
 
 export const trendsQuerySchema = z.object({
-  url: z.string().trim().min(3, 'Query parameter "url" is required.').max(2048),
+  url: z.preprocess(
+    (val) => {
+      if (typeof val !== 'string') return val;
+      const trimmed = val.trim();
+      if (!trimmed) return '';
+      return normalizeUrlInput(trimmed, { stripHash: true, allowLocalhost: true }) ?? trimmed;
+    },
+    z
+      .string()
+      .trim()
+      .min(3, 'Query parameter "url" is required.')
+      .max(2048)
+      .refine(
+        (val) => Boolean(normalizeUrlInput(val, { stripHash: true, allowLocalhost: true })),
+        { message: 'Query parameter "url" must be a valid http or https URL.' },
+      ),
+  ),
   scoringVersion: safeString(40).optional(),
 });
 

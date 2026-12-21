@@ -61,52 +61,41 @@ export function generatePageLensIconPng(size: number): Buffer {
       }
 
       const bgAlpha = Math.max(0, Math.min(1, 0.7 - distBox));
-      // Warm Sunset Orange -> Amber gradient (#B4340A -> #F97316 -> #F59E0B)
+      // Deep Burgundy gradient (#3B0A16 -> #6B152B) matching the Chrome Web Store icon
       const gradT = Math.max(0, Math.min(1, (x + y) / (2 * size)));
-      let r = Math.round(180 + (245 - 180) * gradT);
-      let g = Math.round(52 + (158 - 52) * gradT);
-      let b = Math.round(10 + (11 - 10) * gradT);
+      let r = Math.round(59 + (107 - 59) * gradT);
+      let g = Math.round(10 + (21 - 10) * gradT);
+      let b = Math.round(22 + (43 - 22) * gradT);
 
       const dx = (x - cx) / half;
       const dy = (y - cy) / half;
       const dist = Math.hypot(dx, dy);
       const angle = Math.atan2(dy, dx);
 
-      // Subtle warm peach rim border
-      if (distBox > -1.35) {
-        r = 254;
-        g = 215;
-        b = 170;
+      // Subtle rose-ivory outer rim border
+      if (distBox > -Math.max(1.2, size * 0.025)) {
+        r = Math.round(r * 0.3 + 235 * 0.7);
+        g = Math.round(g * 0.3 + 216 * 0.7);
+        b = Math.round(b * 0.3 + 221 * 0.7);
       }
 
-      // Outer aperture ring with 5 interlocking blade arcs
-      const bladePhase = ((angle + Math.PI) / (2 * Math.PI)) * 5;
-      const bladeIdx = Math.floor(bladePhase) % 5;
+      // Outer white aperture ring + 6 interlocking shutter blades
+      const bladePhase = ((angle + Math.PI) / (2 * Math.PI)) * 6;
       const bladeFrac = bladePhase - Math.floor(bladePhase);
-      const gapEdge = 0.08 + (dist - 0.34) * 0.22;
+      const gapEdge = 0.09 + (dist - 0.28) * 0.16;
+      const outerRing = dist >= 0.61 && dist <= 0.70;
+      const innerRing = dist >= 0.21 && dist <= 0.27;
+      const shutterBlade = dist >= 0.27 && dist <= 0.62 && bladeFrac > gapEdge && bladeFrac < 0.86;
 
-      if (dist >= 0.34 && dist <= 0.76 && bladeFrac > gapEdge && bladeFrac < 0.94) {
-        // Alternate Crisp White (#FFFFFF) and Soft Cream Apricot (#FFEDD5)
-        const useApricot = bladeIdx === 1 || bladeIdx === 3;
-        if (useApricot) {
-          r = 255;
-          g = 237;
-          b = 213;
-        } else {
-          r = 255;
-          g = 255;
-          b = 255;
-        }
-      } else if (dist >= 0.16 && dist < 0.31) {
-        // Warm peach inner bezel
-        r = 254;
-        g = 226;
-        b = 196;
+      if (outerRing || innerRing || shutterBlade) {
+        r = 255;
+        g = 255;
+        b = 255;
       } else if (dist < 0.16) {
-        // Deep burnt orange lens center
-        r = 124;
-        g = 45;
-        b = 18;
+        // Warm orange aperture center dot (#F97316) matching the extension logo
+        r = 249;
+        g = 115;
+        b = 22;
       }
 
       setPixel(x, y, r, g, b, Math.round(bgAlpha * 255));

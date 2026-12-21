@@ -48,7 +48,7 @@ function runStructuralWcagFallback(html: string): AxeViolation[] {
     });
   }
 
-  if (!$('title').first().text().trim()) {
+  if (!$('head title').first().text().trim() && !$('title').first().text().trim()) {
     violations.push({
       id: 'document-title',
       impact: 'serious',
@@ -108,13 +108,19 @@ function runStructuralWcagFallback(html: string): AxeViolation[] {
     });
   }
 
+  const hasSvgLabel = ($el: cheerio.Cheerio<any>) => {
+    const svgAria = ($el.find('svg[aria-label]').attr('aria-label') || '').trim();
+    const svgTitle = ($el.find('svg title').first().text() || '').trim();
+    return Boolean(svgAria || svgTitle);
+  };
+
   const emptyLinks: string[] = [];
   $('a').each((idx, el) => {
     const $el = $(el);
     const txt = $el.text().trim();
-    const aria = ($el.attr('aria-label') || $el.attr('title') || '').trim();
-    const imgAlt = $el.find('img[alt]').attr('alt')?.trim() || '';
-    if (!txt && !aria && !imgAlt && emptyLinks.length < 6) {
+    const aria = ($el.attr('aria-label') || $el.attr('aria-labelledby') || $el.attr('title') || '').trim();
+    const imgAlt = ($el.find('img[alt]').attr('alt') || '').trim();
+    if (!txt && !aria && !imgAlt && !hasSvgLabel($el) && emptyLinks.length < 6) {
       emptyLinks.push(`a:nth-of-type(${idx + 1})`);
     }
   });
@@ -135,8 +141,9 @@ function runStructuralWcagFallback(html: string): AxeViolation[] {
   $('button').each((idx, el) => {
     const $el = $(el);
     const txt = $el.text().trim();
-    const aria = ($el.attr('aria-label') || $el.attr('title') || '').trim();
-    if (!txt && !aria && emptyButtons.length < 6) {
+    const aria = ($el.attr('aria-label') || $el.attr('aria-labelledby') || $el.attr('title') || '').trim();
+    const imgAlt = ($el.find('img[alt]').attr('alt') || '').trim();
+    if (!txt && !aria && !imgAlt && !hasSvgLabel($el) && emptyButtons.length < 6) {
       emptyButtons.push(`button:nth-of-type(${idx + 1})`);
     }
   });
@@ -179,7 +186,7 @@ function runStructuralWcagFallback(html: string): AxeViolation[] {
     });
   }
 
-  const viewportContent = ($('meta[name="viewport"]').attr('content') || '').toLowerCase();
+  const viewportContent = ($('meta[name="viewport" i]').attr('content') || '').toLowerCase();
   if (/user-scalable\s*=\s*no|maximum-scale\s*=\s*1(\.0)?\b/.test(viewportContent)) {
     violations.push({
       id: 'meta-viewport',

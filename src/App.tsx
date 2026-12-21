@@ -1,6 +1,7 @@
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { ChevronUp, Download, Lock, Menu, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, ChevronUp, Menu, Puzzle } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
+import { AdminPortalView } from './components/AdminPortalView';
 import { AiStudioQuickFixModal } from './components/AiStudioQuickFixModal';
 import { BatchAuditView } from './components/BatchAuditView';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
@@ -8,14 +9,12 @@ import { ExtensionSimulator } from './components/ExtensionSimulator';
 import { HistoryView } from './components/HistoryView';
 import { InstallGuideView } from './components/InstallGuideView';
 import { LandingPage } from './components/LandingPage';
+import Logo from './components/Logo';
 import {
-  ApertureMark,
   EASE_EDITORIAL,
-  MagneticButton,
   SPRING_CRISP,
   ScrollProgressRule,
 } from './components/LensMotion';
-import { OrgAuthModal } from './components/OrgAuthBar';
 import { OriginalityView } from './components/OriginalityView';
 import { PillarInspector } from './components/PillarInspector';
 import { PrivacyPolicyView } from './components/PrivacyPolicyView';
@@ -24,8 +23,10 @@ import { SupportView } from './components/SupportView';
 import { SAMPLE_SITES } from './data/samples';
 import { buildAuthHeaders, fetchAuthStatus } from './lib/auth';
 import type { OrgSessionInfo } from './lib/auth';
+import { CHROME_WEBSTORE_URL } from './lib/extensionLink';
 import { exportAuditAsPdf } from './lib/pdfReport';
 import { playCopyPop, playMechanicalReload, playScanComplete, playTick } from './lib/sound';
+import { normalizeUrlInput } from './lib/urlUtils';
 import {
   appendAuditToHistory,
   clearHistory,
@@ -46,13 +47,14 @@ import type {
   SampleSitePreset,
 } from './types/audit';
 
-type AppView = 'home' | 'simulator' | 'batch' | 'originality' | 'history' | 'install' | 'privacy' | 'support';
+type AppView = 'home' | 'simulator' | 'batch' | 'originality' | 'history' | 'install' | 'privacy' | 'support' | 'admin';
 
 function getInitialViewFromPath(): AppView {
   try {
     const path = window.location.pathname.replace(/\/+$/, '').toLowerCase();
     if (path === '/privacy' || path === '/privacy-policy') return 'privacy';
     if (path === '/support' || path === '/help') return 'support';
+    if (path === '/admin/sufiyan') return 'admin';
   } catch {
     // ignore
   }
@@ -81,7 +83,6 @@ export default function App() {
   const [retentionDays, setRetentionDays] = useState<number>(90);
   const [orgSession, setOrgSession] = useState<OrgSessionInfo | null>(null);
   const [setupRequired, setSetupRequired] = useState<boolean>(false);
-  const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [activeAudit, setActiveAudit] = useState<AuditRecord | null>(() => {
     const initial = loadHistory();
     return initial.find((i): i is AuditRecord => i.type === 'full') || null;
@@ -100,7 +101,6 @@ export default function App() {
     recommendation: string;
     url?: string;
   } | null>(null);
-  const [isDownloadingZip, setIsDownloadingZip] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundEnabled());
   const [toast, setToast] = useState<string | null>(null);
   const [quickFixModalOpen, setQuickFixModalOpen] = useState(false);
@@ -164,7 +164,7 @@ export default function App() {
   // Keep canonical, og:url, and social share image URLs absolute for crawlers
   useEffect(() => {
     const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
-    const absoluteOgImage = `${window.location.origin}/og-image.jpg`;
+    const absoluteOgImage = `${window.location.origin}/assets/aistudio/marquee-1400x560_c7ed7f3a.png`;
 
     let canonicalEl = document.querySelector('link[rel="canonical"]');
     if (!canonicalEl) {
@@ -200,14 +200,15 @@ export default function App() {
   // Sync per-view document title for clean navigation clarity
   useEffect(() => {
     const titles: Record<AppView, string> = {
-      home: 'PageLens – Website Grader & AI Originality Checker',
+      home: 'PageLens: Website Speed, SEO & AI Originality Checker',
       simulator: 'Live Website Grader | PageLens',
       batch: 'Batch Sitemap Audit | PageLens',
       originality: 'AI Originality Checker | PageLens',
       history: 'Audit History | PageLens',
-      install: 'Install Chrome Extension | PageLens',
+      install: 'Add Chrome Extension | PageLens',
       privacy: 'Privacy Policy | PageLens Chrome Extension',
       support: 'Support & Help | PageLens Chrome Extension',
+      admin: 'Admin Access | PageLens',
     };
     document.title = titles[view];
   }, [view]);
@@ -279,8 +280,16 @@ export default function App() {
         setErrorMessage('Enter a website URL to scan, or click one of the sample tabs.');
         return;
       }
+      const normalized = normalizeUrlInput(trimmed, { stripHash: true, allowLocalhost: false });
+      if (!normalized) {
+        setErrorMessage('Please enter a valid web address (for example, example.com or https://example.com).');
+        return;
+      }
+      if (normalized !== urlInput) {
+        setUrlInput(normalized);
+      }
       setSelectedSample(null);
-      payload = { mode: 'url', url: trimmed };
+      payload = { mode: 'url', url: normalized };
     } else if (inputMode === 'html') {
       if (htmlInput.trim().length < 25) {
         setErrorMessage('Paste at least a small HTML snippet to inspect.');
@@ -399,34 +408,6 @@ export default function App() {
     }
   };
 
-  const handleDownloadZip = async (storeOnly = false) => {
-    if (isDownloadingZip) return;
-    setIsDownloadingZip(true);
-    playTick(soundEnabled);
-    try {
-      const endpoint = storeOnly ? '/api/extension/zip?store=1' : '/api/extension/zip';
-      const filename = storeOnly ? 'pagelens-webstore.zip' : 'pagelens-extension.zip';
-      const res = await fetch(endpoint);
-      if (!res.ok) {
-        throw new Error('Could not build extension archive.');
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1200);
-      showToast(`Downloaded ${filename}`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Download failed');
-    } finally {
-      setIsDownloadingZip(false);
-    }
-  };
-
   const handleOriginalityGenerated = (report: OriginalityReport) => {
     const record = createOriginalityRecord(report);
     const next = appendAuditToHistory(record);
@@ -457,7 +438,14 @@ export default function App() {
     playTick(soundEnabled);
     setView(next);
     try {
-      const targetPath = next === 'privacy' ? '/privacy' : next === 'support' ? '/support' : '/';
+      const targetPath =
+        next === 'privacy'
+          ? '/privacy'
+          : next === 'support'
+            ? '/support'
+            : next === 'admin'
+              ? '/admin/sufiyan'
+              : '/';
       if (window.location.pathname !== targetPath) {
         window.history.pushState({ view: next }, '', targetPath);
       }
@@ -473,7 +461,7 @@ export default function App() {
     { id: 'batch', label: 'Batch' },
     { id: 'originality', label: 'Originality' },
     { id: 'history', label: 'History' },
-    { id: 'install', label: 'Install' },
+    { id: 'install', label: 'Extension' },
   ];
 
   const activeDomainLabel =
@@ -524,13 +512,13 @@ export default function App() {
           }`}
         >
           <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-8 px-5 sm:px-8">
-            {/* Zone 1: Brand wordmark only */}
+            {/* Zone 1: Brand mark & wordmark */}
             <button
               type="button"
               onClick={() => navigate('home')}
               className="flex items-center gap-2 font-display text-lg font-semibold tracking-tight text-[#241016] whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <ApertureMark size={22} />
+              <Logo size={26} className="shrink-0 rounded-md" />
               <span>PageLens</span>
             </button>
 
@@ -560,42 +548,19 @@ export default function App() {
               })}
             </nav>
 
-            {/* Zone 3: Org session control + Primary action + header collapse */}
+            {/* Zone 3: Add Extension CTA + header collapse */}
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  playTick(soundEnabled);
-                  setAuthModalOpen(true);
-                }}
-                title={orgSession ? `Signed in as ${orgSession.email}` : setupRequired ? 'Set up org admin' : 'Sign in'}
-                className={`hidden sm:flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  orgSession
-                    ? 'border-[#1A6A4A]/30 bg-[#ECFDF3] text-[#1A6A4A] hover:border-[#1A6A4A]'
-                    : 'border-[#E5D8CE] bg-[#FFFFFF] text-[#5E4B50] hover:border-[#241016] hover:text-[#241016]'
-                }`}
+              <a
+                href={CHROME_WEBSTORE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => playTick(soundEnabled)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#5C1025] px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] transition-colors hover:bg-[#3B0A16] whitespace-nowrap shrink-0 cursor-pointer"
               >
-                {orgSession ? (
-                  <>
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    <span>{orgSession.orgId}</span>
-                  </>
-                ) : (
-                  <>
-                    <Lock className="h-3.5 w-3.5" />
-                    <span>{setupRequired ? 'Setup Admin' : 'Sign In'}</span>
-                  </>
-                )}
-              </button>
-              <MagneticButton
-                type="button"
-                onClick={() => handleDownloadZip(false)}
-                disabled={isDownloadingZip}
-                className="rounded-lg bg-[#241016] px-3.5 py-2 text-xs font-medium text-[#FFFFFF] transition-colors hover:bg-[#4A1A26] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>{isDownloadingZip ? 'Building...' : 'Download ZIP'}</span>
-              </MagneticButton>
+                <Puzzle className="h-3.5 w-3.5" />
+                <span>Add Extension</span>
+                <ArrowUpRight className="h-3 w-3 opacity-80" />
+              </a>
               <button
                 type="button"
                 onClick={toggleHeaderCollapsed}
@@ -648,8 +613,6 @@ export default function App() {
                 <LandingPage
                   onStartGrading={() => navigate('simulator')}
                   onOpenOriginality={() => navigate('originality')}
-                  onOpenInstall={() => navigate('install')}
-                  onDownloadZip={handleDownloadZip}
                   soundEnabled={soundEnabled}
                   onToggleSound={toggleSound}
                 />
@@ -680,7 +643,7 @@ export default function App() {
                     onClick={() => setView('install')}
                     className="self-start text-xs font-semibold text-[#5C1025] hover:text-[#3B0A16] underline underline-offset-4 whitespace-nowrap cursor-pointer md:self-auto"
                   >
-                    Share & Chrome Store steps
+                    Chrome Web Store Extension
                   </button>
                 </div>
 
@@ -698,13 +661,14 @@ export default function App() {
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setView('install')}
+                      <a
+                        href={CHROME_WEBSTORE_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         className="rounded-lg bg-[#241016] px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-[#4A1A26] cursor-pointer"
                       >
-                        Install Extension
-                      </button>
+                        Add Extension
+                      </a>
                       <button
                         type="button"
                         onClick={() => {
@@ -857,8 +821,6 @@ export default function App() {
                   storageBackend={storageBackend}
                   retentionDays={retentionDays}
                   session={orgSession}
-                  setupRequired={setupRequired}
-                  onOpenAuth={() => setAuthModalOpen(true)}
                   onRefreshHistory={refreshServerHistory}
                   onOpenAudit={handleOpenHistoryItem}
                   onDeleteItem={(id) => {
@@ -891,8 +853,8 @@ export default function App() {
                 className="mx-auto w-full max-w-[1380px] px-5 py-8 sm:px-8"
               >
                 <InstallGuideView
-                  onDownloadZip={handleDownloadZip}
-                  isDownloading={isDownloadingZip}
+                  onOpenPrivacy={() => navigate('privacy')}
+                  onOpenSupport={() => navigate('support')}
                 />
               </motion.div>
             )}
@@ -926,7 +888,38 @@ export default function App() {
                   onBackHome={() => navigate('home')}
                   onOpenPrivacy={() => navigate('privacy')}
                   onOpenInstall={() => navigate('install')}
-                  onDownloadZip={handleDownloadZip}
+                />
+              </motion.div>
+            )}
+
+            {view === 'admin' && (
+              <motion.div
+                key="view-admin"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.22 }}
+                className="mx-auto w-full max-w-[1380px] px-5 py-10 sm:px-8"
+              >
+                <AdminPortalView
+                  session={orgSession}
+                  setupRequired={setupRequired}
+                  storageBackend={storageBackend}
+                  retentionDays={retentionDays}
+                  onAuthenticated={(session) => {
+                    setOrgSession(session);
+                    setSetupRequired(false);
+                    refreshServerHistory();
+                    showToast(`Unlocked admin session (${session.orgId})`);
+                  }}
+                  onSignedOut={() => {
+                    setOrgSession(null);
+                    setStorageBackend('offline');
+                    showToast('Signed out of admin session');
+                  }}
+                  onBackHome={() => navigate('home')}
+                  onOpenHistory={() => navigate('history')}
+                  onNotify={showToast}
                 />
               </motion.div>
             )}
@@ -952,13 +945,14 @@ export default function App() {
               >
                 History ({history.length})
               </button>
-              <button
-                type="button"
-                onClick={() => handleDownloadZip(true)}
+              <a
+                href={CHROME_WEBSTORE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="hover:text-[#241016] cursor-pointer"
               >
-                Store Upload ZIP
-              </button>
+                Add Extension
+              </a>
               <a
                 href="/privacy"
                 onClick={(e) => {
@@ -993,25 +987,6 @@ export default function App() {
             onNotify={showToast}
           />
         )}
-
-        {/* Organization Sign-In / First-Run Setup Modal */}
-        <OrgAuthModal
-          open={authModalOpen}
-          setupRequired={setupRequired}
-          session={orgSession}
-          onClose={() => setAuthModalOpen(false)}
-          onAuthenticated={(session) => {
-            setOrgSession(session);
-            setSetupRequired(false);
-            refreshServerHistory();
-            showToast(`Signed in to org "${session.orgId}"`);
-          }}
-          onSignedOut={() => {
-            setOrgSession(null);
-            setStorageBackend('offline');
-            showToast('Signed out of organization session');
-          }}
-        />
 
         {/* Tactile Feedback Toast */}
         <AnimatePresence>

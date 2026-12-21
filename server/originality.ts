@@ -180,127 +180,135 @@ export async function searchWebForMatches(
 
   const seenUrls = new Set<string>();
   const matches: WebPassageMatch[] = [];
+  const chunkTimeoutMs = process.env.VERCEL === '1' ? 3_500 : 7_000;
 
-  const chunkTimeoutMs = process.env.VERCEL === '1' ? 4_000 : 8_000;
-  for (const chunk of chunks) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), chunkTimeoutMs);
+  const chunkResults = await Promise.allSettled(
+    chunks.map(async (chunk) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), chunkTimeoutMs);
 
-    try {
-      let candidates: Array<{ url: string; title: string; snippet: string }> = [];
+      try {
+        let candidates: Array<{ url: string; title: string; snippet: string }> = [];
 
-      if (provider === 'tavily') {
-        const res = await fetch('https://api.tavily.com/search', {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify({
-            query: `"${chunk}"`,
-            max_results: 3,
-            search_depth: 'basic',
-          }),
-        });
-        if (!res.ok) continue;
-        const json = (await res.json()) as {
-          results?: Array<{ url?: string; title?: string; content?: string }>;
-        };
-        candidates = (json.results || [])
-          .filter((item) => Boolean(item.url))
-          .map((item) => ({
-            url: item.url || '',
-            title: item.title || item.url || '',
-            snippet: item.content || '',
-          }));
-      } else if (provider === 'serper') {
-        const res = await fetch('https://google.serper.dev/search', {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            'Content-Type': 'application/json',
-            'X-API-KEY': apiKey,
-          },
-          body: JSON.stringify({
-            q: `"${chunk}"`,
-            num: 3,
-          }),
-        });
-        if (!res.ok) continue;
-        const json = (await res.json()) as {
-          organic?: Array<{ link?: string; title?: string; snippet?: string }>;
-        };
-        candidates = (json.organic || [])
-          .filter((item) => Boolean(item.link))
-          .map((item) => ({
-            url: item.link || '',
-            title: item.title || item.link || '',
-            snippet: item.snippet || '',
-          }));
-      } else if (provider === 'google-cse' && cseId) {
-        const endpoint = new URL('https://www.googleapis.com/customsearch/v1');
-        endpoint.searchParams.set('key', apiKey);
-        endpoint.searchParams.set('cx', cseId);
-        endpoint.searchParams.set('q', `"${chunk}"`);
-        endpoint.searchParams.set('num', '3');
+        if (provider === 'tavily') {
+          const res = await fetch('https://api.tavily.com/search', {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify({
+              query: `"${chunk}"`,
+              max_results: 3,
+              search_depth: 'basic',
+            }),
+          });
+          if (!res.ok) return { chunk, candidates };
+          const json = (await res.json()) as {
+            results?: Array<{ url?: string; title?: string; content?: string }>;
+          };
+          candidates = (json.results || [])
+            .filter((item) => Boolean(item.url))
+            .map((item) => ({
+              url: item.url || '',
+              title: item.title || item.url || '',
+              snippet: item.content || '',
+            }));
+        } else if (provider === 'serper') {
+          const res = await fetch('https://google.serper.dev/search', {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-API-KEY': apiKey,
+            },
+            body: JSON.stringify({
+              q: `"${chunk}"`,
+              num: 3,
+            }),
+          });
+          if (!res.ok) return { chunk, candidates };
+          const json = (await res.json()) as {
+            organic?: Array<{ link?: string; title?: string; snippet?: string }>;
+          };
+          candidates = (json.organic || [])
+            .filter((item) => Boolean(item.link))
+            .map((item) => ({
+              url: item.link || '',
+              title: item.title || item.link || '',
+              snippet: item.snippet || '',
+            }));
+        } else if (provider === 'google-cse' && cseId) {
+          const endpoint = new URL('https://www.googleapis.com/customsearch/v1');
+          endpoint.searchParams.set('key', apiKey);
+          endpoint.searchParams.set('cx', cseId);
+          endpoint.searchParams.set('q', `"${chunk}"`);
+          endpoint.searchParams.set('num', '3');
 
-        const res = await fetch(endpoint.toString(), { signal: controller.signal });
-        if (!res.ok) continue;
-        const json = (await res.json()) as {
-          items?: Array<{ link?: string; title?: string; snippet?: string }>;
-        };
-        candidates = (json.items || [])
-          .filter((item) => Boolean(item.link))
-          .map((item) => ({
-            url: item.link || '',
-            title: item.title || item.link || '',
-            snippet: item.snippet || '',
-          }));
-      } else {
-        const endpoint = new URL('https://api.search.brave.com/res/v1/web/search');
-        endpoint.searchParams.set('q', `"${chunk}"`);
-        endpoint.searchParams.set('count', '3');
+          const res = await fetch(endpoint.toString(), { signal: controller.signal });
+          if (!res.ok) return { chunk, candidates };
+          const json = (await res.json()) as {
+            items?: Array<{ link?: string; title?: string; snippet?: string }>;
+          };
+          candidates = (json.items || [])
+            .filter((item) => Boolean(item.link))
+            .map((item) => ({
+              url: item.link || '',
+              title: item.title || item.link || '',
+              snippet: item.snippet || '',
+            }));
+        } else {
+          const endpoint = new URL('https://api.search.brave.com/res/v1/web/search');
+          endpoint.searchParams.set('q', `"${chunk}"`);
+          endpoint.searchParams.set('count', '3');
 
-        const res = await fetch(endpoint.toString(), {
-          signal: controller.signal,
-          headers: {
-            Accept: 'application/json',
-            'X-Subscription-Token': apiKey,
-          },
-        });
-        if (!res.ok) continue;
-        const json = (await res.json()) as {
-          web?: { results?: Array<{ url?: string; title?: string; description?: string }> };
-        };
-        candidates = (json.web?.results || [])
-          .filter((item) => Boolean(item.url))
-          .map((item) => ({
-            url: item.url || '',
-            title: item.title || item.url || '',
-            snippet: item.description || '',
-          }));
+          const res = await fetch(endpoint.toString(), {
+            signal: controller.signal,
+            headers: {
+              Accept: 'application/json',
+              'X-Subscription-Token': apiKey,
+            },
+          });
+          if (!res.ok) return { chunk, candidates };
+          const json = (await res.json()) as {
+            web?: { results?: Array<{ url?: string; title?: string; description?: string }> };
+          };
+          candidates = (json.web?.results || [])
+            .filter((item) => Boolean(item.url))
+            .map((item) => ({
+              url: item.url || '',
+              title: item.title || item.url || '',
+              snippet: item.description || '',
+            }));
+        }
+
+        return { chunk, candidates };
+      } catch {
+        return { chunk, candidates: [] as Array<{ url: string; title: string; snippet: string }> };
+      } finally {
+        clearTimeout(timer);
       }
+    }),
+  );
 
-      for (const item of candidates) {
-        if (!item.url || seenUrls.has(item.url)) continue;
-        if (sameSiteHost(item.url, excludeUrl)) continue;
-        const similarityPct = computeTokenSimilarityPct(chunk, `${item.title} ${item.snippet}`);
-        if (similarityPct < 30) continue;
+  for (const res of chunkResults) {
+    if (res.status !== 'fulfilled') continue;
+    const { chunk, candidates } = res.value;
+    for (const item of candidates) {
+      if (!item.url || seenUrls.has(item.url)) continue;
+      if (sameSiteHost(item.url, excludeUrl)) continue;
+      const similarityPct = computeTokenSimilarityPct(chunk, `${item.title} ${item.snippet}`);
+      if (similarityPct < 30) continue;
 
-        seenUrls.add(item.url);
-        matches.push({
-          query: chunk,
-          matchedUrl: item.url,
-          title: item.title.slice(0, 140),
-          snippet: item.snippet.slice(0, 260),
-          similarityPct,
-        });
-      }
-    } catch {
-      // Skip individual chunk failure gracefully so the report still completes
-    } finally {
-      clearTimeout(timer);
+      seenUrls.add(item.url);
+      matches.push({
+        query: chunk,
+        matchedUrl: item.url,
+        title: item.title.slice(0, 140),
+        snippet: item.snippet.slice(0, 260),
+        similarityPct,
+      });
     }
   }
 

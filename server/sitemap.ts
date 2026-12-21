@@ -1,21 +1,23 @@
 import * as cheerio from 'cheerio';
+import { normalizeUrlInput, parseNormalizedUrl } from '../src/lib/urlUtils.ts';
 import type { SitemapParseResult } from '../src/types/audit.ts';
 import { safeFetchText } from './security.ts';
 
 const SKIP_EXTENSION_RE =
   /\.(png|jpe?g|gif|webp|svg|ico|pdf|zip|gz|tar|mp4|mp3|wav|woff2?|ttf|eot|css|js|json|xml)(\?.*)?$/i;
 
+const SITEMAP_ACCEPT = 'application/xml,text/xml,text/plain;q=0.9,*/*;q=0.8';
+const SITEMAP_CONTENT_TYPES = [
+  'application/xml',
+  'text/xml',
+  'text/plain',
+  'application/rss+xml',
+  'application/atom+xml',
+  'application/octet-stream',
+];
+
 function normalizeHttpUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    parsed.hash = '';
-    return parsed.toString();
-  } catch {
-    return null;
-  }
+  return normalizeUrlInput(raw, { stripHash: true, allowLocalhost: true });
 }
 
 export function parseSitemapXml(
@@ -62,62 +64,119 @@ export function parseSitemapXml(
   };
 }
 
+async function discoverSitemapsFromRobots(origin: string): Promise<string[]> {
+  try {
+    const robots = await safeFetchText(`${origin}/robots.txt`, {
+      maxBytes: 256_000,
+      timeoutMs: 6_000,
+      accept: 'text/plain,*/*;q=0.8',
+      allowedContentTypes: ['text/plain', 'application/octet-stream'],
+    });
+    const found: string[] = [];
+    for (const line of robots.text.split(/\r?\n/)) {
+      const match = /^\s*Sitemap:\s*(\S+)/i.exec(line);
+      if (match?.[1]) {
+        const clean = normalizeHttpUrl(match[1]);
+        if (clean) found.push(clean);
+      }
+    }
+    return Array.from(new Set(found)).slice(0, 4);
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchSitemapUrls(
   rawUrl: string,
   maxUrls = 100,
 ): Promise<SitemapParseResult> {
   const safeMax = Math.max(1, Math.min(200, maxUrls));
-  const candidate = rawUrl.trim();
-  const normalizedInput = /^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`;
-
-  // If user pasted a bare domain root without .xml, automatically try /sitemap.xml
-  let fetchTarget = normalizedInput;
-  try {
-    const parsed = new URL(normalizedInput);
-    if ((parsed.pathname === '/' || parsed.pathname === '') && !parsed.search) {
-      fetchTarget = `${parsed.origin}/sitemap.xml`;
-    }
-  } catch {
+  const parsedInput = parseNormalizedUrl(rawUrl, { stripHash: true, allowLocalhost: true });
+  if (!parsedInput) {
     throw new Error('Enter a valid sitemap URL (for example, https://example.com/sitemap.xml).');
   }
 
-  const first = await safeFetchText(fetchTarget, {
-    maxBytes: 2_500_000,
-    timeoutMs: 12_000,
-    accept: 'application/xml,text/xml,text/plain;q=0.9,*/*;q=0.8',
-    allowedContentTypes: [
-      'application/xml',
-      'text/xml',
-      'text/plain',
-      'application/rss+xml',
-      'application/atom+xml',
-      'application/octet-stream',
-    ],
-    unexpectedTypeMessage: (ct) =>
-      `Expected a sitemap XML file, but the server returned "${ct}". Upload the .xml file directly instead.`,
+  const parsed = parsedInput.url;
+  const isBareRoot = (parsed.pathname === '/' || parsed.pathname === '') && !parsed.search;
+
+  const candidates: string[] = isBareRoot
+    ? [
+        `${parsed.origin}/sitemap.xml`,
+        `${parsed.origin}/sitemap_index.xml`,
+        `${parsed.origin}/wp-sitemap.xml`,
+      ]
+    : [parsedInput.normalized];
+
+  let firstFetch: Awaited<ReturnType<typeof safeFetchText>> | null = null;
+  let lastError: unknown;
+
+  for (const candidateUrl of candidates) {
+    try {
+      const fetched = await safeFetchText(candidateUrl, {
+        maxBytes: 2_500_000,
+        timeoutMs: 10_000,
+        accept: SITEMAP_ACCEPT,
+        allowedContentTypes: SITEMAP_CONTENT_TYPES,
+        unexpectedTypeMessage: (ct) =>
+          `Expected a sitemap XML file, but the server returned "${ct}". Upload the .xml file directly instead.`,
+      });
+      firstFetch = fetched;
+      break;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  if (!firstFetch && isBareRoot) {
+    const robotsSitemaps = await discoverSitemapsFromRobots(parsed.origin);
+    for (const robotSitemapUrl of robotsSitemaps) {
+      if (candidates.includes(robotSitemapUrl)) continue;
+      try {
+        const fetched = await safeFetchText(robotSitemapUrl, {
+          maxBytes: 2_500_000,
+          timeoutMs: 10_000,
+          accept: SITEMAP_ACCEPT,
+          allowedContentTypes: SITEMAP_CONTENT_TYPES,
+        });
+        firstFetch = fetched;
+        break;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+  }
+
+  if (!firstFetch) {
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('Could not find a readable sitemap XML file at that address.');
+  }
+
+  const parsedSitemap = parseSitemapXml(firstFetch.text, {
+    maxUrls: safeMax,
+    source: firstFetch.finalUrl,
   });
 
-  const parsed = parseSitemapXml(first.text, { maxUrls: safeMax, source: first.finalUrl });
-
-  if (!parsed.isIndex || parsed.childSitemaps.length === 0) {
-    if (parsed.urls.length === 0) {
+  if (!parsedSitemap.isIndex || parsedSitemap.childSitemaps.length === 0) {
+    if (parsedSitemap.urls.length === 0) {
       throw new Error(
         'No page URLs (<loc>) were found inside that sitemap XML. Check the link or upload the file directly.',
       );
     }
-    return parsed;
+    return parsedSitemap;
   }
 
   // Follow up to 3 child sitemaps from a <sitemapindex> safely
   const combined = new Set<string>();
-  const followedChildren = parsed.childSitemaps.slice(0, 3);
+  const followedChildren = parsedSitemap.childSitemaps.slice(0, 3);
   for (const childUrl of followedChildren) {
     if (combined.size >= safeMax) break;
     try {
       const childFetch = await safeFetchText(childUrl, {
         maxBytes: 2_000_000,
         timeoutMs: 10_000,
-        accept: 'application/xml,text/xml,text/plain;q=0.9,*/*;q=0.8',
+        accept: SITEMAP_ACCEPT,
+        allowedContentTypes: SITEMAP_CONTENT_TYPES,
       });
       const childParsed = parseSitemapXml(childFetch.text, { maxUrls: safeMax, source: childUrl });
       for (const u of childParsed.urls) {
@@ -137,10 +196,10 @@ export async function fetchSitemapUrls(
   }
 
   return {
-    source: first.finalUrl,
+    source: firstFetch.finalUrl,
     urls: urls.slice(0, safeMax),
     totalFound: urls.length,
     isIndex: true,
-    childSitemaps: parsed.childSitemaps,
+    childSitemaps: parsedSitemap.childSitemaps,
   };
 }

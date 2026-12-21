@@ -1,12 +1,22 @@
 {
-  "name": "PageLens — Website Grader & AI Originality Checker",
+  "name": "PageLens: Website Speed, SEO & AI Originality Checker",
   "short_name": "PageLens",
-  "description": "Grade any website across UI/UX, practicality, aesthetics, performance, and accessibility. Run batch sitemap audits and AI originality checks.",
+  "description": "Page Insights & Website Analytics: speed, SEO, Google listing, accessibility, safety and a real Google speed test. Easy English.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F8F7F4",
-  "theme_color": "#141312",
+  "background_color": "#fbf7f0",
+  "theme_color": "#7a1730",
   "icons": [
+    {
+      "src": "/assets/aistudio/logo-192_57965efb.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/assets/aistudio/logo-512_86c9c0fe.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
     {
       "src": "/favicon.svg",
       "sizes": "any",

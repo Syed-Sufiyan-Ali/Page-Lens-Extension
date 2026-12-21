@@ -43,11 +43,11 @@ export async function buildExtensionZipBuffer(
   // Phase 5: Replace broad "<all_urls>" host_permissions with optional_host_permissions.
   const manifest = {
     manifest_version: 3,
-    name: 'PageLens: Website & AI Originality Grader',
+    name: 'PageLens: Website Speed, SEO & AI Originality Checker',
     short_name: 'PageLens',
-    version: '2.0.0',
+    version: '2.2.0',
     description:
-      'Grade any Chrome tab using deterministic rubrics, computed styles, contrast measurements, and originality heuristics.',
+      'Page Insights & Website Analytics: speed, SEO, Google listing, accessibility, safety and a real Google speed test. Easy English.',
     permissions: ['activeTab', 'scripting', 'storage', 'sidePanel'],
     optional_host_permissions: ['http://*/*', 'https://*/*'],
     action: {
@@ -376,17 +376,17 @@ function collectRuntimeTiming() {
 
   const panelCss = `:root {
   color-scheme: light;
-  --bg: #F8F7F4;
+  --bg: #FBF7F2;
   --surface: #FFFFFF;
-  --soft: #F1EFEA;
-  --border: #E4E2DD;
-  --ink: #141312;
-  --muted: #66635E;
-  --accent: #EA580C;
-  --accent-deep: #C2410C;
-  --emerald: #1A6A4A;
-  --amber: #9A5A13;
-  --crimson: #B42318;
+  --soft: #F3ECE2;
+  --border: #E5D8CE;
+  --ink: #241016;
+  --muted: #7A6369;
+  --accent: #5C1025;
+  --accent-deep: #3B0A16;
+  --emerald: #059669;
+  --amber: #D97706;
+  --crimson: #DC2626;
 }
 * { box-sizing: border-box; }
 html, body {
@@ -412,8 +412,8 @@ body.sidepanel {
   align-items: center;
   justify-content: space-between;
   padding: 12px 14px;
-  background: var(--ink);
-  color: #F8F7F4;
+  background: var(--accent-deep);
+  color: #FBF7F2;
   position: sticky;
   top: 0;
   z-index: 10;
@@ -463,7 +463,7 @@ body.sidepanel {
   font-weight: 600;
   cursor: pointer;
 }
-.tab-btn.active { background: var(--ink); color: #F8F7F4; }
+.tab-btn.active { background: var(--accent-deep); color: #FBF7F2; }
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -471,12 +471,12 @@ body.sidepanel {
   padding: 12px;
 }
 .consent-box {
-  background: #FFF9F2;
-  border: 1px solid #F0D6BE;
+  background: #FBF2F4;
+  border: 1px solid #E5C2CB;
   border-radius: 8px;
   padding: 10px;
   font-size: 12px;
-  color: #4A3828;
+  color: #3F2930;
   margin-bottom: 10px;
 }
 .consent-row {
@@ -553,7 +553,10 @@ textarea { min-height: 92px; resize: vertical; }
   <header class="header">
     <div class="brand">
       <img src="icons/icon48.png" alt="PageLens" />
-      <span>PageLens</span>
+      <div style="line-height:1.15;">
+        <div>PageLens</div>
+        <div style="font-size:10px;font-weight:500;color:#EBD8DD;">Page Insights &middot; Website Analytics</div>
+      </div>
     </div>
     <div class="header-actions">
       ${mode === 'popup' ? '<button id="dock-btn" class="ghost-btn" type="button">Side Panel</button>' : ''}
@@ -1116,9 +1119,9 @@ document.getElementById('scan-copy-btn').addEventListener('click', async () => {
 });
 `;
 
-  const readme = `# PageLens Chrome Extension v2.0.0 (Manifest V3)
+  const readme = `# PageLens: Website Speed, SEO & AI Originality Checker v2.2.0 (Manifest V3)
 
-Grade any active website tab across UI/UX, Practicality, Aesthetics, Performance, and Accessibility using deterministic rubrics, computed CSS styles, contrast checks, and originality heuristics.
+PageLens is a simple page insights and website analytics tool. Open any website, click the PageLens icon, and see in plain English how fast it loads, how much memory it uses, whether Google can list it, and what to fix first. No sign-in. No jargon.
 
 ## Install in Chrome (3 Steps)
 
@@ -1131,7 +1134,7 @@ Grade any active website tab across UI/UX, Practicality, Aesthetics, Performance
 - Uses \`activeTab\` and \`optional_host_permissions\` instead of broad \`<all_urls>\`.
 - Shows an explicit consent checkbox before uploading any page snapshot.
 - Redacts \`<input>\` and \`<textarea>\` values (including password fields) before upload.
-- Measures computed fonts, palette count, 4px spacing rhythm, tap-target sizes, text contrast, and optional viewport screenshot.
+- No ads. No selling data. No account. No remote code.
 
 ## API Server Allow-List
 
@@ -1139,16 +1142,142 @@ This extension build only sends data to these allow-listed server origins:
 ${allowedOrigins.map((o) => `- \`${o}\``).join('\n')}
 
 Optional organization sign-in stores the bearer token strictly in \`chrome.storage.session\` (cleared automatically when the browser closes).
+
+Made by Atif Ubed.
 `;
 
-  const storeListing = `# Chrome Web Store Publishing Pack — PageLens v2.0.0
+  const storeListing = `# PageLens: Chrome Web Store listing (copy and paste)
 
-## Permission Justifications
-- \`activeTab\`: Reads the URL, title, and rendered snapshot of the active tab only after explicit user consent and click.
-- \`scripting\`: Injects the bundled \`content.js\` to collect redacted HTML and computed CSS measurements (fonts, palette, spacing, tap targets, contrast).
-- \`storage\`: Saves user API server URL, upload consent preference, and local history cache.
-- \`sidePanel\`: Docks PageLens beside the active tab for side-by-side audits.
-- \`optional_host_permissions (http://*/*, https://*/*)\`: Requests permission only for the configured PageLens backend origin on demand rather than requesting access to all websites upfront.
+How to use: open the Chrome Web Store Developer Dashboard, then for each field below, copy the text inside the box and paste it.
+
+---
+
+## STEP 1. Upload the extension
+Upload: \`PageLens-2.2.0.zip\` (or \`pagelens-webstore.zip\`)
+
+---
+
+## STEP 2. Store listing tab
+
+### Name (53 of 75 letters)
+\`\`\`
+PageLens: Website Speed, SEO & AI Originality Checker
+\`\`\`
+
+### Summary (128 of 132 letters)
+\`\`\`
+Page Insights & Website Analytics: speed, SEO, Google listing, accessibility, safety and a real Google speed test. Easy English.
+\`\`\`
+
+### Description
+\`\`\`
+PageLens is a simple page insights and website analytics tool. Open any website, click the PageLens icon, and see in plain English how fast it loads, how much memory it uses, whether Google can list it, and what to fix first. No sign-in. No jargon.
+
+WHAT YOU CAN DO
+
+QUICK CHECK (runs in your own Chrome, nothing is sent anywhere)
+- Load time: main content, first paint, page jumps, frozen time
+- Memory (RAM) used by the page and total page size
+- Google listing check: robots.txt, sitemap, noindex, canonical link
+- SEO basics: title, description, headings, share preview, structured data
+- Accessibility check for things like missing image text and low contrast
+- Safety check: HTTPS and security headers
+- Image check: heavy, oversized or missing-text images
+- Outside scripts (trackers and ads) that slow the page
+- Phone check: viewport, tap targets and side-scroll
+- Reading level of your text
+- Broken link check
+- "Fix these first" list, ranked by what helps most
+- Compare with your last check of the same page
+
+GOOGLE TEST
+- Real Google Lighthouse scores (the same engine as PageSpeed Insights) for phone or computer
+- Speed, Accessibility, Best Practice and SEO scores
+- Real-user data from Google when it is available
+- Simple "Google says: fix these first" tips
+
+SIMILAR SITES
+- Find other websites like the page you are on, then take a quick look at each one
+
+RIVALS
+- Find websites that compete for the same topic
+- Compare up to 4 rivals with your page: speed, size, SEO and more
+- Plain-English notes on what to fix first
+
+AI REVIEW and AI CHECK
+- Grade the page content and check text for originality
+
+DOWNLOAD REPORT
+- One full report as a PDF or a web page, to share with your team or client
+
+HISTORY
+- Your last 60 results stay on your computer, so you can see if things got better.
+
+PRIVACY
+- Quick Check runs inside your browser. Nothing leaves your computer.
+- Google Test sends only the page address to Google (through the PageLens server).
+- Similar Sites and Rivals send only the page address, title and short description to find matches. Rival pages are read by the server, not by you.
+- AI Review and AI Check send content only when you press their button.
+- No ads. No selling data. No account.
+
+Works on any public website. Google Test, Similar Sites and Rivals need a public address (not localhost).
+
+Made by Atif Ubed.
+\`\`\`
+
+### Category
+Developer Tools
+
+### Language
+English
+
+### Pictures to upload
+| Field | File |
+|---|---|
+| Store icon (128x128) | 01-Icons/store-icon-128x128.png |
+| Screenshots (1280x800), in this order | 02-Screenshots/screenshot-1 to screenshot-5 |
+| Small promo tile (440x280) | 03-Promo-Tiles/promo-small-440x280.png |
+| Marquee promo tile (1400x560) | 03-Promo-Tiles/marquee-1400x560.png |
+
+---
+
+## STEP 3. Privacy tab
+
+### Single purpose
+Check the page the user is viewing and report its speed, indexing, SEO, accessibility, safety and quality results.
+
+### activeTab and scripting
+Run the measurements and tests inside the current tab, only when the user presses a button.
+
+### storage
+Keep the last 60 results and the last report on the user's computer.
+
+### sidePanel
+Show PageLens next to the page. The toolbar icon opens the side panel.
+
+### Host permission: pagelens-api.vercel.app
+Send the page address to the PageLens server for the Google speed test, Similar Sites and Rivals.
+
+### Host permission: www.googleapis.com
+Ask Google PageSpeed Insights directly for the speed test if the PageLens server is slow or down.
+
+### Host permission: pagelens-sigma.vercel.app
+Used for AI Review and AI Check, only when the user presses their button.
+
+### Optional host permissions (http and https)
+Asked for only when needed, so Chrome can read the page the user is checking. Not requested at install.
+
+### Remote code
+No, I am not using remote code. axe-core 4.14.1 (MPL-2.0, Deque Systems) is bundled inside the package.
+
+### Data use
+- Website content: Yes
+- Web history (address of the checked page): Yes
+- Everything else: No
+- All 3 Limited Use promises: Yes
+
+### Privacy policy URL
+PageLens checks the page you choose. Quick Check runs in your browser and sends nothing. Google Test sends the page address to Google. Similar Sites and Rivals send the page address, title and short description to find matching sites, and the server reads rival pages. AI Review and AI Check send page content or text only when you press their button. Your last 60 results are saved on your computer only. We do not sell data, show ads or ask you to sign in.
 `;
 
   zip.file('manifest.json', JSON.stringify(manifest, null, 2));

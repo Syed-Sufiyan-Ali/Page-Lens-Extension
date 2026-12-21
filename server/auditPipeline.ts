@@ -1,3 +1,4 @@
+import { normalizeUrlInput } from '../src/lib/urlUtils.ts';
 import type {
   AuditRecord,
   AxeViolation,
@@ -202,8 +203,9 @@ export async function executeGradePipeline(
     }
   } else if (mode === 'html') {
     html = redactSensitiveHtml((body.html || '').slice(0, 500_000));
-    if (body.url && /^https?:\/\//i.test(body.url)) {
-      targetUrl = redactUrlSecrets(body.url);
+    const normalizedBodyUrl = body.url ? normalizeUrlInput(body.url) : null;
+    if (normalizedBodyUrl) {
+      targetUrl = redactUrlSecrets(normalizedBodyUrl);
     }
   } else {
     const safeRawText = redactSensitiveText((body.text || '').trim());
@@ -308,10 +310,8 @@ export async function executePlagiarismPipeline(
   const body = parseOrThrow(plagiarismRequestSchema, rawBody);
   const redactedText = redactSensitiveText(body.text);
   const sourceLabel = body.sourceLabel ? redactSensitiveText(body.sourceLabel.slice(0, 120)) : undefined;
-  const sourceUrl =
-    body.sourceUrl && /^https?:\/\//i.test(body.sourceUrl)
-      ? redactUrlSecrets(body.sourceUrl)
-      : undefined;
+  const normalizedSourceUrl = body.sourceUrl ? normalizeUrlInput(body.sourceUrl) : null;
+  const sourceUrl = normalizedSourceUrl ? redactUrlSecrets(normalizedSourceUrl) : undefined;
   const source: 'web' | 'extension' = body.source === 'extension' ? 'extension' : 'web';
 
   const stats = analyzeTextSignals(redactedText);

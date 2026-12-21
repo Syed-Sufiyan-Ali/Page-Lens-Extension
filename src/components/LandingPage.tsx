@@ -9,8 +9,8 @@ import {
   ArrowRight,
   ArrowUpRight,
   CheckCircle2,
-  Download,
   PanelRight,
+  Puzzle,
   RotateCcw,
   Square,
   Volume2,
@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import React, { useState } from 'react';
 import { SAMPLE_SITES } from '../data/samples';
+import { CHROME_WEBSTORE_URL } from '../lib/extensionLink';
 import { playMechanicalReload, playTick } from '../lib/sound';
 import {
   CoverageScoreGauge,
@@ -37,8 +38,6 @@ import {
 interface LandingPageProps {
   onStartGrading: () => void;
   onOpenOriginality: () => void;
-  onOpenInstall: () => void;
-  onDownloadZip: (storeOnly?: boolean) => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
 }
@@ -229,8 +228,6 @@ const EXTENSION_SCREENSHOTS = [
 export function LandingPage({
   onStartGrading,
   onOpenOriginality,
-  onOpenInstall,
-  onDownloadZip,
   soundEnabled,
   onToggleSound,
 }: LandingPageProps) {
@@ -272,7 +269,7 @@ export function LandingPage({
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between border-b border-[#E5D8CE] pb-8">
           <div className="max-w-2xl">
             <p className="text-xs font-medium text-[#5E4B50]">
-              Website Grader · Batch Sitemap Audit · AI Originality Check
+              Page Insights &amp; Website Analytics · Easy English · No sign-in · Made by Atif Ubed
             </p>
             <MaskedHeadline
               text="Know what’s broken before you ship."
@@ -281,7 +278,7 @@ export function LandingPage({
               delay={0.02}
             />
             <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-[#5E4B50] sm:text-base">
-              Audit any live URL, HTML snapshot, or sitemap.xml across UI/UX, practicality, aesthetics, performance, accessibility, and copy originality—inside your browser.
+              See in plain English how fast any site loads, how much memory it uses, whether Google can list it, and what to fix first—plus Google Lighthouse tests, similar sites, rivals, and AI originality checks.
             </p>
           </div>
 
@@ -298,17 +295,17 @@ export function LandingPage({
               <ArrowRight className="h-4 w-4" />
             </MagneticButton>
 
-            <button
-              type="button"
-              onClick={() => {
-                playTick(soundEnabled);
-                onOpenInstall();
-              }}
+            <a
+              href={CHROME_WEBSTORE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => playTick(soundEnabled)}
               className="flex items-center gap-2 rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-4 py-3 text-sm font-medium text-[#241016] transition-colors hover:border-[#241016] whitespace-nowrap cursor-pointer"
             >
-              <Download className="h-4 w-4" />
-              <span>Extension ZIP</span>
-            </button>
+              <Puzzle className="h-4 w-4 text-[#5C1025]" />
+              <span>Add Extension</span>
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#7A6369]" />
+            </a>
 
             <button
               type="button"
@@ -822,9 +819,9 @@ export function LandingPage({
         {/* 03–05 · Hairline Capabilities Row (no redundant card wrappers) */}
         <div className="grid gap-8 border-t border-[#E5D8CE] py-14 md:grid-cols-3">
           {[
-            { num: '03', title: 'Measured DOM checks', desc: 'Payload size, heading order, missing alt text, unlabeled inputs, script count, and viewport metadata.' },
-            { num: '04', title: 'Local-only history', desc: 'Every scan and batch run stays in your browser with search, grade filters, and CSV, JSON, or Markdown export.' },
-            { num: '05', title: 'Store-ready extension', desc: 'Download both the full documentation kit and a clean runtime ZIP ready for Chrome Web Store review.' },
+            { num: '03', title: 'Quick Check in Chrome', desc: 'Load time, memory (RAM), Google listing (robots.txt, sitemap, noindex, canonical), SEO basics, accessibility, HTTPS & headers, images, outside scripts, phone layout, reading level, and broken links.' },
+            { num: '04', title: 'Google Test, Similar & Rivals', desc: 'Run real Google Lighthouse scores for phone or computer, discover similar sites, and compare up to 4 rivals side by side with plain-English fix lists.' },
+            { num: '05', title: 'Private history & PDF reports', desc: 'Save your last 60 results on your computer and export one full PDF or web-page report. No ads, no selling data, no account.' },
           ].map((item) => (
             <div key={item.num} className="space-y-2">
               <span className="font-mono text-xs text-[#7A6369]">{item.num}</span>
@@ -856,16 +853,17 @@ export function LandingPage({
               <span>Grade a Website</span>
               <ArrowRight className="h-4 w-4" />
             </MagneticButton>
-            <button
-              type="button"
-              onClick={() => {
-                playTick(soundEnabled);
-                onDownloadZip(true);
-              }}
-              className="rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-5 py-3 text-sm font-medium text-[#241016] transition-colors hover:border-[#241016] whitespace-nowrap cursor-pointer"
+            <a
+              href={CHROME_WEBSTORE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => playTick(soundEnabled)}
+              className="inline-flex items-center gap-2 rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-5 py-3 text-sm font-medium text-[#241016] transition-colors hover:border-[#241016] whitespace-nowrap cursor-pointer"
             >
-              Store Upload ZIP
-            </button>
+              <Puzzle className="h-4 w-4 text-[#5C1025]" />
+              <span>Add Extension</span>
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#7A6369]" />
+            </a>
           </div>
         </div>
       </section>

@@ -32,6 +32,7 @@ import {
 } from '../lib/batchUtils';
 import { playMechanicalReload, playScanComplete, playTick } from '../lib/sound';
 import { clearBatchSession, loadBatchSession, saveBatchSession, triggerFileDownload } from '../lib/storage';
+import { normalizeUrlInput } from '../lib/urlUtils';
 import type { AuditRecord, BatchJobItem, BatchSession, PillarId } from '../types/audit';
 import {
   ApertureMark,
@@ -168,13 +169,19 @@ export function BatchAuditView({
       setSitemapError('Enter a sitemap URL (for example, https://example.com/sitemap.xml).');
       return;
     }
+    const normalized = normalizeUrlInput(trimmed, { stripHash: true, allowLocalhost: false });
+    if (!normalized) {
+      setSitemapError('Please enter a valid website or sitemap URL (for example, example.com/sitemap.xml).');
+      return;
+    }
+    setSitemapUrl(normalized);
     setSitemapLoading(true);
     playTick(soundEnabled);
     try {
       const res = await fetch('/api/sitemap', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: trimmed, maxUrls: 150 }),
+        body: JSON.stringify({ url: normalized, maxUrls: 150 }),
       });
       const rawText = await res.text();
       let data: Record<string, unknown> | null = null;
@@ -477,7 +484,7 @@ export function BatchAuditView({
   }, [session, sortMode]);
 
   const progressRatio = summary && summary.total > 0
-    ? (summary.done + summary.errors + summary.cancelled) / summary.total
+    ? (summary.done + summary.errors + summary.needsRendering + summary.cancelled) / summary.total
     : 0;
 
   const failedIds = useMemo(
@@ -665,7 +672,7 @@ export function BatchAuditView({
                   </div>
                   <div className="mt-4 flex gap-2">
                     <input
-                      type="url"
+                      type="text"
                       value={sitemapUrl}
                       onChange={(e) => setSitemapUrl(e.target.value)}
                       onKeyDown={(e) => {

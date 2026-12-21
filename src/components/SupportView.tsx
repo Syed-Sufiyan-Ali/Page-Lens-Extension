@@ -1,19 +1,20 @@
 import {
   ArrowLeft,
-  CheckCircle2,
+  ArrowUpRight,
   Download,
   HelpCircle,
   LifeBuoy,
+  Puzzle,
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
 import React from 'react';
+import { CHROME_WEBSTORE_URL } from '../lib/extensionLink';
 
 interface SupportViewProps {
   onBackHome: () => void;
   onOpenPrivacy: () => void;
   onOpenInstall: () => void;
-  onDownloadZip: (storeOnly?: boolean) => void;
 }
 
 const FAQS = [
@@ -66,7 +67,6 @@ export function SupportView({
   onBackHome,
   onOpenPrivacy,
   onOpenInstall,
-  onDownloadZip,
 }: SupportViewProps) {
   return (
     <div className="mx-auto max-w-[920px] space-y-10">
@@ -135,17 +135,21 @@ export function SupportView({
           </p>
         </button>
 
-        <button
-          type="button"
-          onClick={() => onDownloadZip(true)}
+        <a
+          href={CHROME_WEBSTORE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
           className="flex flex-col items-start gap-2 rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5 text-left transition-colors hover:border-[#5C1025] cursor-pointer"
         >
-          <CheckCircle2 className="h-4 w-4 text-[#3B0A16]" />
-          <div className="text-sm font-semibold text-[#241016]">Latest Extension ZIP</div>
+          <div className="flex w-full items-center justify-between">
+            <Puzzle className="h-4 w-4 text-[#3B0A16]" />
+            <ArrowUpRight className="h-3.5 w-3.5 text-[#7A6369]" />
+          </div>
+          <div className="text-sm font-semibold text-[#241016]">Add Extension</div>
           <p className="text-xs leading-relaxed text-[#5E4B50]">
-            Download the clean Store-ready runtime package.
+            Install PageLens 2.2.0 directly from the Chrome Web Store.
           </p>
-        </button>
+        </a>
       </section>
 
       {/* Common Fixes */}

@@ -29,6 +29,7 @@ export interface DeterministicScoreBundle {
 }
 
 function clamp(n: number, min = 0, max = 100): number {
+  if (!Number.isFinite(n)) return min;
   return Math.max(min, Math.min(max, Math.round(n)));
 }
 
@@ -40,7 +41,8 @@ function ratioCheck(params: {
   evidence: string;
   warnThreshold?: number;
 }): PillarCheck {
-  const r = Math.max(0, Math.min(1, params.ratio));
+  const safeRatio = Number.isFinite(params.ratio) ? params.ratio : 0;
+  const r = Math.max(0, Math.min(1, safeRatio));
   const pointsEarned = Number((r * params.weight).toFixed(2));
   const warnAt = params.warnThreshold ?? 0.6;
   const status = r >= 0.99 ? 'pass' : r >= warnAt ? 'warn' : 'fail';
@@ -545,11 +547,14 @@ function scorePerformance(
       id: 'est-lazy-images',
       label: 'Image lazy-loading coverage (estimated)',
       weight: 15,
-      ratio: m.imageCount <= 1 ? 1 : m.imagesLazyLoaded / m.imageCount,
+      ratio:
+        m.imageCount <= 2
+          ? 1
+          : Math.min(1, m.imagesLazyLoaded / Math.max(1, m.imageCount - 1)),
       evidence:
-        m.imageCount <= 1
-          ? `${m.imageCount} image tag(s) present.`
-          : `${m.imagesLazyLoaded}/${m.imageCount} images use loading="lazy".`,
+        m.imageCount <= 2
+          ? `${m.imageCount} image tag(s) present (hero images should load eagerly).`
+          : `${m.imagesLazyLoaded}/${m.imageCount} images use loading="lazy" (first image kept eager for LCP).`,
     }),
   );
 

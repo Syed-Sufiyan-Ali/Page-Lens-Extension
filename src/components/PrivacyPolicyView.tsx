@@ -122,21 +122,38 @@ export function PrivacyPolicyView({ onBackHome, onOpenInstall }: PrivacyPolicyVi
       </div>
 
       {/* Header */}
-      <header className="border-b border-[#E5D8CE] pb-8 space-y-3">
-        <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#3B0A16]">
-          <ShieldCheck className="h-4 w-4" />
-          <span>Privacy Policy</span>
+      <header className="grid gap-6 border-b border-[#E5D8CE] pb-8 sm:grid-cols-[1fr_auto] sm:items-center">
+        <div className="space-y-3">
+          <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#3B0A16]">
+            <ShieldCheck className="h-4 w-4" />
+            <span>Privacy Policy</span>
+          </div>
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-[#241016] sm:text-4xl">
+            PageLens: Website Speed, SEO &amp; AI Originality Checker
+          </h1>
+          <p className="max-w-2xl text-sm leading-relaxed text-[#5E4B50] sm:text-base">
+            Plain-English explanation of what the PageLens Chrome extension reads, what stays on your computer, and what is sent only when you press a button.
+          </p>
+          <p className="text-xs text-[#7A6369]">
+            Developer: <span className="font-medium text-[#241016]">Atif Ubed</span> · Category: Developer Tools · Last updated: December 21, 2026
+          </p>
         </div>
-        <h1 className="font-display text-3xl font-semibold tracking-tight text-[#241016] sm:text-4xl">
-          PageLens: Website Speed, SEO &amp; AI Originality Checker
-        </h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-[#5E4B50] sm:text-base">
-          Plain-English explanation of what the PageLens Chrome extension reads, what stays on your computer, and what is sent only when you press a button.
-        </p>
-        <p className="text-xs text-[#7A6369]">
-          Developer: <span className="font-medium text-[#241016]">Atif Ubed</span> · Category: Developer Tools · Last updated: December 21, 2026
-        </p>
+        <img
+          src="/assets/aistudio/promo-small-440x280_c3c8ddd0.png"
+          alt="PageLens — Page Insights & Website Analytics"
+          className="aspect-[440/280] w-full max-w-[220px] shrink-0 rounded-xl border border-[#4A0C1C]/20 object-cover shadow-[0_12px_28px_-14px_rgba(59,10,22,0.45)]"
+        />
       </header>
+
+      {/* Verbatim Chrome Web Store Summary */}
+      <section className="rounded-xl border border-[#E5C2CB] bg-[#FBF2F4] p-5 space-y-1.5">
+        <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#5C1025]">
+          Summary
+        </div>
+        <p className="text-sm leading-relaxed text-[#241016]">
+          PageLens checks the page you choose. Quick Check runs in your browser and sends nothing. Google Test sends the page address to Google. Similar Sites and Rivals send the page address, title and short description to find matching sites, and the server reads rival pages. AI Review and AI Check send page content or text only when you press their button. Your last 60 results are saved on your computer only. We do not sell data, show ads or ask you to sign in.
+        </p>
+      </section>
 
       {/* Highlights strip */}
       <section className="grid gap-4 sm:grid-cols-3">

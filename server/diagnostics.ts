@@ -15,10 +15,12 @@ import { scoreToGrade } from '../src/types/audit.ts';
 import { runPassiveSecurityAudit } from './securityAudit.ts';
 
 function clamp(n: number, min = 0, max = 100): number {
+  if (!Number.isFinite(n)) return min;
   return Math.max(min, Math.min(max, Math.round(n)));
 }
 
 function roundMb(bytes: number): number {
+  if (!Number.isFinite(bytes) || bytes <= 0) return 0.01;
   return Number(Math.max(0.01, bytes / (1024 * 1024)).toFixed(2));
 }
 
@@ -44,9 +46,9 @@ function inspectExtraDomSignals(html: string) {
   const canvasCount = $('canvas').length;
   const iframeCount = $('iframe').length;
   const videoCount = $('video').length;
-  const fontPreloads = $('link[rel="preload"][as="font"]').length;
+  const fontPreloads = $('link[rel="preload" i][as="font" i]').length;
   const hasColorSchemeMeta =
-    $('meta[name="color-scheme"]').length > 0 || /color-scheme\s*:/i.test(html);
+    $('meta[name="color-scheme" i]').length > 0 || /color-scheme\s*:/i.test(html);
 
   let inlineStyleBytes = 0;
   $('style').each((_, el) => {
@@ -75,7 +77,7 @@ function inspectExtraDomSignals(html: string) {
 
   // Render-blocking stylesheets in <head> (excluding print-only)
   let renderBlockingStyles = 0;
-  $('head link[rel="stylesheet"]').each((_, el) => {
+  $('head link[rel~="stylesheet" i]').each((_, el) => {
     const media = ($(el).attr('media') || '').toLowerCase().trim();
     if (media !== 'print') renderBlockingStyles++;
   });
@@ -342,7 +344,9 @@ function buildRenderingQualityReport(
       ? (extra.imagesWithSrcset + extra.pictureElements) / extra.totalImages
       : 1;
   const lazyRatio =
-    extra.totalImages > 2 ? metrics.imagesLazyLoaded / extra.totalImages : 1;
+    extra.totalImages > 2
+      ? Math.min(1, metrics.imagesLazyLoaded / Math.max(1, extra.totalImages - 1))
+      : 1;
 
   const checks: DiagnosticCheckItem[] = [
     {

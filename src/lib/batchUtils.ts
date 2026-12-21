@@ -6,6 +6,7 @@ import type {
   SitemapParseResult,
 } from '../types/audit';
 import { scoreToGrade } from '../types/audit';
+import { normalizeUrlInput } from './urlUtils';
 
 export const MAX_BATCH_URLS = 25;
 
@@ -13,27 +14,7 @@ const SKIP_EXTENSION_RE =
   /\.(png|jpe?g|gif|webp|svg|ico|pdf|zip|gz|tar|mp4|mp3|wav|woff2?|ttf|eot|css|js|json|xml)(\?.*)?$/i;
 
 export function normalizeUrlCandidate(raw: string): string | null {
-  const cleaned = raw.trim().replace(/^["'<]+|["'>,;)]+$/g, '');
-  if (!cleaned) return null;
-  if (/^(mailto|tel|javascript|data):/i.test(cleaned)) return null;
-
-  const candidate = /^https?:\/\//i.test(cleaned)
-    ? cleaned
-    : /^[a-z0-9-]+(\.[a-z0-9-]+)+([/:?#].*)?$/i.test(cleaned)
-      ? `https://${cleaned}`
-      : null;
-
-  if (!candidate) return null;
-
-  try {
-    const parsed = new URL(candidate);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    if (!parsed.hostname.includes('.')) return null;
-    parsed.hash = '';
-    return parsed.toString();
-  } catch {
-    return null;
-  }
+  return normalizeUrlInput(raw, { stripHash: true, allowLocalhost: false });
 }
 
 export function parseUrlListInput(rawText: string, maxUrls = 100): {
@@ -133,6 +114,7 @@ export interface SiteAggregateSummary {
   total: number;
   done: number;
   errors: number;
+  needsRendering: number;
   queued: number;
   scanning: number;
   cancelled: number;
@@ -165,6 +147,7 @@ const PILLAR_IDS: PillarId[] = [
 export function computeSiteSummary(items: BatchJobItem[]): SiteAggregateSummary {
   const doneItems = items.filter((item) => item.status === 'done' && item.audit);
   const errors = items.filter((item) => item.status === 'error').length;
+  const needsRendering = items.filter((item) => item.status === 'needs-rendering').length;
   const queued = items.filter((item) => item.status === 'queued').length;
   const scanning = items.filter((item) => item.status === 'scanning').length;
   const cancelled = items.filter((item) => item.status === 'cancelled').length;
@@ -182,6 +165,7 @@ export function computeSiteSummary(items: BatchJobItem[]): SiteAggregateSummary 
       total: items.length,
       done: 0,
       errors,
+      needsRendering,
       queued,
       scanning,
       cancelled,
@@ -231,6 +215,7 @@ export function computeSiteSummary(items: BatchJobItem[]): SiteAggregateSummary 
     total: items.length,
     done: count,
     errors,
+    needsRendering,
     queued,
     scanning,
     cancelled,
