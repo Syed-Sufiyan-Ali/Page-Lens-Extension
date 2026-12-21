@@ -395,8 +395,7 @@ function extractPageMetrics(html, fetchTimeMs = 0, statusCode, fallbackTitle = "
 }
 
 // server/axe.ts
-import axe from "axe-core";
-import { JSDOM } from "jsdom";
+import * as cheerio2 from "cheerio";
 function extractWcagTags(tags) {
   const wcag = tags.filter(
     (t) => t.startsWith("wcag") || t === "best-practice" || t === "ACT"
@@ -411,13 +410,184 @@ function buildFixSummary(violation) {
   }
   return `${violation.help}. See ${violation.helpUrl}`;
 }
-async function runAxeOnHtml(html, opts = {}) {
-  const dom = new JSDOM(html, {
-    pretendToBeVisual: true,
-    runScripts: "outside-only"
+function runStructuralWcagFallback(html) {
+  const $ = cheerio2.load(html);
+  const violations = [];
+  if (!$("html").attr("lang")?.trim()) {
+    violations.push({
+      id: "html-has-lang",
+      impact: "serious",
+      wcagTags: ["wcag2a", "wcag311"],
+      description: "Ensures every HTML document has a lang attribute.",
+      help: "<html> element must have a lang attribute",
+      helpUrl: "https://dequeuniversity.com/rules/axe/4.10/html-has-lang",
+      selectors: ["html"],
+      fix: 'Add a valid lang attribute to the <html> tag (e.g. <html lang="en">).'
+    });
+  }
+  if (!$("title").first().text().trim()) {
+    violations.push({
+      id: "document-title",
+      impact: "serious",
+      wcagTags: ["wcag2a", "wcag242"],
+      description: "Ensures each HTML document contains a non-empty <title> element.",
+      help: "Documents must have <title> element to aid in navigation",
+      helpUrl: "https://dequeuniversity.com/rules/axe/4.10/document-title",
+      selectors: ["head"],
+      fix: "Add a concise, descriptive <title> inside <head>."
+    });
+  }
+  const missingAltSelectors = [];
+  $("img").each((idx, el) => {
+    if ($(el).attr("alt") === void 0 && missingAltSelectors.length < 6) {
+      const id = $(el).attr("id");
+      const src = $(el).attr("src")?.slice(0, 40);
+      missingAltSelectors.push(id ? `#${id}` : src ? `img[src^="${src}"]` : `img:nth-of-type(${idx + 1})`);
+    }
   });
+  if (missingAltSelectors.length > 0) {
+    violations.push({
+      id: "image-alt",
+      impact: "critical",
+      wcagTags: ["wcag2a", "wcag111"],
+      description: "Ensures <img> elements have alternate text or a role of none/presentation.",
+      help: "Images must have alternate text",
+      helpUrl: "https://dequeuniversity.com/rules/axe/4.10/image-alt",
+      selectors: missingAltSelectors,
+      fix: 'Add descriptive alt="..." text to informative images, or alt="" for decorative images.'
+    });
+  }
+  const unlabeledInputs = [];
+  $("input, select, textarea").each((idx, el) => {
+    const type = ($(el).attr("type") || "").toLowerCase();
+    if (["hidden", "submit", "button", "reset", "image"].includes(type)) return;
+    const $el = $(el);
+    const id = $el.attr("id");
+    const hasAria = Boolean($el.attr("aria-label") || $el.attr("aria-labelledby") || $el.attr("title"));
+    const hasWrap = $el.closest("label").length > 0;
+    const hasFor = id ? $(`label[for="${id.replace(/"/g, '\\"')}"]`).length > 0 : false;
+    if (!hasAria && !hasWrap && !hasFor && unlabeledInputs.length < 6) {
+      unlabeledInputs.push(id ? `#${id}` : `${el.tagName}:nth-of-type(${idx + 1})`);
+    }
+  });
+  if (unlabeledInputs.length > 0) {
+    violations.push({
+      id: "label",
+      impact: "critical",
+      wcagTags: ["wcag2a", "wcag412"],
+      description: "Ensures every form element has a label.",
+      help: "Form elements must have labels",
+      helpUrl: "https://dequeuniversity.com/rules/axe/4.10/label",
+      selectors: unlabeledInputs,
+      fix: 'Associate a <label for="..."> element or aria-label with each input control.'
+    });
+  }
+  const emptyLinks = [];
+  $("a").each((idx, el) => {
+    const $el = $(el);
+    const txt = $el.text().trim();
+    const aria = ($el.attr("aria-label") || $el.attr("title") || "").trim();
+    const imgAlt = $el.find("img[alt]").attr("alt")?.trim() || "";
+    if (!txt && !aria && !imgAlt && emptyLinks.length < 6) {
+      emptyLinks.push(`a:nth-of-type(${idx + 1})`);
+    }
+  });
+  if (emptyLinks.length > 0) {
+    violations.push({
+      id: "link-name",
+      impact: "serious",
+      wcagTags: ["wcag2a", "wcag244", "wcag412"],
+      description: "Ensures links have discernible text.",
+      help: "Links must have discernible text",
+      helpUrl: "https://dequeuniversity.com/rules/axe/4.10/link-name",
+      selectors: emptyLinks,
+      fix: "Provide descriptive link text or an aria-label attribute."
+    });
+  }
+  const emptyButtons = [];
+  $("button").each((idx, el) => {
+    const $el = $(el);
+    const txt = $el.text().trim();
+    const aria = ($el.attr("aria-label") || $el.attr("title") || "").trim();
+    if (!txt && !aria && emptyButtons.length < 6) {
+      emptyButtons.push(`button:nth-of-type(${idx + 1})`);
+    }
+  });
+  if (emptyButtons.length > 0) {
+    violations.push({
+      id: "button-name",
+      impact: "critical",
+      wcagTags: ["wcag2a", "wcag412"],
+      description: "Ensures buttons have discernible text.",
+      help: "Buttons must have discernible text",
+      helpUrl: "https://dequeuniversity.com/rules/axe/4.10/button-name",
+      selectors: emptyButtons,
+      fix: "Add visible text or an aria-label to icon-only buttons."
+    });
+  }
+  if ($("h1").length === 0) {
+    violations.push({
+      id: "page-has-heading-one",
+      impact: "moderate",
+      wcagTags: ["best-practice"],
+      description: "Ensure that the page contains a level-one heading.",
+      help: "Page should contain a level-one heading",
+      helpUrl: "https://dequeuniversity.com/rules/axe/4.10/page-has-heading-one",
+      selectors: ["body"],
+      fix: "Add a single primary <h1> heading summarizing the main page topic."
+    });
+  }
+  if ($('main, [role="main"]').length === 0) {
+    violations.push({
+      id: "landmark-one-main",
+      impact: "moderate",
+      wcagTags: ["best-practice"],
+      description: "Ensures the document has a main landmark.",
+      help: "Document should have one main landmark",
+      helpUrl: "https://dequeuniversity.com/rules/axe/4.10/landmark-one-main",
+      selectors: ["body"],
+      fix: "Wrap primary page content inside a <main> element."
+    });
+  }
+  const viewportContent = ($('meta[name="viewport"]').attr("content") || "").toLowerCase();
+  if (/user-scalable\s*=\s*no|maximum-scale\s*=\s*1(\.0)?\b/.test(viewportContent)) {
+    violations.push({
+      id: "meta-viewport",
+      impact: "critical",
+      wcagTags: ["wcag2aa", "wcag144"],
+      description: 'Ensures <meta name="viewport"> does not disable text scaling and zooming.',
+      help: "Zooming and scaling must not be disabled",
+      helpUrl: "https://dequeuniversity.com/rules/axe/4.10/meta-viewport",
+      selectors: ['meta[name="viewport"]'],
+      fix: "Remove user-scalable=no and maximum-scale=1 from the viewport meta tag."
+    });
+  }
+  return violations;
+}
+async function runAxeOnHtml(html, opts = {}) {
+  if (process.env.VERCEL === "1") {
+    return runStructuralWcagFallback(html);
+  }
+  let dom = null;
   try {
-    const { window } = dom;
+    const jsdomPkg = "jsdom";
+    const axePkg = "axe-core";
+    const [jsdomMod, axeMod] = await Promise.all([
+      import(jsdomPkg),
+      import(axePkg)
+    ]);
+    const JSDOM = jsdomMod.JSDOM ?? jsdomMod.default?.JSDOM;
+    const VirtualConsole = jsdomMod.VirtualConsole ?? jsdomMod.default?.VirtualConsole;
+    const axeLib = axeMod.default ?? axeMod;
+    if (!JSDOM || typeof axeLib?.run !== "function") {
+      throw new Error("JSDOM or axe-core export unavailable in this runtime.");
+    }
+    const virtualConsole = VirtualConsole ? new VirtualConsole() : void 0;
+    dom = new JSDOM(html, {
+      pretendToBeVisual: true,
+      runScripts: "outside-only",
+      ...virtualConsole ? { virtualConsole } : {}
+    });
     const config = {
       resultTypes: ["violations"],
       rules: {
@@ -425,8 +595,8 @@ async function runAxeOnHtml(html, opts = {}) {
         "color-contrast": { enabled: Boolean(opts.includeColorContrast) }
       }
     };
-    const context = window.document.documentElement;
-    const results = await axe.run(context, config);
+    const context = dom.window.document.documentElement;
+    const results = await axeLib.run(context, config);
     return (results.violations || []).map((v) => {
       const selectors = [];
       for (const node of v.nodes.slice(0, 6)) {
@@ -446,12 +616,15 @@ async function runAxeOnHtml(html, opts = {}) {
     });
   } catch (err) {
     console.warn(
-      "[axe-core] Audit skipped due to DOM parsing issue:",
+      "[axe-core] Falling back to structural Cheerio WCAG audit:",
       err instanceof Error ? err.message : String(err)
     );
-    return [];
+    return runStructuralWcagFallback(html);
   } finally {
-    dom.window.close();
+    try {
+      dom?.window.close();
+    } catch {
+    }
   }
 }
 function mergeAxeViolations(serverViolations, clientViolations) {
@@ -474,6 +647,150 @@ function mergeAxeViolations(serverViolations, clientViolations) {
 }
 
 // server/db.ts
+import crypto from "node:crypto";
+
+// server/redact.ts
+var SECRET_PATTERNS = [
+  // Authorization headers & bearer tokens
+  [/\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]"],
+  [/\bBasic\s+[A-Za-z0-9+/=]{12,}/gi, "Basic [REDACTED]"],
+  // Common provider API keys
+  [/\bAIza[0-9A-Za-z\-_]{20,}/g, "[REDACTED_API_KEY]"],
+  [/\bsk-(?:proj-|live-|test-)?[0-9A-Za-z\-_]{20,}/g, "[REDACTED_API_KEY]"],
+  [/\bsb_secret_[0-9A-Za-z\-_]{16,}/g, "[REDACTED_SECRET_KEY]"],
+  [/\bsb_publishable_[0-9A-Za-z\-_]{16,}/g, "[REDACTED_KEY]"],
+  [/\bgh[pousr]_[0-9A-Za-z]{20,}/g, "[REDACTED_TOKEN]"],
+  [/\btvly-[0-9A-Za-z\-_]{16,}/g, "[REDACTED_API_KEY]"],
+  [/\bAKIA[0-9A-Z]{16}\b/g, "[REDACTED_AWS_KEY]"],
+  [/\beyJ[A-Za-z0-9\-_]{10,}\.[A-Za-z0-9\-_]{10,}\.[A-Za-z0-9\-_]{10,}/g, "[REDACTED_JWT]"],
+  // Key-value query or body secrets
+  [
+    /((?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|id[_-]?token|client[_-]?secret|service[_-]?role|password|passwd|secret|set-cookie|cookie)\s*[:=]\s*["']?)([^"'\s&;,<>]{6,})/gi,
+    "$1[REDACTED]"
+  ],
+  // URL userinfo credentials: https://user:pass@host
+  [/\b(https?:\/\/)([^:@/\s]+):([^@/\s]+)@/gi, "$1[REDACTED]:[REDACTED]@"]
+];
+var PII_PATTERNS = [
+  // Email addresses
+  [/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "[REDACTED_EMAIL]"],
+  // US SSN-like patterns
+  [/\b\d{3}-\d{2}-\d{4}\b/g, "[REDACTED_SSN]"],
+  // Credit-card-like sequences (13-19 digits, optionally spaced/hyphenated)
+  [/\b(?:\d[ -]*?){13,19}\b/g, (match) => {
+    const digits = match.replace(/\D/g, "");
+    return digits.length >= 13 && digits.length <= 19 && passesLuhn(digits) ? "[REDACTED_CARD]" : match;
+  }]
+];
+function passesLuhn(digits) {
+  let sum = 0;
+  let shouldDouble = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let digit = Number(digits[i]);
+    if (Number.isNaN(digit)) return false;
+    if (shouldDouble) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+    shouldDouble = !shouldDouble;
+  }
+  return sum > 0 && sum % 10 === 0;
+}
+function redactSecretsOnly(input) {
+  if (!input) return "";
+  let output = input;
+  for (const [pattern, replacement] of SECRET_PATTERNS) {
+    output = output.replace(pattern, replacement);
+  }
+  return output;
+}
+function redactSensitiveText(input) {
+  if (!input) return "";
+  let output = redactSecretsOnly(input);
+  for (const [pattern, replacement] of PII_PATTERNS) {
+    if (pattern.source.includes("\\d[ -]*?")) {
+      output = output.replace(pattern, (match) => {
+        const digits = match.replace(/\D/g, "");
+        return digits.length >= 13 && digits.length <= 19 && passesLuhn(digits) ? "[REDACTED_CARD]" : match;
+      });
+    } else {
+      output = output.replace(pattern, replacement);
+    }
+  }
+  return output;
+}
+function redactSensitiveHtml(html) {
+  if (!html) return "";
+  let output = html;
+  output = output.replace(
+    /<input\b([^>]*\b(?:type=["']?(?:password|hidden|email)["']?|name=["']?[^"']*(?:pass|token|secret|key|csrf|auth|card|ssn|cvv)[^"']*["']?)[^>]*?)\bvalue=["'][^"']*["']/gi,
+    '<input$1value="[REDACTED]"'
+  );
+  output = output.replace(
+    /<meta\b([^>]*\bname=["']?[^"']*(?:csrf|token|secret|api[-_]?key)[^"']*["']?[^>]*?)\bcontent=["'][^"']*["']/gi,
+    '<meta$1content="[REDACTED]"'
+  );
+  output = redactSecretsOnly(output);
+  return output;
+}
+function redactUrlSecrets(rawUrl) {
+  if (!rawUrl) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.username || parsed.password) {
+      parsed.username = "";
+      parsed.password = "";
+    }
+    const sensitiveParams = [
+      "token",
+      "access_token",
+      "refresh_token",
+      "id_token",
+      "api_key",
+      "apikey",
+      "key",
+      "secret",
+      "password",
+      "passwd",
+      "auth",
+      "signature",
+      "sig",
+      "session",
+      "sessionid",
+      "code"
+    ];
+    for (const param of sensitiveParams) {
+      if (parsed.searchParams.has(param)) {
+        parsed.searchParams.set(param, "[REDACTED]");
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return redactSecretsOnly(rawUrl);
+  }
+}
+function redactObjectStrings(value, depth = 0) {
+  if (depth > 8 || value == null) return value;
+  if (typeof value === "string") return redactSensitiveText(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => redactObjectStrings(item, depth + 1));
+  }
+  if (typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (/^(?:password|secret|token|authorization|cookie|set-cookie|apikey|api_key|service_role)$/i.test(k)) {
+        out[k] = "[REDACTED]";
+      } else {
+        out[k] = redactObjectStrings(v, depth + 1);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+// server/db.ts
 var PILLAR_IDS = [
   "uiux",
   "practicality",
@@ -481,6 +798,11 @@ var PILLAR_IDS = [
   "performance",
   "accessibility"
 ];
+function getRetentionDays() {
+  const raw = Number(process.env.AUDIT_RETENTION_DAYS ?? 90);
+  if (!Number.isFinite(raw)) return 90;
+  return Math.max(1, Math.min(3650, Math.round(raw)));
+}
 function normalizeAuditUrl(rawUrl) {
   if (!rawUrl) return null;
   try {
@@ -493,16 +815,31 @@ function normalizeAuditUrl(rawUrl) {
     return null;
   }
 }
+function normalizeSupabaseOrigin(rawUrl) {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
 function getSupabaseConfig() {
-  const url = process.env.SUPABASE_URL?.trim().replace(/\/+$/, "");
+  const rawUrl = process.env.SUPABASE_URL?.trim();
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!url || !key) return null;
+  if (!rawUrl || !key) return null;
+  const url = normalizeSupabaseOrigin(rawUrl);
+  if (!url) return null;
   return { url, key };
 }
 async function supabaseFetch(cfg, pathAndQuery, init = {}) {
   const isOpaqueSecretKey = cfg.key.startsWith("sb_secret_");
   const authHeaders = isOpaqueSecretKey ? { apikey: cfg.key } : { apikey: cfg.key, Authorization: `Bearer ${cfg.key}` };
-  const res = await fetch(`${cfg.url}/rest/v1/${pathAndQuery}`, {
+  const cleanPath = pathAndQuery.replace(/^\/+/, "");
+  const res = await fetch(`${cfg.url}/rest/v1/${cleanPath}`, {
     ...init,
     headers: {
       ...authHeaders,
@@ -513,7 +850,8 @@ async function supabaseFetch(cfg, pathAndQuery, init = {}) {
   });
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    throw new Error(`Supabase REST error (${res.status}): ${body.slice(0, 240)}`);
+    const hint = body.includes("42501") ? " (Run the GRANT statements at the bottom of sql/schema.sql in the Supabase SQL Editor.)" : "";
+    throw new Error(`Supabase REST error (${res.status}): ${body.slice(0, 240)}${hint}`);
   }
   if (res.status === 204 || res.headers.get("content-length") === "0") {
     return void 0;
@@ -521,53 +859,138 @@ async function supabaseFetch(cfg, pathAndQuery, init = {}) {
   const text = await res.text();
   return text ? JSON.parse(text) : void 0;
 }
-var globalKey = "__pagelens_memory_store_v2__";
+var globalKey = "__pagelens_memory_store_v3__";
+var logGlobalKey = "__pagelens_audit_logs_v1__";
+var accountGlobalKey = "__pagelens_org_accounts_v1__";
 var g = globalThis;
 function getMemoryStore() {
   if (!g[globalKey]) g[globalKey] = [];
   return g[globalKey];
 }
-async function saveAuditRecord(record) {
+function getAuditLogStore() {
+  if (!g[logGlobalKey]) g[logGlobalKey] = [];
+  return g[logGlobalKey];
+}
+function getAccountStore() {
+  if (!g[accountGlobalKey]) g[accountGlobalKey] = [];
+  return g[accountGlobalKey];
+}
+function getStorageBackendName() {
+  return getSupabaseConfig() ? "supabase" : "memory";
+}
+function sanitizeRecordForStorage(record) {
+  const safeTargetUrl = record.targetUrl ? redactUrlSecrets(record.targetUrl) : void 0;
+  const cleaned = redactObjectStrings({
+    ...record,
+    targetUrl: safeTargetUrl
+  });
+  return cleaned;
+}
+async function purgeExpiredAudits(orgId, retentionDaysOverride) {
+  const retentionDays = typeof retentionDaysOverride === "number" && Number.isFinite(retentionDaysOverride) ? Math.max(1, Math.min(3650, Math.round(retentionDaysOverride))) : getRetentionDays();
+  const cutoffMs = Date.now() - retentionDays * 864e5;
+  const cutoffIso = new Date(cutoffMs).toISOString();
+  const store = getMemoryStore();
+  let memoryDeleted = 0;
+  for (let i = store.length - 1; i >= 0; i--) {
+    const entry = store[i];
+    if (orgId && entry.orgId !== orgId) continue;
+    const ts = new Date(entry.record.createdAt).getTime();
+    if (!Number.isNaN(ts) && ts < cutoffMs) {
+      store.splice(i, 1);
+      memoryDeleted++;
+    }
+  }
   const cfg = getSupabaseConfig();
-  const normalizedUrl = normalizeAuditUrl(record.targetUrl);
+  if (!cfg) {
+    return {
+      deletedCount: memoryDeleted,
+      retentionDays,
+      cutoffIso,
+      storageBackend: "memory"
+    };
+  }
+  try {
+    const params = new URLSearchParams();
+    params.set("created_at", `lt.${cutoffIso}`);
+    if (orgId) params.set("org_id", `eq.${orgId}`);
+    const deleted = await supabaseFetch(
+      cfg,
+      `audits?${params.toString()}`,
+      {
+        method: "DELETE",
+        headers: { Prefer: "return=representation" }
+      }
+    );
+    return {
+      deletedCount: (Array.isArray(deleted) ? deleted.length : 0) + memoryDeleted,
+      retentionDays,
+      cutoffIso,
+      storageBackend: "supabase"
+    };
+  } catch (err) {
+    console.warn(
+      "[db] Retention purge against Supabase failed:",
+      err instanceof Error ? err.message : String(err)
+    );
+    return {
+      deletedCount: memoryDeleted,
+      retentionDays,
+      cutoffIso,
+      storageBackend: "memory"
+    };
+  }
+}
+async function saveAuditRecord(record, orgId) {
+  if (!orgId || !orgId.trim()) {
+    throw new Error("Organization scope (orgId) is required to persist audit records.");
+  }
+  const safeOrgId = orgId.trim();
+  const safeRecord = sanitizeRecordForStorage(record);
+  const cfg = getSupabaseConfig();
+  const normalizedUrl = normalizeAuditUrl(safeRecord.targetUrl);
+  purgeExpiredAudits(safeOrgId).catch(() => {
+  });
   if (!cfg) {
     const store = getMemoryStore();
-    const idx = store.findIndex((item) => item.id === record.id);
+    const idx = store.findIndex((item) => item.orgId === safeOrgId && item.record.id === safeRecord.id);
     if (idx >= 0) store.splice(idx, 1);
-    store.unshift(record);
-    if (store.length > 250) store.length = 250;
+    store.unshift({ orgId: safeOrgId, record: safeRecord });
+    if (store.length > 500) store.length = 500;
     return;
   }
   try {
-    const isFull = record.type === "full";
+    const isFull = safeRecord.type === "full";
     await supabaseFetch(cfg, "audits", {
       method: "POST",
       headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
       body: JSON.stringify({
-        id: record.id,
-        audit_type: record.type,
-        scoring_version: record.scoringVersion,
-        created_at: record.createdAt,
-        input_mode: isFull ? record.inputMode : "copy",
-        source: record.source ?? "web",
-        target_url: record.targetUrl ?? null,
+        id: safeRecord.id,
+        org_id: safeOrgId,
+        audit_type: safeRecord.type,
+        scoring_version: safeRecord.scoringVersion,
+        created_at: safeRecord.createdAt,
+        input_mode: isFull ? safeRecord.inputMode : "copy",
+        source: safeRecord.source ?? "web",
+        target_url: safeRecord.targetUrl ?? null,
         normalized_url: normalizedUrl,
-        title: record.title,
-        overall_score: isFull ? record.overallScore : null,
-        overall_grade: isFull ? record.overallGrade : null,
-        verdict_title: isFull ? record.verdictTitle : record.originality.verdict,
-        executive_summary: isFull ? record.executiveSummary : record.originality.summary,
-        originality_score: record.originality.originalityScore,
-        ai_probability: record.originality.aiProbability,
-        originality_verdict: record.originality.verdict,
-        report_json: record
+        title: safeRecord.title,
+        overall_score: isFull ? safeRecord.overallScore : null,
+        overall_grade: isFull ? safeRecord.overallGrade : null,
+        verdict_title: isFull ? safeRecord.verdictTitle : safeRecord.originality.verdict,
+        executive_summary: isFull ? safeRecord.executiveSummary : safeRecord.originality.summary,
+        originality_score: safeRecord.originality.originalityScore,
+        ai_probability: safeRecord.originality.aiProbability,
+        originality_verdict: safeRecord.originality.verdict,
+        report_json: safeRecord
       })
     });
     if (isFull) {
       const pillarRows = PILLAR_IDS.map((pillarId) => {
-        const p = record.pillars[pillarId];
+        const p = safeRecord.pillars[pillarId];
         return {
-          audit_id: record.id,
+          audit_id: safeRecord.id,
+          org_id: safeOrgId,
           pillar_id: pillarId,
           score: p.score,
           grade: p.grade,
@@ -581,8 +1004,9 @@ async function saveAuditRecord(record) {
         body: JSON.stringify(pillarRows)
       });
       const checkRows = PILLAR_IDS.flatMap(
-        (pillarId) => record.pillars[pillarId].checks.map((c) => ({
-          audit_id: record.id,
+        (pillarId) => safeRecord.pillars[pillarId].checks.map((c) => ({
+          audit_id: safeRecord.id,
+          org_id: safeOrgId,
           pillar_id: pillarId,
           check_id: c.id,
           label: c.label,
@@ -603,12 +1027,13 @@ async function saveAuditRecord(record) {
         method: "POST",
         headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
         body: JSON.stringify({
-          audit_id: record.id,
-          page_metrics: record.pageMetrics ?? null,
-          pagespeed: record.pageSpeed ?? null,
-          axe_violations: record.axeViolations ?? null,
-          rendered_metrics: record.renderedMetrics ?? null,
-          web_matches: record.originality.webMatches ?? []
+          audit_id: safeRecord.id,
+          org_id: safeOrgId,
+          page_metrics: safeRecord.pageMetrics ?? null,
+          pagespeed: safeRecord.pageSpeed ?? null,
+          axe_violations: safeRecord.axeViolations ?? null,
+          rendered_metrics: safeRecord.renderedMetrics ?? null,
+          web_matches: safeRecord.originality.webMatches ?? []
         })
       });
     } else {
@@ -616,41 +1041,46 @@ async function saveAuditRecord(record) {
         method: "POST",
         headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
         body: JSON.stringify({
-          audit_id: record.id,
+          audit_id: safeRecord.id,
+          org_id: safeOrgId,
           page_metrics: null,
           pagespeed: null,
           axe_violations: null,
           rendered_metrics: null,
-          web_matches: record.originality.webMatches ?? []
+          web_matches: safeRecord.originality.webMatches ?? []
         })
       });
     }
   } catch (err) {
     console.warn(
-      "[db] Supabase write failed, keeping record in process memory:",
+      "[db] Supabase write failed, keeping scoped record in process memory:",
       err instanceof Error ? err.message : String(err)
     );
     const store = getMemoryStore();
-    store.unshift(record);
-    if (store.length > 250) store.length = 250;
+    store.unshift({ orgId: safeOrgId, record: safeRecord });
+    if (store.length > 500) store.length = 500;
   }
 }
-async function listAuditHistory(opts = {}) {
+async function listAuditHistory(opts) {
+  const safeOrgId = opts.orgId.trim();
   const limit = Math.max(1, Math.min(100, opts.limit ?? 50));
   const filterType = opts.type && opts.type !== "all" ? opts.type : void 0;
   const normalizedFilterUrl = opts.url ? normalizeAuditUrl(opts.url) : null;
+  const retentionDays = getRetentionDays();
+  await purgeExpiredAudits(safeOrgId, retentionDays);
   const cfg = getSupabaseConfig();
   if (!cfg) {
-    let items = getMemoryStore();
+    let items = getMemoryStore().filter((entry) => entry.orgId === safeOrgId).map((entry) => entry.record);
     if (filterType) items = items.filter((item) => item.type === filterType);
     if (normalizedFilterUrl) {
       items = items.filter((item) => normalizeAuditUrl(item.targetUrl) === normalizedFilterUrl);
     }
-    return { items: items.slice(0, limit), storageBackend: "memory" };
+    return { items: items.slice(0, limit), storageBackend: "memory", retentionDays };
   }
   try {
     const params = new URLSearchParams();
     params.set("select", "report_json");
+    params.set("org_id", `eq.${safeOrgId}`);
     params.set("order", "created_at.desc");
     params.set("limit", String(limit));
     if (filterType) params.set("audit_type", `eq.${filterType}`);
@@ -661,23 +1091,27 @@ async function listAuditHistory(opts = {}) {
     );
     return {
       items: (rows || []).map((r) => r.report_json),
-      storageBackend: "supabase"
+      storageBackend: "supabase",
+      retentionDays
     };
   } catch (err) {
     console.warn(
-      "[db] Supabase read failed, falling back to memory:",
+      "[db] Supabase read failed, falling back to scoped memory:",
       err instanceof Error ? err.message : String(err)
     );
-    return { items: getMemoryStore().slice(0, limit), storageBackend: "memory" };
+    const items = getMemoryStore().filter((entry) => entry.orgId === safeOrgId).map((entry) => entry.record);
+    return { items: items.slice(0, limit), storageBackend: "memory", retentionDays };
   }
 }
-async function getTrendsForUrl(rawUrl, scoringVersion = SCORING_VERSION) {
+async function getTrendsForUrl(rawUrl, orgId, scoringVersion = SCORING_VERSION) {
+  const safeOrgId = orgId.trim();
   const normalizedUrl = normalizeAuditUrl(rawUrl) || rawUrl.trim();
+  await purgeExpiredAudits(safeOrgId);
   const cfg = getSupabaseConfig();
   let matchingFullAudits = [];
   let storageBackend = "memory";
   if (!cfg) {
-    matchingFullAudits = getMemoryStore().filter(
+    matchingFullAudits = getMemoryStore().filter((entry) => entry.orgId === safeOrgId).map((entry) => entry.record).filter(
       (r) => r.type === "full" && r.scoringVersion === scoringVersion && normalizeAuditUrl(r.targetUrl) === normalizedUrl
     ).sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
   } else {
@@ -685,6 +1119,7 @@ async function getTrendsForUrl(rawUrl, scoringVersion = SCORING_VERSION) {
     try {
       const params = new URLSearchParams();
       params.set("select", "report_json");
+      params.set("org_id", `eq.${safeOrgId}`);
       params.set("audit_type", "eq.full");
       params.set("normalized_url", `eq.${normalizedUrl}`);
       params.set("scoring_version", `eq.${scoringVersion}`);
@@ -697,11 +1132,11 @@ async function getTrendsForUrl(rawUrl, scoringVersion = SCORING_VERSION) {
       matchingFullAudits = (rows || []).map((r) => r.report_json);
     } catch (err) {
       console.warn(
-        "[db] Supabase trends read failed, falling back to memory:",
+        "[db] Supabase trends read failed, falling back to scoped memory:",
         err instanceof Error ? err.message : String(err)
       );
       storageBackend = "memory";
-      matchingFullAudits = getMemoryStore().filter(
+      matchingFullAudits = getMemoryStore().filter((entry) => entry.orgId === safeOrgId).map((entry) => entry.record).filter(
         (r) => r.type === "full" && r.scoringVersion === scoringVersion && normalizeAuditUrl(r.targetUrl) === normalizedUrl
       ).sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
     }
@@ -763,6 +1198,1184 @@ async function getTrendsForUrl(rawUrl, scoringVersion = SCORING_VERSION) {
     storageBackend
   };
 }
+async function recordAuditEvent(input) {
+  const entry = {
+    id: crypto.randomUUID(),
+    orgId: input.orgId.trim(),
+    actor: input.actor.trim().slice(0, 200),
+    action: input.action.trim().slice(0, 100),
+    target: input.target ? redactUrlSecrets(input.target).slice(0, 400) : void 0,
+    metadata: input.metadata ? redactObjectStrings(input.metadata) : void 0,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const logs = getAuditLogStore();
+  logs.unshift(entry);
+  if (logs.length > 500) logs.length = 500;
+  const cfg = getSupabaseConfig();
+  if (!cfg) return entry;
+  try {
+    await supabaseFetch(cfg, "audit_logs", {
+      method: "POST",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        id: entry.id,
+        org_id: entry.orgId,
+        actor: entry.actor,
+        action: entry.action,
+        target: entry.target ?? null,
+        metadata: entry.metadata ?? null,
+        created_at: entry.createdAt
+      })
+    });
+  } catch (err) {
+    console.warn(
+      "[db] Audit log Supabase write failed (kept in memory):",
+      err instanceof Error ? err.message : String(err)
+    );
+  }
+  return entry;
+}
+async function listAuditLogs(orgId, limit = 50) {
+  const safeOrgId = orgId.trim();
+  const capped = Math.max(1, Math.min(200, limit));
+  const cfg = getSupabaseConfig();
+  if (!cfg) {
+    return {
+      items: getAuditLogStore().filter((item) => item.orgId === safeOrgId).slice(0, capped),
+      storageBackend: "memory"
+    };
+  }
+  try {
+    const params = new URLSearchParams();
+    params.set("select", "id,org_id,actor,action,target,metadata,created_at");
+    params.set("org_id", `eq.${safeOrgId}`);
+    params.set("order", "created_at.desc");
+    params.set("limit", String(capped));
+    const rows = await supabaseFetch(cfg, `audit_logs?${params.toString()}`);
+    return {
+      items: (rows || []).map((row) => ({
+        id: row.id,
+        orgId: row.org_id,
+        actor: row.actor,
+        action: row.action,
+        target: row.target ?? void 0,
+        metadata: row.metadata ?? void 0,
+        createdAt: row.created_at
+      })),
+      storageBackend: "supabase"
+    };
+  } catch (err) {
+    console.warn(
+      "[db] Audit log Supabase read failed, falling back to memory:",
+      err instanceof Error ? err.message : String(err)
+    );
+    return {
+      items: getAuditLogStore().filter((item) => item.orgId === safeOrgId).slice(0, capped),
+      storageBackend: "memory"
+    };
+  }
+}
+async function findOrgAccountByEmail(email) {
+  const normalized = email.trim().toLowerCase();
+  const cfg = getSupabaseConfig();
+  if (cfg) {
+    try {
+      const params = new URLSearchParams();
+      params.set("select", "id,org_id,email,password_hash,role,created_at");
+      params.set("email", `eq.${normalized}`);
+      params.set("limit", "1");
+      const rows = await supabaseFetch(cfg, `org_accounts?${params.toString()}`);
+      if (rows && rows[0]) {
+        const r = rows[0];
+        return {
+          id: r.id,
+          orgId: r.org_id,
+          email: r.email,
+          passwordHash: r.password_hash,
+          role: r.role,
+          createdAt: r.created_at
+        };
+      }
+    } catch {
+    }
+  }
+  return getAccountStore().find((a) => a.email === normalized) ?? null;
+}
+async function countOrgAccounts() {
+  const cfg = getSupabaseConfig();
+  if (cfg) {
+    try {
+      const rows = await supabaseFetch(
+        cfg,
+        "org_accounts?select=id&limit=1"
+      );
+      if (Array.isArray(rows) && rows.length > 0) return rows.length;
+    } catch {
+    }
+  }
+  return getAccountStore().length;
+}
+async function createOrgAccount(account) {
+  const normalized = {
+    ...account,
+    email: account.email.trim().toLowerCase()
+  };
+  const accounts = getAccountStore();
+  accounts.push(normalized);
+  const cfg = getSupabaseConfig();
+  if (cfg) {
+    try {
+      await supabaseFetch(cfg, "org_accounts", {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          id: normalized.id,
+          org_id: normalized.orgId,
+          email: normalized.email,
+          password_hash: normalized.passwordHash,
+          role: normalized.role,
+          created_at: normalized.createdAt
+        })
+      });
+    } catch (err) {
+      console.warn(
+        "[db] org_accounts Supabase write failed (kept in memory):",
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+  }
+  return normalized;
+}
+
+// server/diagnostics.ts
+import * as cheerio4 from "cheerio";
+
+// server/securityAudit.ts
+import * as cheerio3 from "cheerio";
+function clampScore(n) {
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+function parseSemver(raw) {
+  const m = /(\d+)\.(\d+)(?:\.(\d+))?/.exec(raw);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3] || 0)];
+}
+function isVersionLessThan(actual, target) {
+  for (let i = 0; i < 3; i++) {
+    if (actual[i] !== target[i]) return actual[i] < target[i];
+  }
+  return false;
+}
+function getHostname(rawUrl) {
+  if (!rawUrl) return null;
+  try {
+    return new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+function isExternalAssetUrl(src, pageHost) {
+  if (!/^https?:\/\//i.test(src)) return false;
+  if (!pageHost) return true;
+  try {
+    return new URL(src).hostname.toLowerCase() !== pageHost;
+  } catch {
+    return false;
+  }
+}
+function sanitizeHeaderPreview(value) {
+  return value.replace(/\s+/g, " ").trim().slice(0, 140);
+}
+function runPassiveSecurityAudit(params) {
+  const { html, targetUrl, inputMode } = params;
+  const headersMap = params.responseHeaders ?? {};
+  const hasHeaders = inputMode === "url" && Object.keys(headersMap).length > 0;
+  const setCookies = params.setCookies ?? [];
+  const httpsEnabled = targetUrl ? /^https:\/\//i.test(targetUrl) : true;
+  const pageHost = getHostname(targetUrl);
+  const $ = cheerio3.load(html);
+  const headers = [];
+  const vulnerabilities = [];
+  const pushVuln = (v) => {
+    if (!vulnerabilities.some((x) => x.id === v.id)) {
+      vulnerabilities.push(v);
+    }
+  };
+  if (hasHeaders) {
+    if (!httpsEnabled && targetUrl) {
+      pushVuln({
+        id: "insecure-http-transport",
+        title: "Unencrypted HTTP transport",
+        severity: "high",
+        category: "Transport & Headers",
+        reference: "OWASP A02 / CWE-319",
+        evidence: `Target responded over plain HTTP (${targetUrl.slice(0, 90)}).`,
+        fix: "Serve all pages over HTTPS with a valid TLS certificate and issue 301 redirects from HTTP to HTTPS."
+      });
+    }
+    const hsts = headersMap["strict-transport-security"];
+    if (!hsts) {
+      headers.push({
+        name: "Strict-Transport-Security",
+        present: false,
+        status: httpsEnabled ? "fail" : "warn",
+        value: "Missing",
+        recommendation: "Add Strict-Transport-Security: max-age=31536000; includeSubDomains; preload."
+      });
+      pushVuln({
+        id: "missing-hsts",
+        title: "Missing HTTP Strict Transport Security (HSTS)",
+        severity: "medium",
+        category: "Transport & Headers",
+        reference: "OWASP A05 / CWE-523",
+        evidence: "Response did not include a Strict-Transport-Security header.",
+        fix: "Enable HSTS with at least a 6\u201312 month max-age so browsers enforce HTTPS on repeat visits."
+      });
+    } else {
+      const maxAgeMatch = /max-age\s*=\s*(\d+)/i.exec(hsts);
+      const maxAge = maxAgeMatch ? Number(maxAgeMatch[1]) : 0;
+      const strong = maxAge >= 15552e3;
+      headers.push({
+        name: "Strict-Transport-Security",
+        present: true,
+        status: strong ? "pass" : "warn",
+        value: sanitizeHeaderPreview(hsts),
+        recommendation: strong ? "HSTS enforces HTTPS cleanly." : "Increase max-age to at least 31536000 (1 year)."
+      });
+      if (!strong) {
+        pushVuln({
+          id: "weak-hsts",
+          title: "Short HSTS max-age duration",
+          severity: "low",
+          category: "Transport & Headers",
+          reference: "OWASP A05 / CWE-523",
+          evidence: `HSTS max-age is ${maxAge}s (< 180 days).`,
+          fix: "Extend max-age to 31536000 seconds and consider includeSubDomains."
+        });
+      }
+    }
+    const csp = headersMap["content-security-policy"];
+    if (!csp) {
+      headers.push({
+        name: "Content-Security-Policy",
+        present: false,
+        status: "fail",
+        value: "Missing",
+        recommendation: "Define a strict Content-Security-Policy restricting default-src, script-src, and frame-ancestors."
+      });
+      pushVuln({
+        id: "missing-csp",
+        title: "Missing Content-Security-Policy (CSP)",
+        severity: "high",
+        category: "Transport & Headers",
+        reference: "OWASP A05 / CWE-693",
+        evidence: "No Content-Security-Policy header was returned by the server.",
+        fix: "Roll out a CSP starting in Report-Only mode, restricting script-src to 'self' and trusted CDNs with nonces or hashes."
+      });
+    } else {
+      const hasUnsafeInline = /'unsafe-inline'/i.test(csp);
+      const hasUnsafeEval = /'unsafe-eval'/i.test(csp);
+      const hasWildcardScript = /script-src[^;]*\s\*/i.test(csp);
+      const weakened = hasUnsafeInline || hasUnsafeEval || hasWildcardScript;
+      headers.push({
+        name: "Content-Security-Policy",
+        present: true,
+        status: weakened ? "warn" : "pass",
+        value: sanitizeHeaderPreview(csp),
+        recommendation: weakened ? "Tighten script-src by removing 'unsafe-inline', 'unsafe-eval', and wildcard origins." : "CSP header is configured without obvious unsafe script directives."
+      });
+      if (hasUnsafeEval || hasWildcardScript) {
+        pushVuln({
+          id: "weak-csp-script",
+          title: "Permissive Content-Security-Policy script directive",
+          severity: "medium",
+          category: "XSS & Script Surface",
+          reference: "OWASP A03 / CWE-693",
+          evidence: hasUnsafeEval ? "CSP includes 'unsafe-eval', allowing dynamic code execution." : "CSP script-src permits wildcard (*) origins.",
+          fix: "Remove 'unsafe-eval' and wildcard sources from script-src; use nonces or SRI hashes instead."
+        });
+      } else if (hasUnsafeInline) {
+        pushVuln({
+          id: "csp-unsafe-inline",
+          title: "CSP permits 'unsafe-inline'",
+          severity: "low",
+          category: "XSS & Script Surface",
+          reference: "OWASP A03 / CWE-79",
+          evidence: "Content-Security-Policy includes 'unsafe-inline'.",
+          fix: "Migrate inline scripts and styles to external files or cryptographic nonces where feasible."
+        });
+      }
+    }
+    const xcto = headersMap["x-content-type-options"];
+    const xctoPass = xcto?.toLowerCase().includes("nosniff") ?? false;
+    headers.push({
+      name: "X-Content-Type-Options",
+      present: Boolean(xcto),
+      status: xctoPass ? "pass" : "fail",
+      value: xcto ? sanitizeHeaderPreview(xcto) : "Missing",
+      recommendation: xctoPass ? "MIME-type sniffing protection is active." : "Set X-Content-Type-Options: nosniff on all responses."
+    });
+    if (!xctoPass) {
+      pushVuln({
+        id: "missing-xcto",
+        title: "Missing X-Content-Type-Options: nosniff",
+        severity: "low",
+        category: "Transport & Headers",
+        reference: "OWASP A05 / CWE-16",
+        evidence: xcto ? `Unexpected value "${sanitizeHeaderPreview(xcto)}".` : "Header not present.",
+        fix: "Configure your server or CDN to send X-Content-Type-Options: nosniff."
+      });
+    }
+    const xfo = headersMap["x-frame-options"];
+    const hasFrameAncestors = Boolean(csp && /frame-ancestors/i.test(csp));
+    const frameOk = Boolean(xfo) || hasFrameAncestors;
+    headers.push({
+      name: "X-Frame-Options / frame-ancestors",
+      present: frameOk,
+      status: frameOk ? "pass" : "warn",
+      value: xfo ? sanitizeHeaderPreview(xfo) : hasFrameAncestors ? "Covered by CSP frame-ancestors" : "Missing",
+      recommendation: frameOk ? "Clickjacking framing protection is declared." : "Add X-Frame-Options: DENY (or SAMEORIGIN) and CSP frame-ancestors 'self'."
+    });
+    if (!frameOk) {
+      pushVuln({
+        id: "missing-clickjacking-protection",
+        title: "No clickjacking framing protection",
+        severity: "medium",
+        category: "Transport & Headers",
+        reference: "OWASP A05 / CWE-1021",
+        evidence: "Neither X-Frame-Options nor CSP frame-ancestors was sent.",
+        fix: "Set X-Frame-Options: SAMEORIGIN and add frame-ancestors 'self' (or 'none') to your CSP."
+      });
+    }
+    const refPol = headersMap["referrer-policy"];
+    const refOk = Boolean(refPol) && !/^(unsafe-url|no-referrer-when-downgrade)$/i.test(refPol.trim());
+    headers.push({
+      name: "Referrer-Policy",
+      present: Boolean(refPol),
+      status: refOk ? "pass" : "warn",
+      value: refPol ? sanitizeHeaderPreview(refPol) : "Missing",
+      recommendation: refOk ? "Referrer leakage is constrained." : "Set Referrer-Policy: strict-origin-when-cross-origin."
+    });
+    const permPol = headersMap["permissions-policy"];
+    headers.push({
+      name: "Permissions-Policy",
+      present: Boolean(permPol),
+      status: permPol ? "pass" : "warn",
+      value: permPol ? sanitizeHeaderPreview(permPol) : "Missing",
+      recommendation: permPol ? "Browser feature permissions are explicitly bounded." : "Add Permissions-Policy to disable unused APIs like camera, microphone, and geolocation."
+    });
+    const coop = headersMap["cross-origin-opener-policy"];
+    headers.push({
+      name: "Cross-Origin-Opener-Policy",
+      present: Boolean(coop),
+      status: coop ? "pass" : "warn",
+      value: coop ? sanitizeHeaderPreview(coop) : "Missing",
+      recommendation: coop ? "Cross-origin window isolation is configured." : "Consider Cross-Origin-Opener-Policy: same-origin-allow-popups (or same-origin) to isolate browsing contexts."
+    });
+    const poweredBy = headersMap["x-powered-by"];
+    const serverHdr = headersMap["server"];
+    const exposesVersion = Boolean(
+      poweredBy && poweredBy.trim().length > 0 || serverHdr && /\/\d+\.\d+/.test(serverHdr)
+    );
+    if (exposesVersion) {
+      const disclosed = [
+        poweredBy ? `X-Powered-By: ${sanitizeHeaderPreview(poweredBy)}` : "",
+        serverHdr && /\/\d+\.\d+/.test(serverHdr) ? `Server: ${sanitizeHeaderPreview(serverHdr)}` : ""
+      ].filter(Boolean).join(" \xB7 ");
+      pushVuln({
+        id: "server-version-disclosure",
+        title: "Server or runtime header disclosure",
+        severity: "low",
+        category: "Information Exposure",
+        reference: "OWASP A05 / CWE-200",
+        evidence: disclosed,
+        fix: 'Strip X-Powered-By (e.g., app.disable("x-powered-by")) and suppress version numbers from the Server header.'
+      });
+    }
+    if (setCookies.length > 0) {
+      let missingSecure = 0;
+      let missingHttpOnly = 0;
+      let missingSameSite = 0;
+      for (const cookie of setCookies) {
+        if (!/;\s*secure\b/i.test(cookie)) missingSecure++;
+        if (!/;\s*httponly\b/i.test(cookie)) missingHttpOnly++;
+        if (!/;\s*samesite\s*=/i.test(cookie)) missingSameSite++;
+      }
+      if (missingSecure > 0 || missingHttpOnly > 0 || missingSameSite > 0) {
+        pushVuln({
+          id: "cookie-flags-incomplete",
+          title: "Incomplete Set-Cookie security flags",
+          severity: missingSecure > 0 ? "medium" : "low",
+          category: "Cookies & Sessions",
+          reference: "OWASP A07 / CWE-614",
+          evidence: `Checked ${setCookies.length} Set-Cookie header(s): ${missingSecure} missing Secure, ${missingHttpOnly} missing HttpOnly, ${missingSameSite} missing SameSite (values omitted).`,
+          fix: "Set Secure, HttpOnly, and SameSite=Lax (or Strict) on session and authentication cookies."
+        });
+      }
+    }
+  } else {
+    [
+      "Strict-Transport-Security",
+      "Content-Security-Policy",
+      "X-Content-Type-Options",
+      "X-Frame-Options / frame-ancestors",
+      "Referrer-Policy",
+      "Permissions-Policy",
+      "Cross-Origin-Opener-Policy"
+    ].forEach((name) => {
+      headers.push({
+        name,
+        present: false,
+        status: "not-observed",
+        value: "Not observed (HTML/copy input)",
+        recommendation: "Run a live URL scan to inspect HTTP response security headers."
+      });
+    });
+  }
+  if (httpsEnabled) {
+    const mixedUrls = [];
+    $("script[src], link[href], img[src], iframe[src]").each((_, el) => {
+      const attr = el.tagName === "link" ? $(el).attr("href") : $(el).attr("src");
+      if (attr && /^http:\/\//i.test(attr.trim()) && mixedUrls.length < 4) {
+        mixedUrls.push(attr.trim().slice(0, 80));
+      }
+    });
+    if (mixedUrls.length > 0) {
+      pushVuln({
+        id: "mixed-content",
+        title: "Mixed content (HTTP resources on HTTPS page)",
+        severity: "high",
+        category: "Transport & Headers",
+        reference: "OWASP A02 / CWE-319",
+        evidence: `${mixedUrls.length} subresource(s) use http:// (e.g., ${mixedUrls[0]}).`,
+        fix: "Upgrade all embedded script, stylesheet, image, and iframe URLs to https://."
+      });
+    }
+  }
+  let externalNoSri = 0;
+  let sampleNoSri = "";
+  $('script[src], link[rel="stylesheet"][href]').each((_, el) => {
+    const src = (el.tagName === "link" ? $(el).attr("href") : $(el).attr("src")) || "";
+    if (!isExternalAssetUrl(src, pageHost)) return;
+    if (!$(el).attr("integrity")) {
+      externalNoSri++;
+      if (!sampleNoSri) sampleNoSri = src.slice(0, 80);
+    }
+  });
+  if (externalNoSri > 0) {
+    pushVuln({
+      id: "missing-sri",
+      title: "External assets missing Subresource Integrity (SRI)",
+      severity: externalNoSri >= 3 ? "medium" : "low",
+      category: "Supply Chain & Integrity",
+      reference: "OWASP A08 / CWE-353",
+      evidence: `${externalNoSri} external script/stylesheet tag(s) lack an integrity hash (e.g., ${sampleNoSri}).`,
+      fix: 'Add integrity="sha384-..." and crossorigin="anonymous" to pinned third-party CDN scripts and styles, or self-host them.'
+    });
+  }
+  const eventAttrs = [
+    "onclick",
+    "onload",
+    "onerror",
+    "onmouseover",
+    "onfocus",
+    "onsubmit",
+    "oninput",
+    "onchange",
+    "onkeydown",
+    "onkeyup"
+  ];
+  let inlineHandlerCount = 0;
+  $("*").each((_, el) => {
+    if (el.type !== "tag" || !el.attribs) return;
+    for (const k of Object.keys(el.attribs)) {
+      if (eventAttrs.includes(k.toLowerCase())) inlineHandlerCount++;
+    }
+  });
+  if (inlineHandlerCount > 0) {
+    pushVuln({
+      id: "inline-event-handlers",
+      title: "Inline HTML event handlers detected",
+      severity: inlineHandlerCount >= 5 ? "medium" : "low",
+      category: "XSS & Script Surface",
+      reference: "OWASP A03 / CWE-79",
+      evidence: `Found ${inlineHandlerCount} inline on* event attribute(s) in HTML markup.`,
+      fix: "Move event listeners into external JavaScript modules using addEventListener so a strict CSP can block inline scripts."
+    });
+  }
+  let inlineScriptsText = "";
+  let inlineScriptCount = 0;
+  $("script:not([src])").each((_, el) => {
+    const type = ($(el).attr("type") || "").toLowerCase();
+    if (type === "application/ld+json" || type === "application/json" || type === "importmap") return;
+    inlineScriptCount++;
+    inlineScriptsText += `
+${$(el).html() || ""}`;
+  });
+  const riskyPatterns = [];
+  if (/\beval\s*\(/.test(inlineScriptsText)) riskyPatterns.push("eval()");
+  if (/\bnew\s+Function\s*\(/.test(inlineScriptsText)) riskyPatterns.push("new Function()");
+  if (/\bdocument\.write\s*\(/.test(inlineScriptsText)) riskyPatterns.push("document.write()");
+  if (/\.innerHTML\s*=/.test(inlineScriptsText)) riskyPatterns.push("innerHTML assignment");
+  if (/javascript:\s*[^\s"']+/i.test(html)) riskyPatterns.push("javascript: URI");
+  if (riskyPatterns.length > 0) {
+    pushVuln({
+      id: "risky-dom-sinks",
+      title: "Potentially unsafe DOM/script patterns in markup",
+      severity: riskyPatterns.includes("eval()") || riskyPatterns.includes("new Function()") ? "high" : "medium",
+      category: "XSS & Script Surface",
+      reference: "OWASP A03 / CWE-79 / CWE-95",
+      evidence: `Detected passive pattern(s): ${riskyPatterns.join(", ")} (${inlineScriptCount} inline script block(s)).`,
+      fix: "Avoid eval(), new Function(), document.write(), and raw innerHTML assignment; use textContent or a vetted sanitizer like DOMPurify."
+    });
+  }
+  let unsafeBlankLinks = 0;
+  $('a[target="_blank"]').each((_, el) => {
+    const rel = ($(el).attr("rel") || "").toLowerCase();
+    if (!rel.includes("noopener") && !rel.includes("noreferrer")) {
+      unsafeBlankLinks++;
+    }
+  });
+  if (unsafeBlankLinks > 0) {
+    pushVuln({
+      id: "tabnabbing-blank-links",
+      title: 'External links missing rel="noopener"',
+      severity: "low",
+      category: "Forms & Navigation",
+      reference: "CWE-1022",
+      evidence: `${unsafeBlankLinks} link(s) use target="_blank" without rel="noopener" or "noreferrer".`,
+      fix: 'Add rel="noopener noreferrer" to all target="_blank" anchor tags.'
+    });
+  }
+  let insecureForms = 0;
+  $("form").each((_, el) => {
+    const action = ($(el).attr("action") || "").trim();
+    if (/^http:\/\//i.test(action)) insecureForms++;
+  });
+  if (insecureForms > 0) {
+    pushVuln({
+      id: "insecure-form-action",
+      title: "Form submits over unencrypted HTTP",
+      severity: "high",
+      category: "Forms & Navigation",
+      reference: "OWASP A02 / CWE-319",
+      evidence: `${insecureForms} <form> tag(s) target an http:// action URL.`,
+      fix: "Change all form action URLs to HTTPS endpoints to protect submitted user data."
+    });
+  }
+  const hasSourceMapHint = /sourceMappingURL=[^\s*]+/i.test(html);
+  if (hasSourceMapHint) {
+    pushVuln({
+      id: "sourcemap-reference",
+      title: "Source map comment referenced in HTML",
+      severity: "info",
+      category: "Information Exposure",
+      reference: "CWE-540",
+      evidence: "Detected sourceMappingURL comment hint in delivered markup.",
+      fix: "Disable public source map comments in production builds or restrict .map access to authenticated monitoring tools."
+    });
+  }
+  const secretHintMatch = /(?:api[_-]?key|secret[_-]?key|access[_-]?token|private[_-]?key)\s*[:=]\s*["']([^"']{8,})["']/i.exec(
+    html.replace(/<!--[\s\S]*?-->/g, "")
+  );
+  if (secretHintMatch) {
+    pushVuln({
+      id: "possible-client-secret-hint",
+      title: "Possible hardcoded key or token pattern in HTML",
+      severity: "critical",
+      category: "Information Exposure",
+      reference: "OWASP A02 / CWE-798",
+      evidence: "Found an inline key/token-like assignment pattern in delivered HTML (value redacted for safety).",
+      fix: "Move private credentials to server-side environment variables and rotate any key that was exposed publicly."
+    });
+  }
+  const scriptSrcs = [];
+  $("script[src]").each((_, el) => {
+    const src = $(el).attr("src");
+    if (src) scriptSrcs.push(src);
+  });
+  const libraryChecks = [
+    {
+      name: "jQuery",
+      regex: /jquery[.-](\d+\.\d+(?:\.\d+)?)/i,
+      minSafe: [3, 5, 0],
+      minLabel: "3.5.0",
+      ref: "CWE-1104 (known XSS fixes in >= 3.5.0)"
+    },
+    {
+      name: "Bootstrap JS",
+      regex: /bootstrap[.-](?:bundle[.-])?(\d+\.\d+(?:\.\d+)?)/i,
+      minSafe: [4, 6, 0],
+      minLabel: "4.6.0",
+      ref: "CWE-1104 (known XSS fixes in >= 4.6 / 5.x)"
+    },
+    {
+      name: "Lodash",
+      regex: /lodash[.-](\d+\.\d+(?:\.\d+)?)/i,
+      minSafe: [4, 17, 21],
+      minLabel: "4.17.21",
+      ref: "CWE-1321 (prototype pollution fixed in 4.17.21)"
+    },
+    {
+      name: "AngularJS (1.x EOL)",
+      regex: /angular(?:\.min)?[.-](1\.\d+(?:\.\d+)?)/i,
+      minSafe: [2, 0, 0],
+      minLabel: "Modern Angular / React / Vue",
+      ref: "CWE-1104 (AngularJS 1.x reached end of life)"
+    }
+  ];
+  for (const src of scriptSrcs) {
+    for (const lib of libraryChecks) {
+      const m = lib.regex.exec(src);
+      if (!m) continue;
+      const parsed = parseSemver(m[1]);
+      if (parsed && isVersionLessThan(parsed, lib.minSafe)) {
+        pushVuln({
+          id: `outdated-lib-${lib.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+          title: `Outdated ${lib.name} detected (${m[1]})`,
+          severity: "high",
+          category: "Supply Chain & Integrity",
+          reference: `OWASP A06 / ${lib.ref}`,
+          evidence: `Script URL indicates ${lib.name} v${m[1]}: ${src.slice(0, 90)}`,
+          fix: `Upgrade ${lib.name} to ${lib.minLabel} or newer and run npm audit to check transitive packages.`
+        });
+      }
+    }
+  }
+  const counts = {
+    critical: vulnerabilities.filter((v) => v.severity === "critical").length,
+    high: vulnerabilities.filter((v) => v.severity === "high").length,
+    medium: vulnerabilities.filter((v) => v.severity === "medium").length,
+    low: vulnerabilities.filter((v) => v.severity === "low").length,
+    info: vulnerabilities.filter((v) => v.severity === "info").length
+  };
+  const severityRank = {
+    critical: 0,
+    high: 1,
+    medium: 2,
+    low: 3,
+    info: 4
+  };
+  vulnerabilities.sort((a, b) => severityRank[a.severity] - severityRank[b.severity]);
+  const penalty = counts.critical * 28 + counts.high * 15 + counts.medium * 8 + counts.low * 3;
+  const score = clampScore(100 - penalty);
+  const riskLevel = counts.critical > 0 || score < 45 ? "High" : counts.high >= 2 || score < 65 ? "Elevated" : counts.high >= 1 || counts.medium >= 2 || score < 82 ? "Moderate" : "Low";
+  const summary = hasHeaders ? `Passive inspection of HTTPS headers and HTML found ${counts.critical} critical, ${counts.high} high, ${counts.medium} medium, and ${counts.low} low-severity risk signal(s).` : `Passive HTML-only inspection found ${counts.critical} critical, ${counts.high} high, ${counts.medium} medium, and ${counts.low} low-severity risk signal(s). Scan a live URL to include HTTP security headers.`;
+  return {
+    score,
+    grade: scoreToGrade(score),
+    riskLevel,
+    source: hasHeaders ? "headers+html" : "html-only",
+    httpsEnabled,
+    summary,
+    headers,
+    vulnerabilities,
+    counts
+  };
+}
+
+// server/diagnostics.ts
+function clamp(n, min = 0, max = 100) {
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+function roundMb(bytes) {
+  return Number(Math.max(0.01, bytes / (1024 * 1024)).toFixed(2));
+}
+function inspectExtraDomSignals(html) {
+  const $ = cheerio4.load(html);
+  const imgs = $("img");
+  let imagesWithDimensions = 0;
+  let imagesWithSrcset = 0;
+  let declaredImagePixels = 0;
+  imgs.each((_, el) => {
+    const w = Number($(el).attr("width"));
+    const h = Number($(el).attr("height"));
+    if (Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0) {
+      imagesWithDimensions++;
+      declaredImagePixels += Math.min(w, 2400) * Math.min(h, 2400);
+    }
+    if ($(el).attr("srcset")) imagesWithSrcset++;
+  });
+  const pictureElements = $("picture").length;
+  const inlineSvgs = $("svg").length;
+  const canvasCount = $("canvas").length;
+  const iframeCount = $("iframe").length;
+  const videoCount = $("video").length;
+  const fontPreloads = $('link[rel="preload"][as="font"]').length;
+  const hasColorSchemeMeta = $('meta[name="color-scheme"]').length > 0 || /color-scheme\s*:/i.test(html);
+  let inlineStyleBytes = 0;
+  $("style").each((_, el) => {
+    inlineStyleBytes += Buffer.byteLength($(el).html() || "", "utf8");
+  });
+  let inlineScriptBytes = 0;
+  $("script:not([src])").each((_, el) => {
+    inlineScriptBytes += Buffer.byteLength($(el).html() || "", "utf8");
+  });
+  const customPropMatches = new Set(
+    (html.match(/--[a-z][a-z0-9-]{2,32}\s*:/gi) || []).map((s) => s.toLowerCase())
+  );
+  let renderBlockingScripts = 0;
+  $("head script[src]").each((_, el) => {
+    const type = ($(el).attr("type") || "").toLowerCase();
+    const hasAsync = $(el).attr("async") !== void 0;
+    const hasDefer = $(el).attr("defer") !== void 0;
+    if (!hasAsync && !hasDefer && type !== "module") {
+      renderBlockingScripts++;
+    }
+  });
+  let renderBlockingStyles = 0;
+  $('head link[rel="stylesheet"]').each((_, el) => {
+    const media = ($(el).attr("media") || "").toLowerCase().trim();
+    if (media !== "print") renderBlockingStyles++;
+  });
+  return {
+    totalImages: imgs.length,
+    imagesWithDimensions,
+    imagesWithSrcset,
+    declaredImagePixels,
+    pictureElements,
+    inlineSvgs,
+    canvasCount,
+    iframeCount,
+    videoCount,
+    fontPreloads,
+    hasColorSchemeMeta,
+    inlineStyleBytes,
+    inlineScriptBytes,
+    cssCustomPropsCount: customPropMatches.size,
+    renderBlockingScripts,
+    renderBlockingStyles
+  };
+}
+function buildRenderingSpeedReport(metrics, extra, pageSpeed, rendered) {
+  const psi = pageSpeed?.source === "pagespeed" ? pageSpeed.mobile ?? pageSpeed.desktop : void 0;
+  const rt = rendered?.runtimeTiming;
+  const hasMeasuredPsi = Boolean(psi);
+  const hasMeasuredRuntime = Boolean(rt && (rt.fcpMs || rt.lcpMs || rt.fpsEstimate));
+  const source = hasMeasuredPsi && hasMeasuredRuntime ? "measured" : hasMeasuredPsi || hasMeasuredRuntime ? "mixed" : "estimated";
+  const htmlKb = metrics.htmlBytes / 1024;
+  const estTtfb = metrics.fetchTimeMs > 0 ? metrics.fetchTimeMs : Math.round(110 + htmlKb * 0.9);
+  const estFcp = Math.round(estTtfb + extra.renderBlockingScripts * 190 + extra.renderBlockingStyles * 120 + htmlKb * 2.1);
+  const estLcp = Math.round(estFcp + 280 + Math.min(1800, metrics.imageCount * 85 + metrics.domNodes * 0.45));
+  const estTbt = Math.round(extra.renderBlockingScripts * 65 + Math.max(0, metrics.externalScripts - 2) * 28 + extra.inlineScriptBytes / 1200);
+  const unmeasuredImages = Math.max(0, extra.totalImages - extra.imagesWithDimensions);
+  const estCls = Number(Math.min(0.45, unmeasuredImages * 0.035).toFixed(3));
+  const ttfbMs = Math.round(rt?.ttfbMs ?? psi?.ttfbMs ?? estTtfb);
+  const fcpMs = Math.round(rt?.fcpMs ?? psi?.fcpMs ?? estFcp);
+  const lcpMs = Math.round(rt?.lcpMs ?? psi?.lcpMs ?? estLcp);
+  const speedIndexMs = psi?.speedIndexMs;
+  const inpOrTbtMs = Math.round(psi?.inpOrTbtMs ?? rt?.longTaskTotalMs ?? estTbt);
+  const metricType = psi?.metricType ?? "TBT";
+  const cls = Number((rt?.cls ?? psi?.cls ?? estCls).toFixed(3));
+  const longTaskCount = rt?.longTaskCount ?? (estTbt > 250 ? Math.max(1, Math.round(estTbt / 180)) : 0);
+  const longTaskTotalMs = Math.round(rt?.longTaskTotalMs ?? (longTaskCount > 0 ? inpOrTbtMs : 0));
+  const timeline = [
+    {
+      label: "TTFB (First Byte)",
+      ms: ttfbMs,
+      source: rt?.ttfbMs || psi?.ttfbMs || metrics.fetchTimeMs > 0 ? "measured" : "estimated",
+      note: "Server response + initial network arrival."
+    },
+    {
+      label: "First Contentful Paint",
+      ms: fcpMs,
+      source: rt?.fcpMs || psi?.fcpMs ? "measured" : "estimated",
+      note: "First text or image rendered on screen."
+    },
+    {
+      label: "Largest Contentful Paint",
+      ms: lcpMs,
+      source: rt?.lcpMs || psi?.lcpMs ? "measured" : "estimated",
+      note: "Main hero element finished painting."
+    }
+  ];
+  if (typeof speedIndexMs === "number") {
+    timeline.push({
+      label: "Speed Index",
+      ms: speedIndexMs,
+      source: "measured",
+      note: "Visual completeness progression from Lighthouse."
+    });
+  }
+  if (rt?.domContentLoadedMs) {
+    timeline.push({
+      label: "DOMContentLoaded",
+      ms: Math.round(rt.domContentLoadedMs),
+      source: "measured",
+      note: "Initial HTML parsed and deferred scripts executed."
+    });
+  }
+  if (rt?.loadEventMs) {
+    timeline.push({
+      label: "Full Load Event",
+      ms: Math.round(rt.loadEventMs),
+      source: "measured",
+      note: "All stylesheets, images, and frames finished loading."
+    });
+  }
+  const checks = [
+    {
+      id: "speed-lcp",
+      label: "Largest Contentful Paint (LCP)",
+      status: lcpMs <= 2500 ? "pass" : lcpMs <= 4e3 ? "warn" : "fail",
+      value: `${(lcpMs / 1e3).toFixed(2)}s`,
+      target: "\u2264 2.50s",
+      detail: hasMeasuredPsi || rt?.lcpMs ? "Measured from live telemetry." : "Estimated from blocking tags & image count."
+    },
+    {
+      id: "speed-fcp",
+      label: "First Contentful Paint (FCP)",
+      status: fcpMs <= 1800 ? "pass" : fcpMs <= 3e3 ? "warn" : "fail",
+      value: `${(fcpMs / 1e3).toFixed(2)}s`,
+      target: "\u2264 1.80s",
+      detail: hasMeasuredPsi || rt?.fcpMs ? "Measured paint timing." : "Estimated from HTML size & head resources."
+    },
+    {
+      id: "speed-blocking",
+      label: "Render-Blocking Head Assets",
+      status: extra.renderBlockingScripts === 0 && extra.renderBlockingStyles <= 2 ? "pass" : extra.renderBlockingScripts <= 2 ? "warn" : "fail",
+      value: `${extra.renderBlockingScripts} JS \xB7 ${extra.renderBlockingStyles} CSS`,
+      target: "0 JS \xB7 \u2264 2 CSS",
+      detail: "Synchronous <script> tags in <head> pause HTML parsing and first paint."
+    },
+    {
+      id: "speed-responsiveness",
+      label: `Main-Thread Blocking (${metricType})`,
+      status: inpOrTbtMs <= 200 ? "pass" : inpOrTbtMs <= 600 ? "warn" : "fail",
+      value: `${inpOrTbtMs}ms`,
+      target: "\u2264 200ms",
+      detail: psi ? "Measured by PageSpeed Insights." : "Estimated from script footprint."
+    },
+    {
+      id: "speed-cls",
+      label: "Cumulative Layout Shift (CLS)",
+      status: cls <= 0.1 ? "pass" : cls <= 0.25 ? "warn" : "fail",
+      value: cls.toFixed(3),
+      target: "\u2264 0.100",
+      detail: rt?.cls !== void 0 || psi ? "Measured layout stability." : "Estimated from images missing width/height."
+    }
+  ];
+  if (rt?.fpsEstimate !== void 0) {
+    checks.push({
+      id: "speed-fps",
+      label: "Live Frame Rate (Extension Sample)",
+      status: rt.fpsEstimate >= 55 ? "pass" : rt.fpsEstimate >= 40 ? "warn" : "fail",
+      value: `${Math.round(rt.fpsEstimate)} fps`,
+      target: "\u2265 55 fps",
+      detail: `Average frame ${rt.avgFrameMs?.toFixed(1) ?? "\u2014"}ms \xB7 p95 ${rt.p95FrameMs?.toFixed(1) ?? "\u2014"}ms \xB7 ${rt.droppedFrames ?? 0} dropped frame(s).`
+    });
+  }
+  const bottlenecks = [];
+  if (extra.renderBlockingScripts > 0) {
+    bottlenecks.push(
+      `${extra.renderBlockingScripts} synchronous <script> tag(s) in <head> delay initial paint \u2014 add defer or type="module".`
+    );
+  }
+  if (extra.renderBlockingStyles > 3) {
+    bottlenecks.push(
+      `${extra.renderBlockingStyles} blocking stylesheets in <head> \u2014 inline critical CSS and defer non-essential stylesheets.`
+    );
+  }
+  if (lcpMs > 2500) {
+    bottlenecks.push(
+      `LCP (${(lcpMs / 1e3).toFixed(2)}s) exceeds 2.5s \u2014 preload the hero image/font and compress large media.`
+    );
+  }
+  if (metrics.domNodes > 1200) {
+    bottlenecks.push(
+      `Large DOM tree (${metrics.domNodes} nodes) increases style recalculation and paint cost.`
+    );
+  }
+  if (inpOrTbtMs > 200) {
+    bottlenecks.push(
+      `${metricType} (${inpOrTbtMs}ms) indicates main-thread contention \u2014 split heavy JavaScript bundles and defer analytics.`
+    );
+  }
+  if (bottlenecks.length === 0) {
+    bottlenecks.push("No major rendering-speed bottlenecks detected in the captured profile.");
+  }
+  let score;
+  if (psi) {
+    score = clamp(psi.performanceScore);
+  } else {
+    const lcpPts = lcpMs <= 2e3 ? 30 : lcpMs <= 2500 ? 26 : lcpMs <= 4e3 ? 17 : 8;
+    const fcpPts = fcpMs <= 1400 ? 20 : fcpMs <= 1800 ? 17 : fcpMs <= 3e3 ? 11 : 5;
+    const tbtPts = inpOrTbtMs <= 150 ? 20 : inpOrTbtMs <= 300 ? 14 : inpOrTbtMs <= 600 ? 8 : 3;
+    const blockPts = extra.renderBlockingScripts === 0 ? 15 : extra.renderBlockingScripts === 1 ? 10 : extra.renderBlockingScripts === 2 ? 6 : 2;
+    const clsPts = cls <= 0.05 ? 15 : cls <= 0.1 ? 12 : cls <= 0.25 ? 7 : 2;
+    score = clamp(lcpPts + fcpPts + tbtPts + blockPts + clsPts);
+  }
+  const summary = source === "estimated" ? `Estimated rendering speed score ${score}/100 (LCP ~${(lcpMs / 1e3).toFixed(2)}s, ${extra.renderBlockingScripts} blocking head scripts). Add PAGESPEED_API_KEY or run the Chrome extension for live paint & FPS timings.` : `Measured rendering speed score ${score}/100 (LCP ${(lcpMs / 1e3).toFixed(2)}s, FCP ${(fcpMs / 1e3).toFixed(2)}s, ${metricType} ${inpOrTbtMs}ms).`;
+  return {
+    score,
+    grade: scoreToGrade(score),
+    source,
+    summary,
+    ttfbMs,
+    fcpMs,
+    lcpMs,
+    speedIndexMs,
+    inpOrTbtMs,
+    metricType,
+    cls,
+    fpsEstimate: rt?.fpsEstimate,
+    avgFrameMs: rt?.avgFrameMs,
+    p95FrameMs: rt?.p95FrameMs,
+    droppedFrames: rt?.droppedFrames,
+    longTaskCount,
+    longTaskTotalMs,
+    renderBlockingScripts: extra.renderBlockingScripts,
+    renderBlockingStyles: extra.renderBlockingStyles,
+    frameSamplesMs: rt?.frameSamplesMs ?? [],
+    timeline,
+    bottlenecks,
+    checks
+  };
+}
+function buildRenderingQualityReport(metrics, extra, pageSpeed, rendered) {
+  const source = rendered ? "measured" : pageSpeed?.source === "pagespeed" ? "mixed" : "estimated";
+  const imgDimRatio = extra.totalImages > 0 ? extra.imagesWithDimensions / extra.totalImages : 1;
+  const srcsetRatio = extra.totalImages > 0 ? (extra.imagesWithSrcset + extra.pictureElements) / extra.totalImages : 1;
+  const lazyRatio = extra.totalImages > 2 ? metrics.imagesLazyLoaded / extra.totalImages : 1;
+  const checks = [
+    {
+      id: "rq-img-dimensions",
+      label: "Intrinsic Image Dimensions (Reflow Guard)",
+      status: imgDimRatio >= 0.9 ? "pass" : imgDimRatio >= 0.5 ? "warn" : "fail",
+      value: extra.totalImages > 0 ? `${extra.imagesWithDimensions}/${extra.totalImages} sized` : "No <img> tags",
+      target: "100% explicit width/height",
+      detail: "Reserves layout space before images download, preventing visual jumps."
+    },
+    {
+      id: "rq-responsive-media",
+      label: "Responsive / High-DPI Media (srcset / picture)",
+      status: extra.totalImages === 0 || srcsetRatio >= 0.6 ? "pass" : srcsetRatio >= 0.25 ? "warn" : "fail",
+      value: extra.totalImages > 0 ? `${extra.imagesWithSrcset} srcset \xB7 ${extra.pictureElements} <picture>` : "N/A",
+      target: "\u2265 60% responsive assets",
+      detail: "Delivers sharp images at Retina/HiDPI without sending oversized bytes to mobile."
+    },
+    {
+      id: "rq-viewport",
+      label: "Responsive Viewport Scaling",
+      status: metrics.hasViewport ? "pass" : "fail",
+      value: metrics.hasViewport ? "Configured" : "Missing",
+      target: "width=device-width, initial-scale=1",
+      detail: "Prevents zoomed-out desktop layout rendering on mobile viewports."
+    },
+    {
+      id: "rq-typography",
+      label: "Typography Scale & Webfont Preloading",
+      status: metrics.h1Count === 1 && metrics.headingSkips === 0 ? "pass" : metrics.headingSkips <= 1 ? "warn" : "fail",
+      value: `${metrics.h1Count} H1 \xB7 ${metrics.headingSkips} skip(s) \xB7 ${extra.fontPreloads} preload`,
+      target: "1 H1 \xB7 0 hierarchy skips",
+      detail: rendered ? `${rendered.fontFamilies.length} font family/families sampled (body ${rendered.bodyFontSizePx ?? 16}px).` : "Consistent heading hierarchy reduces visual scanning friction."
+    },
+    {
+      id: "rq-contrast",
+      label: "Text Contrast & Color Discipline",
+      status: rendered ? rendered.lowContrastNodes === 0 ? "pass" : rendered.lowContrastNodes <= 4 ? "warn" : "fail" : "warn",
+      value: rendered ? `${rendered.lowContrastNodes} low-contrast \xB7 min ${rendered.minContrastRatio?.toFixed(2) ?? "\u2014"}:1` : "Needs extension capture",
+      target: "\u2265 4.5:1 body \xB7 0 violations",
+      detail: rendered ? `${rendered.paletteHexCount} distinct palette tones sampled across visible elements.` : "Use the Chrome extension to measure computed foreground/background contrast ratios."
+    },
+    {
+      id: "rq-tap-targets",
+      label: "Interactive Target Sizing",
+      status: rendered ? rendered.totalTapTargets === 0 || rendered.smallTapTargets / rendered.totalTapTargets <= 0.1 ? "pass" : rendered.smallTapTargets / rendered.totalTapTargets <= 0.25 ? "warn" : "fail" : "warn",
+      value: rendered ? `${rendered.smallTapTargets}/${rendered.totalTapTargets} under 40px` : "Needs extension capture",
+      target: "< 10% small targets",
+      detail: "Ensures crisp touch ergonomics without accidental mis-taps."
+    }
+  ];
+  let earned = 0;
+  let total = 0;
+  const add = (weight, ratio) => {
+    total += weight;
+    earned += weight * Math.max(0, Math.min(1, ratio));
+  };
+  add(20, imgDimRatio);
+  add(15, extra.totalImages === 0 ? 1 : Math.max(0.3, srcsetRatio));
+  add(10, lazyRatio);
+  add(15, metrics.hasViewport ? 1 : 0);
+  add(15, metrics.h1Count === 1 ? metrics.headingSkips === 0 ? 1 : 0.7 : 0.4);
+  if (rendered) {
+    add(
+      15,
+      rendered.lowContrastNodes === 0 ? 1 : rendered.lowContrastNodes <= 4 ? 0.65 : 0.25
+    );
+    add(
+      10,
+      rendered.totalTapTargets > 0 ? 1 - rendered.smallTapTargets / rendered.totalTapTargets : 1
+    );
+  } else {
+    add(10, extra.cssCustomPropsCount >= 4 ? 0.85 : 0.65);
+    add(15, extra.hasColorSchemeMeta ? 0.9 : 0.72);
+  }
+  const score = clamp(earned / total * 100);
+  const summary = source === "measured" ? `Visual rendering quality scored ${score}/100 from computed styles, contrast sampling, image geometry, and tap-target measurements.` : `Structural rendering quality scored ${score}/100 from image dimensions, responsive media hints, typography hierarchy, and viewport tags. Capture via Chrome extension for computed contrast & palette scoring.`;
+  return {
+    score,
+    grade: scoreToGrade(score),
+    source,
+    summary,
+    checks,
+    assetStats: {
+      totalImages: extra.totalImages,
+      imagesWithDimensions: extra.imagesWithDimensions,
+      imagesWithSrcset: extra.imagesWithSrcset,
+      pictureElements: extra.pictureElements,
+      lazyImages: metrics.imagesLazyLoaded,
+      inlineSvgs: extra.inlineSvgs,
+      fontPreloads: extra.fontPreloads,
+      cssCustomPropsCount: extra.cssCustomPropsCount,
+      hasColorSchemeMeta: extra.hasColorSchemeMeta,
+      paletteCount: rendered?.paletteHexCount,
+      fontFamilyCount: rendered?.fontFamilies.length,
+      minContrastRatio: rendered?.minContrastRatio,
+      lowContrastNodes: rendered?.lowContrastNodes,
+      smallTapTargets: rendered?.smallTapTargets,
+      totalTapTargets: rendered?.totalTapTargets
+    }
+  };
+}
+function buildMemoryConsumptionReport(metrics, extra, pageSpeed, rendered) {
+  const mem = rendered?.memoryTelemetry;
+  const hasRealHeap = Boolean(mem?.source === "chromium-performance-memory" && typeof mem.usedJsHeapMb === "number");
+  const domBytes = metrics.domNodes * 1850 + metrics.maxDomDepth * 800;
+  const psiTotalKb = pageSpeed?.mobile?.totalByteWeightKb ?? pageSpeed?.desktop?.totalByteWeightKb;
+  const scriptBytes = extra.inlineScriptBytes * 6 + metrics.externalScripts * (psiTotalKb ? Math.min(25e5, psiTotalKb * 1024 / Math.max(2, metrics.externalScripts) * 1.9) : 95e4) + 65e4;
+  const styleBytes = extra.inlineStyleBytes * 4 + metrics.stylesheetCount * 22e4 + (mem?.styleRuleCount ?? 0) * 180;
+  const unmeasuredImages = Math.max(0, extra.totalImages - extra.imagesWithDimensions);
+  const imageBitmapBytes = extra.declaredImagePixels * 4 + unmeasuredImages * 640 * 480 * 4 + extra.inlineSvgs * 14e3;
+  const embedBytes = extra.canvasCount * 45e5 + extra.iframeCount * 14e6 + extra.videoCount * 12e6;
+  const totalEstimatedBytes = domBytes + scriptBytes + styleBytes + imageBitmapBytes + embedBytes;
+  const estimatedTotalMb = Number(roundMb(totalEstimatedBytes).toFixed(1));
+  const segments = [
+    {
+      id: "dom",
+      label: "DOM Tree & Layout",
+      bytes: domBytes,
+      detail: `${metrics.domNodes} nodes (max depth ${metrics.maxDomDepth})`
+    },
+    {
+      id: "scripts",
+      label: "JavaScript Runtime",
+      bytes: scriptBytes,
+      detail: `${metrics.externalScripts} external + ${(extra.inlineScriptBytes / 1024).toFixed(1)} KB inline scripts`
+    },
+    {
+      id: "styles",
+      label: "CSSOM & Stylesheets",
+      bytes: styleBytes,
+      detail: `${metrics.stylesheetCount} stylesheet(s) + ${(extra.inlineStyleBytes / 1024).toFixed(1)} KB inline CSS`
+    },
+    {
+      id: "media",
+      label: "Decoded Images & SVGs",
+      bytes: imageBitmapBytes,
+      detail: `${extra.totalImages} image(s) \xB7 ${extra.inlineSvgs} inline SVG(s)`
+    },
+    {
+      id: "embeds",
+      label: "Canvas, Video & Iframes",
+      bytes: embedBytes,
+      detail: `${extra.canvasCount} canvas \xB7 ${extra.videoCount} video \xB7 ${extra.iframeCount} iframe(s)`
+    }
+  ];
+  const breakdown = segments.map((s) => ({
+    id: s.id,
+    label: s.label,
+    mb: roundMb(s.bytes),
+    sharePct: Math.round(s.bytes / Math.max(1, totalEstimatedBytes) * 100),
+    detail: s.detail
+  }));
+  const effectiveMb = hasRealHeap && mem?.usedJsHeapMb ? mem.usedJsHeapMb : estimatedTotalMb;
+  const pressureLevel = effectiveMb <= 35 ? "Low" : effectiveMb <= 75 ? "Moderate" : effectiveMb <= 140 ? "High" : "Critical";
+  const heavyDrivers = [];
+  if (extra.iframeCount > 0) {
+    heavyDrivers.push(`${extra.iframeCount} embedded <iframe> context(s) allocate separate browsing processes.`);
+  }
+  if (extra.canvasCount > 0) {
+    heavyDrivers.push(`${extra.canvasCount} <canvas> element(s) consume GPU/CPU bitmap backing memory.`);
+  }
+  if (extra.totalImages >= 12) {
+    heavyDrivers.push(`${extra.totalImages} images can expand significantly in RAM once decoded as RGBA bitmaps.`);
+  }
+  if (metrics.domNodes > 1e3) {
+    heavyDrivers.push(`DOM tree contains ${metrics.domNodes} nodes (depth ${metrics.maxDomDepth}), raising layout memory.`);
+  }
+  if (metrics.externalScripts > 10) {
+    heavyDrivers.push(`${metrics.externalScripts} external scripts enlarge parsed bytecode and JS heap pressure.`);
+  }
+  if (heavyDrivers.length === 0) {
+    heavyDrivers.push("Lightweight DOM, media, and script footprint with no heavy memory outliers.");
+  }
+  const recommendations = [];
+  if (extra.totalImages > 4 && metrics.imagesLazyLoaded < extra.totalImages - 2) {
+    recommendations.push('Add loading="lazy" and decoding="async" to below-the-fold images.');
+  }
+  if (extra.iframeCount > 0) {
+    recommendations.push('Lazy-load third-party iframes using loading="lazy" or click-to-load facades.');
+  }
+  if (metrics.domNodes > 1e3) {
+    recommendations.push("Virtualize long feeds/tables and flatten deeply nested wrapper divs.");
+  }
+  if (metrics.externalScripts > 8) {
+    recommendations.push("Audit third-party scripts and code-split route bundles to trim JS heap usage.");
+  }
+  if (recommendations.length === 0) {
+    recommendations.push("Current page keeps DOM and decoded asset memory lean across desktop and mobile devices.");
+  }
+  const score = effectiveMb <= 20 ? 96 : effectiveMb <= 35 ? 88 : effectiveMb <= 60 ? 76 : effectiveMb <= 95 ? 62 : effectiveMb <= 140 ? 48 : 32;
+  const summary = hasRealHeap && mem?.usedJsHeapMb ? `Measured Chromium JS heap: ${mem.usedJsHeapMb.toFixed(1)} MB used (${mem.totalJsHeapMb?.toFixed(1) ?? "\u2014"} MB allocated), plus ${estimatedTotalMb.toFixed(1)} MB estimated total DOM & media footprint (${pressureLevel} pressure).` : `Estimated total page memory footprint: ${estimatedTotalMb.toFixed(1)} MB (${pressureLevel} pressure) modeled from ${metrics.domNodes} DOM nodes, ${extra.totalImages} images, and ${metrics.externalScripts} external scripts. Run the Chrome extension for live Chromium JS heap telemetry.`;
+  return {
+    score,
+    grade: scoreToGrade(score),
+    pressureLevel,
+    source: hasRealHeap ? "measured-heap" : "estimated-footprint",
+    summary,
+    usedJsHeapMb: mem?.usedJsHeapMb,
+    totalJsHeapMb: mem?.totalJsHeapMb,
+    jsHeapLimitMb: mem?.jsHeapLimitMb,
+    estimatedTotalMb,
+    domNodes: metrics.domNodes,
+    maxDomDepth: metrics.maxDomDepth,
+    breakdown,
+    heavyDrivers,
+    recommendations
+  };
+}
+function buildTechnicalDiagnostics(params) {
+  const extra = inspectExtraDomSignals(params.html);
+  return {
+    computedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    renderingSpeed: buildRenderingSpeedReport(
+      params.metrics,
+      extra,
+      params.pageSpeed,
+      params.renderedMetrics
+    ),
+    renderingQuality: buildRenderingQualityReport(
+      params.metrics,
+      extra,
+      params.pageSpeed,
+      params.renderedMetrics
+    ),
+    memory: buildMemoryConsumptionReport(
+      params.metrics,
+      extra,
+      params.pageSpeed,
+      params.renderedMetrics
+    ),
+    security: runPassiveSecurityAudit({
+      html: params.html,
+      targetUrl: params.targetUrl,
+      responseHeaders: params.responseHeaders,
+      setCookies: params.setCookies,
+      inputMode: params.inputMode
+    })
+  };
+}
 
 // server/errors.ts
 var AppHttpError = class extends Error {
@@ -774,8 +2387,17 @@ var AppHttpError = class extends Error {
     this.details = details;
   }
 };
-function badRequest(message, code = "INVALID_INPUT") {
-  return new AppHttpError(400, message, code);
+function badRequest(message, code = "INVALID_INPUT", details) {
+  return new AppHttpError(400, message, code, details);
+}
+function unauthorized(message = "Authentication required. Please sign in to continue.", code = "UNAUTHORIZED") {
+  return new AppHttpError(401, message, code);
+}
+function forbidden(message = "You do not have permission to perform this action.", code = "FORBIDDEN") {
+  return new AppHttpError(403, message, code);
+}
+function conflict(message, code = "CONFLICT") {
+  return new AppHttpError(409, message, code);
 }
 function unprocessableEntity(message, code = "UNSCORABLE_PAGE", details) {
   return new AppHttpError(422, message, code, details);
@@ -788,22 +2410,33 @@ function tooManyRequests(message, retryAfterSeconds) {
 function badGateway(message, code = "UPSTREAM_FAILURE") {
   return new AppHttpError(502, message, code);
 }
+function scrubSensitiveErrorText(input) {
+  if (!input) return "Unexpected server error.";
+  let cleaned = redactSecretsOnly(input);
+  cleaned = cleaned.replace(/\s+at\s+[^\n]+/g, "");
+  cleaned = cleaned.replace(/(?:\/[a-zA-Z0-9._-]+){2,}\.(?:ts|js|mjs|cjs|tsx|jsx)(?::\d+){0,2}/g, "[internal]");
+  cleaned = cleaned.replace(/\r?\n/g, " ").trim();
+  return cleaned.slice(0, 320) || "Unexpected server error.";
+}
 function toHttpErrorResponse(err) {
   if (err instanceof AppHttpError) {
     return {
       statusCode: err.statusCode,
       body: {
-        error: err.message,
+        error: scrubSensitiveErrorText(err.message),
         code: err.code,
         ...err.details ?? {}
       }
     };
   }
-  const message = err instanceof Error ? err.message : "Unexpected server error.";
+  const raw = err instanceof Error ? err.message : "";
+  if (raw) {
+    console.error("[api] Unhandled server error:", scrubSensitiveErrorText(raw));
+  }
   return {
     statusCode: 500,
     body: {
-      error: message,
+      error: "An unexpected server error occurred. Please try again shortly.",
       code: "INTERNAL_ERROR"
     }
   };
@@ -811,7 +2444,7 @@ function toHttpErrorResponse(err) {
 
 // server/gemini.ts
 import { GoogleGenAI } from "@google/genai";
-import crypto from "node:crypto";
+import crypto2 from "node:crypto";
 
 // server/originality.ts
 var ORIGINALITY_DISCLAIMER = "Heuristic estimate \u2014 not proof of plagiarism or AI authorship. Non-native phrasing, technical documentation, and legal templates can trigger false positives. Always review highlighted passages in context.";
@@ -951,15 +2584,17 @@ async function searchWebForMatches(text, excludeUrl) {
   } else {
     provider = "brave";
   }
-  const chunks = chunkTextForSearch(text, 3);
+  const safeText = redactSensitiveText(text);
+  const chunks = chunkTextForSearch(safeText, 3);
   if (chunks.length === 0) {
     return { provider, matches: [] };
   }
   const seenUrls = /* @__PURE__ */ new Set();
   const matches = [];
+  const chunkTimeoutMs = process.env.VERCEL === "1" ? 4e3 : 8e3;
   for (const chunk of chunks) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8e3);
+    const timer = setTimeout(() => controller.abort(), chunkTimeoutMs);
     try {
       let candidates = [];
       if (provider === "tavily") {
@@ -1060,7 +2695,7 @@ async function searchWebForMatches(text, excludeUrl) {
 }
 
 // server/scoring.ts
-function clamp(n, min = 0, max = 100) {
+function clamp2(n, min = 0, max = 100) {
   return Math.max(min, Math.min(max, Math.round(n)));
 }
 function ratioCheck(params) {
@@ -1081,7 +2716,7 @@ function ratioCheck(params) {
 function finalizePillar(id, name, shortName, checks, source, extraNote) {
   const totalWeight = checks.reduce((sum, c) => sum + c.weight, 0);
   const earned = checks.reduce((sum, c) => sum + c.pointsEarned, 0);
-  const score = totalWeight > 0 ? clamp(earned / totalWeight * 100) : 0;
+  const score = totalWeight > 0 ? clamp2(earned / totalWeight * 100) : 0;
   const breakdown = checks.map((c) => `${c.id}:${c.pointsEarned.toFixed(1)}/${c.weight}`).join(", ");
   const calculationNote = `v${SCORING_VERSION} weighted rubric (${source}): sum(${earned.toFixed(1)}) / ${totalWeight} \xD7 100 = ${score}. Checks [${breakdown}].${extraNote ? ` ${extraNote}` : ""}`;
   return {
@@ -1604,8 +3239,8 @@ function computeDeterministicOriginalityScore(params) {
   if (maxWebSimilarityPct >= 70) score -= 35;
   else if (maxWebSimilarityPct >= 45) score -= 22;
   else if (maxWebSimilarityPct >= 25) score -= 10;
-  const originalityScore = clamp(score, 5, 99);
-  const aiProbability = clamp(100 - originalityScore, 1, 95);
+  const originalityScore = clamp2(score, 5, 99);
+  const aiProbability = clamp2(100 - originalityScore, 1, 95);
   return { originalityScore, aiProbability };
 }
 function computeAllDeterministicScores(params) {
@@ -1615,7 +3250,7 @@ function computeAllDeterministicScores(params) {
   const aesthetics = scoreAesthetics(metrics, renderedMetrics);
   const performance = scorePerformance(metrics, pageSpeed);
   const accessibility = scoreAccessibility(metrics, axeViolations, renderedMetrics);
-  const overallScore = clamp(
+  const overallScore = clamp2(
     (uiux.score + practicality.score + aesthetics.score + performance.score + accessibility.score) / 5
   );
   const { originalityScore, aiProbability } = computeDeterministicOriginalityScore({
@@ -1717,12 +3352,15 @@ function formatGeminiError(err) {
       "GEMINI_RATE_LIMITED"
     );
   }
-  return badGateway(`Upstream AI commentary service failed: ${raw}`, "GEMINI_FAILURE");
+  return badGateway(
+    `Upstream AI commentary service failed: ${scrubSensitiveErrorText(raw)}`,
+    "GEMINI_FAILURE"
+  );
 }
-function clampPercent(value, fallback = 60) {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(0, Math.min(100, Math.round(n)));
+function certaintyToDeterministicConfidence(value) {
+  if (value === "high") return 85;
+  if (value === "low") return 35;
+  return 65;
 }
 function verdictFromOriginalityScore(score, clicheCount) {
   if (clicheCount >= 4 && score < 65) return "Possible Template-Heavy";
@@ -1783,11 +3421,14 @@ var WEBSITE_AUDIT_SCHEMA = {
                 type: "string",
                 enum: ["original", "generic", "ai-pattern", "boilerplate"]
               },
-              confidence: { type: "integer" },
+              certainty: {
+                type: "string",
+                enum: ["low", "medium", "high"]
+              },
               reason: { type: "string" },
               rewrite: { type: "string" }
             },
-            required: ["text", "flag", "confidence", "reason", "rewrite"]
+            required: ["text", "flag", "certainty", "reason", "rewrite"]
           }
         }
       },
@@ -1822,11 +3463,14 @@ var PLAGIARISM_SCHEMA = {
             type: "string",
             enum: ["original", "generic", "ai-pattern", "boilerplate"]
           },
-          confidence: { type: "integer" },
+          certainty: {
+            type: "string",
+            enum: ["low", "medium", "high"]
+          },
           reason: { type: "string" },
           rewrite: { type: "string" }
         },
-        required: ["text", "flag", "confidence", "reason", "rewrite"]
+        required: ["text", "flag", "certainty", "reason", "rewrite"]
       }
     }
   },
@@ -1997,10 +3641,10 @@ HEADINGS SAMPLE:
 ${metrics.headingsSample.length ? metrics.headingsSample.join("\n") : "(no headings found)"}
 
 VISIBLE TEXT EXCERPT (up to 12,000 chars):
-${metrics.extractedText.slice(0, 12e3) || "(little or no visible text)"}
+${redactSensitiveText(metrics.extractedText).slice(0, 12e3) || "(little or no visible text)"}
 
 HTML STRUCTURE EXCERPT (up to 10,000 chars):
-${htmlSnippet.slice(0, 1e4)}`;
+${redactSensitiveHtml(htmlSnippet).slice(0, 1e4)}`;
   const aiResult = await createJsonInteraction({
     systemInstruction,
     input: userPayload,
@@ -2054,7 +3698,7 @@ ${htmlSnippet.slice(0, 1e4)}`;
     id: `orig-s-${idx}`,
     text: s.text,
     flag: s.flag === "original" || s.flag === "generic" || s.flag === "ai-pattern" || s.flag === "boilerplate" ? s.flag : "generic",
-    confidence: clampPercent(s.confidence, 60),
+    confidence: certaintyToDeterministicConfidence(s.certainty),
     reason: s.reason,
     rewrite: s.rewrite
   }));
@@ -2063,13 +3707,13 @@ ${htmlSnippet.slice(0, 1e4)}`;
     metrics.extractedText
   );
   const createdAt = (/* @__PURE__ */ new Date()).toISOString();
-  const auditId = crypto.randomUUID();
+  const auditId = crypto2.randomUUID();
   const verdict = verdictFromOriginalityScore(
     scoreBundle.originalityScore,
     metrics.clicheHits.length
   );
   const originality = {
-    id: crypto.randomUUID(),
+    id: crypto2.randomUUID(),
     createdAt,
     sourceLabel: params.title || metrics.title || targetUrl || "Scanned Page",
     sourceUrl: targetUrl,
@@ -2157,7 +3801,7 @@ IMPORTANT: The originality heuristic score has already been computed determinist
 Rules:
 - Use probabilistic, hedged language ("likely", "possible", "suggests") and never claim AI authorship or plagiarism as proven fact.
 - Quote 6-14 sentences VERBATIM from TEXT TO INSPECT. Any sentence not found verbatim in the source text will be automatically dropped.
-- For each sentence, assign flag ('original', 'generic', 'ai-pattern', or 'boilerplate'), confidence (0-100), a short evidence-based reason, and a human-voiced rewrite suggestion.
+- For each sentence, assign flag ('original', 'generic', 'ai-pattern', or 'boilerplate'), certainty ('low', 'medium', or 'high' \u2014 never a number), a short evidence-based reason, and a human-voiced rewrite suggestion.
 - Provide 3-4 concise signal observations grounded in the supplied measurements.`;
   const userPayload = `SOURCE: ${params.sourceLabel || "Pasted Copy"}
 DETERMINISTIC ORIGINALITY SCORE: ${originalityScore}% (possible AI signal: ${aiProbability}%, label: ${verdict})
@@ -2171,7 +3815,7 @@ MEASURED TEXT SIGNALS:
 - Web passage matches: ${webMatches.length ? webMatches.map((m) => `${m.similarityPct}% (${m.matchedUrl})`).join(", ") : searchProvider === "none" ? "web search not configured" : "none"}
 
 TEXT TO INSPECT:
-${text.slice(0, 12e3)}`;
+${redactSensitiveText(text).slice(0, 12e3)}`;
   const aiResult = await createJsonInteraction({
     systemInstruction,
     input: userPayload,
@@ -2182,7 +3826,7 @@ ${text.slice(0, 12e3)}`;
     id: `plag-s-${idx}`,
     text: s.text,
     flag: s.flag === "original" || s.flag === "generic" || s.flag === "ai-pattern" || s.flag === "boilerplate" ? s.flag : "generic",
-    confidence: clampPercent(s.confidence, 60),
+    confidence: certaintyToDeterministicConfidence(s.certainty),
     reason: s.reason,
     rewrite: s.rewrite
   }));
@@ -2191,7 +3835,7 @@ ${text.slice(0, 12e3)}`;
     text
   );
   return {
-    id: crypto.randomUUID(),
+    id: crypto2.randomUUID(),
     createdAt: (/* @__PURE__ */ new Date()).toISOString(),
     sourceLabel: params.sourceLabel?.trim() || "Pasted Copy",
     sourceUrl: params.sourceUrl,
@@ -2239,12 +3883,18 @@ function parsePsiVitals(data) {
   const fcpMs = Math.round(
     field?.FIRST_CONTENTFUL_PAINT_MS?.percentile ?? audits["first-contentful-paint"]?.numericValue ?? 0
   );
+  const speedIndexRaw = audits["speed-index"]?.numericValue;
+  const ttfbRaw = audits["server-response-time"]?.numericValue;
+  const byteWeightRaw = audits["total-byte-weight"]?.numericValue;
   return {
     performanceScore: Math.round(rawScore * 100),
     lcpMs,
     cls,
     inpOrTbtMs,
     fcpMs,
+    speedIndexMs: typeof speedIndexRaw === "number" && Number.isFinite(speedIndexRaw) ? Math.round(speedIndexRaw) : void 0,
+    ttfbMs: typeof ttfbRaw === "number" && Number.isFinite(ttfbRaw) ? Math.round(ttfbRaw) : void 0,
+    totalByteWeightKb: typeof byteWeightRaw === "number" && Number.isFinite(byteWeightRaw) ? Math.round(byteWeightRaw / 1024) : void 0,
     metricType: hasFieldInp ? "INP" : "TBT",
     fetchedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
@@ -2304,10 +3954,11 @@ async function fetchPageSpeedMetrics(targetUrl, opts = {}) {
       note: "Estimated from HTML size and script counts because PAGESPEED_API_KEY is not configured."
     };
   }
+  const defaultTimeoutMs = process.env.VERCEL === "1" ? 7500 : 15e3;
   try {
     const [mobileResult, desktopResult] = await Promise.allSettled([
-      fetchStrategy(targetUrl, "mobile", apiKey, opts.timeoutMs ?? 15e3),
-      fetchStrategy(targetUrl, "desktop", apiKey, opts.timeoutMs ?? 15e3)
+      fetchStrategy(targetUrl, "mobile", apiKey, opts.timeoutMs ?? defaultTimeoutMs),
+      fetchStrategy(targetUrl, "desktop", apiKey, opts.timeoutMs ?? defaultTimeoutMs)
     ]);
     const mobile = mobileResult.status === "fulfilled" ? mobileResult.value : void 0;
     const desktop = desktopResult.status === "fulfilled" ? desktopResult.value : void 0;
@@ -2343,6 +3994,8 @@ async function fetchPageSpeedMetrics(targetUrl, opts = {}) {
 
 // server/security.ts
 import dns from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
 import net from "node:net";
 var BLOCKED_HOSTNAMES = /* @__PURE__ */ new Set([
   "localhost",
@@ -2350,7 +4003,8 @@ var BLOCKED_HOSTNAMES = /* @__PURE__ */ new Set([
   "ip6-localhost",
   "ip6-loopback",
   "metadata.google.internal",
-  "metadata.goog"
+  "metadata.goog",
+  "metadata"
 ]);
 function isPrivateIpv4(ip) {
   const parts = ip.split(".").map(Number);
@@ -2372,12 +4026,21 @@ function isPrivateIpv4(ip) {
 function isPrivateIpv6(ip) {
   const normalized = ip.toLowerCase();
   if (normalized === "::1" || normalized === "::") return true;
-  if (normalized.startsWith("fe80:")) return true;
+  if (normalized.startsWith("fe80:") || normalized.startsWith("fe9") || normalized.startsWith("fea") || normalized.startsWith("feb")) {
+    return true;
+  }
   if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true;
   if (normalized.startsWith("ff")) return true;
   if (normalized.startsWith("::ffff:")) {
-    const v4 = normalized.slice("::ffff:".length);
-    if (net.isIPv4(v4)) return isPrivateIpv4(v4);
+    const tail = normalized.slice("::ffff:".length);
+    if (net.isIPv4(tail)) return isPrivateIpv4(tail);
+    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
+    if (hexMatch) {
+      const high = parseInt(hexMatch[1], 16);
+      const low = parseInt(hexMatch[2], 16);
+      const dotted = `${high >> 8 & 255}.${high & 255}.${low >> 8 & 255}.${low & 255}`;
+      return isPrivateIpv4(dotted);
+    }
   }
   return false;
 }
@@ -2403,18 +4066,23 @@ async function assertSafeExternalUrl(rawUrl) {
     throw new Error("Addresses containing embedded credentials are not allowed.");
   }
   const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (BLOCKED_HOSTNAMES.has(hostname) || hostname.endsWith(".local") || hostname.endsWith(".internal") || hostname.endsWith(".localhost")) {
+  if (!hostname || BLOCKED_HOSTNAMES.has(hostname) || hostname.endsWith(".local") || hostname.endsWith(".internal") || hostname.endsWith(".localhost") || hostname.endsWith(".arpa")) {
     throw new Error("Local or private network addresses cannot be scanned from the server.");
   }
-  if (net.isIP(hostname)) {
+  const ipFamily = net.isIP(hostname);
+  if (ipFamily === 4 || ipFamily === 6) {
     if (isBlockedIp(hostname)) {
       throw new Error("Private or reserved IP addresses cannot be scanned.");
     }
-    return parsed;
+    return {
+      url: parsed,
+      pinnedAddress: hostname,
+      family: ipFamily
+    };
   }
   let records;
   try {
-    records = await dns.lookup(hostname, { all: true });
+    records = await dns.lookup(hostname, { all: true, verbatim: true });
   } catch {
     throw new Error(`Could not resolve domain "${hostname}". Check the URL or try pasting the page HTML.`);
   }
@@ -2426,7 +4094,137 @@ async function assertSafeExternalUrl(rawUrl) {
       throw new Error("This domain resolves to a private network address and cannot be scanned.");
     }
   }
-  return parsed;
+  const preferred = records.find((r) => r.family === 4) ?? records[0];
+  const family = preferred.family === 6 ? 6 : 4;
+  return {
+    url: parsed,
+    pinnedAddress: preferred.address,
+    family
+  };
+}
+function extractNodeHeaders(rawHeaders) {
+  const responseHeaders = {};
+  let setCookies = [];
+  for (const [key, value] of Object.entries(rawHeaders)) {
+    const lk = key.toLowerCase();
+    if (lk === "set-cookie") {
+      if (Array.isArray(value)) {
+        setCookies = value.slice(0, 20);
+      } else if (typeof value === "string") {
+        setCookies = [value];
+      }
+      continue;
+    }
+    if (typeof value === "string") {
+      responseHeaders[lk] = value.slice(0, 1e3);
+    } else if (Array.isArray(value)) {
+      responseHeaders[lk] = value.join(", ").slice(0, 1e3);
+    }
+  }
+  const location = typeof rawHeaders.location === "string" ? rawHeaders.location : void 0;
+  const contentType = (typeof rawHeaders["content-type"] === "string" ? rawHeaders["content-type"] : "").toLowerCase();
+  return { responseHeaders, setCookies, location, contentType };
+}
+function requestPinned(target, opts) {
+  return new Promise((resolve, reject) => {
+    const isHttps = target.url.protocol === "https:";
+    const transport = isHttps ? https : http;
+    const hostname = target.url.hostname.replace(/^\[|\]$/g, "");
+    const port = target.url.port ? Number(target.url.port) : isHttps ? 443 : 80;
+    const path2 = `${target.url.pathname || "/"}${target.url.search || ""}`;
+    let settled = false;
+    const done = (fn) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+    const pinnedLookup = (_host, options, callback) => {
+      const wantsAll = typeof options === "object" && options !== null && options.all === true;
+      if (wantsAll) {
+        callback(null, [{ address: target.pinnedAddress, family: target.family }]);
+      } else {
+        callback(null, target.pinnedAddress, target.family);
+      }
+    };
+    const req = transport.request(
+      {
+        protocol: target.url.protocol,
+        hostname,
+        port,
+        path: path2,
+        method: "GET",
+        lookup: pinnedLookup,
+        servername: isHttps && net.isIP(hostname) === 0 ? hostname : void 0,
+        headers: {
+          Host: target.url.host,
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          Accept: opts.accept,
+          "Accept-Language": "en-US,en;q=0.9",
+          "Accept-Encoding": "identity",
+          Connection: "close"
+        }
+      },
+      (res) => {
+        const statusCode = res.statusCode ?? 0;
+        if (statusCode >= 300 && statusCode < 400) {
+          res.resume();
+          done(() => resolve({ statusCode, headers: res.headers, body: Buffer.alloc(0) }));
+          return;
+        }
+        const chunks = [];
+        let received = 0;
+        res.on("data", (chunk) => {
+          if (received >= opts.maxBytes) {
+            res.destroy();
+            return;
+          }
+          const remaining = opts.maxBytes - received;
+          const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+          chunks.push(slice);
+          received += slice.length;
+          if (received >= opts.maxBytes) {
+            res.destroy();
+            done(
+              () => resolve({
+                statusCode,
+                headers: res.headers,
+                body: Buffer.concat(chunks)
+              })
+            );
+          }
+        });
+        res.on("end", () => {
+          done(
+            () => resolve({
+              statusCode,
+              headers: res.headers,
+              body: Buffer.concat(chunks)
+            })
+          );
+        });
+        res.on("close", () => {
+          done(
+            () => resolve({
+              statusCode,
+              headers: res.headers,
+              body: Buffer.concat(chunks)
+            })
+          );
+        });
+        res.on("error", (err) => {
+          done(() => reject(err));
+        });
+      }
+    );
+    const timer = setTimeout(() => {
+      req.destroy(new Error("TIMEOUT"));
+    }, opts.timeoutMs);
+    req.on("error", (err) => {
+      done(() => reject(err));
+    });
+    req.end();
+  });
 }
 async function safeFetchHtml(rawUrl, maxBytes = 2e6, timeoutMs = 12e3) {
   const result = await safeFetchText(rawUrl, {
@@ -2440,7 +4238,9 @@ async function safeFetchHtml(rawUrl, maxBytes = 2e6, timeoutMs = 12e3) {
     html: result.text,
     finalUrl: result.finalUrl,
     statusCode: result.statusCode,
-    fetchTimeMs: result.fetchTimeMs
+    fetchTimeMs: result.fetchTimeMs,
+    responseHeaders: result.responseHeaders,
+    setCookies: result.setCookies
   };
 }
 async function safeFetchText(rawUrl, opts = {}) {
@@ -2454,92 +4254,168 @@ async function safeFetchText(rawUrl, opts = {}) {
     "application/atom+xml",
     "application/octet-stream"
   ];
+  const accept = opts.accept ?? "application/xml,text/xml,text/plain;q=0.9,*/*;q=0.8";
   const start = Date.now();
-  let currentUrl = (await assertSafeExternalUrl(rawUrl)).toString();
+  let currentTarget = await assertSafeExternalUrl(rawUrl);
   for (let hop = 0; hop < 4; hop++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let response;
     try {
-      const response = await fetch(currentUrl, {
-        method: "GET",
-        redirect: "manual",
-        signal: controller.signal,
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-          Accept: opts.accept ?? "application/xml,text/xml,text/plain;q=0.9,*/*;q=0.8",
-          "Accept-Language": "en-US,en;q=0.9"
-        }
-      });
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get("location");
-        if (!location) {
-          throw new Error("The site returned an incomplete redirect.");
-        }
-        const nextUrl = new URL(location, currentUrl).toString();
-        currentUrl = (await assertSafeExternalUrl(nextUrl)).toString();
-        continue;
-      }
-      if (!response.ok) {
-        throw new Error(
-          `The site responded with HTTP ${response.status}. Try pasting the page HTML or uploading the file directly.`
-        );
-      }
-      const contentType = (response.headers.get("content-type") || "").toLowerCase();
-      if (contentType && !allowedContentTypes.some((allowed) => contentType.includes(allowed))) {
-        throw new Error(
-          opts.unexpectedTypeMessage ? opts.unexpectedTypeMessage(contentType) : `This link returned "${contentType}" instead of expected content.`
-        );
-      }
-      const reader = response.body?.getReader();
-      if (!reader) {
-        const text2 = await response.text();
-        return {
-          text: text2.slice(0, maxBytes),
-          finalUrl: currentUrl,
-          statusCode: response.status,
-          fetchTimeMs: Date.now() - start
-        };
-      }
-      const chunks = [];
-      let received = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          received += value.byteLength;
-          chunks.push(value);
-          if (received >= maxBytes) {
-            await reader.cancel();
-            break;
-          }
-        }
-      }
-      const merged = new Uint8Array(Math.min(received, maxBytes));
-      let offset = 0;
-      for (const chunk of chunks) {
-        const remaining = merged.length - offset;
-        if (remaining <= 0) break;
-        const slice = chunk.subarray(0, remaining);
-        merged.set(slice, offset);
-        offset += slice.byteLength;
-      }
-      const text = new TextDecoder("utf-8", { fatal: false }).decode(merged);
-      return {
-        text,
-        finalUrl: currentUrl,
-        statusCode: response.status,
-        fetchTimeMs: Date.now() - start
-      };
+      response = await requestPinned(currentTarget, { accept, maxBytes, timeoutMs });
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
+      if (err instanceof Error && err.message === "TIMEOUT") {
         throw new Error("The target website took too long to respond. Try pasting its HTML or text instead.");
       }
-      throw err;
-    } finally {
-      clearTimeout(timer);
+      throw new Error("Could not reach the target website securely.");
     }
+    const { responseHeaders, setCookies, location, contentType } = extractNodeHeaders(response.headers);
+    if (response.statusCode >= 300 && response.statusCode < 400) {
+      if (!location) {
+        throw new Error("The site returned an incomplete redirect.");
+      }
+      const nextUrl = new URL(location, currentTarget.url.toString()).toString();
+      currentTarget = await assertSafeExternalUrl(nextUrl);
+      continue;
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw new Error(
+        `The site responded with HTTP ${response.statusCode}. Try pasting the page HTML or uploading the file directly.`
+      );
+    }
+    if (contentType && !allowedContentTypes.some((allowed) => contentType.includes(allowed))) {
+      throw new Error(
+        opts.unexpectedTypeMessage ? opts.unexpectedTypeMessage(contentType) : `This link returned "${contentType}" instead of expected content.`
+      );
+    }
+    const text = new TextDecoder("utf-8", { fatal: false }).decode(response.body);
+    return {
+      text,
+      finalUrl: currentTarget.url.toString(),
+      statusCode: response.statusCode,
+      fetchTimeMs: Date.now() - start,
+      responseHeaders,
+      setCookies
+    };
   }
   throw new Error("Too many redirects while trying to reach that URL.");
+}
+
+// server/validation.ts
+import { z } from "zod";
+var safeString = (max) => z.string().trim().max(max);
+var optionalHttpUrl = z.string().trim().max(2048).refine(
+  (val) => {
+    if (!val) return true;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(val) && !/^https?:\/\//i.test(val)) {
+      return false;
+    }
+    const candidate = /^https?:\/\//i.test(val) ? val : `https://${val}`;
+    try {
+      const parsed = new URL(candidate);
+      return (parsed.protocol === "http:" || parsed.protocol === "https:") && Boolean(parsed.hostname);
+    } catch {
+      return false;
+    }
+  },
+  { message: "Must be a valid http or https URL." }
+).optional();
+var gradeRequestSchema = z.object({
+  mode: z.enum(["url", "html", "copy"]).default("url"),
+  url: optionalHttpUrl,
+  html: z.string().max(25e5).optional(),
+  text: z.string().max(2e5).optional(),
+  title: safeString(300).optional(),
+  source: z.enum(["web", "extension", "batch"]).optional(),
+  renderedMetrics: z.record(z.string(), z.unknown()).optional()
+}).strict().superRefine((data, ctx) => {
+  if (data.mode === "url" && !data.url) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["url"],
+      message: "Enter a website URL to scan."
+    });
+  }
+  if (data.mode === "html" && (!data.html || data.html.trim().length < 25)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["html"],
+      message: "Paste at least a small HTML page snippet to grade."
+    });
+  }
+  if (data.mode === "copy" && (!data.text || data.text.trim().length < 40)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["text"],
+      message: "Paste at least 40 characters of page copy to evaluate."
+    });
+  }
+});
+var plagiarismRequestSchema = z.object({
+  text: z.string().trim().min(40, "Paste at least 40 characters of text to analyze.").max(12e4),
+  sourceLabel: safeString(200).optional(),
+  sourceUrl: optionalHttpUrl,
+  source: z.enum(["web", "extension", "batch"]).optional()
+}).strict();
+var sitemapRequestSchema = z.object({
+  url: z.string().trim().max(2048).optional(),
+  xml: z.string().max(25e5).optional(),
+  source: safeString(140).optional(),
+  maxUrls: z.number().int().min(1).max(200).optional(),
+  limit: z.number().int().min(1).max(200).optional()
+}).strict().superRefine((data, ctx) => {
+  const hasXml = typeof data.xml === "string" && data.xml.trim().length > 0;
+  const hasUrl = typeof data.url === "string" && data.url.trim().length > 0;
+  if (!hasXml && !hasUrl) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["url"],
+      message: "Enter a sitemap URL or upload a sitemap.xml file."
+    });
+  }
+});
+var historyQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  type: z.enum(["all", "full", "originality"]).default("all"),
+  url: optionalHttpUrl
+});
+var trendsQuerySchema = z.object({
+  url: z.string().trim().min(3, 'Query parameter "url" is required.').max(2048),
+  scoringVersion: safeString(40).optional()
+});
+var authSetupSchema = z.object({
+  orgId: z.string().trim().min(2).max(64).regex(/^[a-z0-9][a-z0-9_-]*$/i, "Organization ID may only contain letters, numbers, hyphens, and underscores.").default("default"),
+  email: z.string().trim().email("Please enter a valid work email address.").max(254),
+  password: z.string().min(12, "Use a strong password of at least 12 characters.").max(128)
+}).strict();
+var authLoginSchema = z.object({
+  email: z.string().trim().email("Please enter a valid email address.").max(254),
+  password: z.string().min(1, "Password is required.").max(128)
+}).strict();
+var authRegisterSchema = z.object({
+  email: z.string().trim().email("Please enter a valid email address.").max(254),
+  password: z.string().min(12, "Password must be at least 12 characters.").max(128),
+  role: z.enum(["member", "admin"]).default("member")
+}).strict();
+var retentionRequestSchema = z.object({
+  retentionDays: z.number().int().min(1).max(3650).optional()
+}).strict();
+var auditLogQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50)
+});
+function parseOrThrow(schema, input) {
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    const fields = result.error.issues.slice(0, 6).map((issue) => ({
+      path: issue.path.join(".") || "body",
+      message: issue.message
+    }));
+    const first = fields[0];
+    throw badRequest(
+      first ? `Invalid input (${first.path}): ${first.message}` : "Invalid request payload.",
+      "VALIDATION_ERROR",
+      { fields }
+    );
+  }
+  return result.data;
 }
 
 // server/auditPipeline.ts
@@ -2554,11 +4430,11 @@ function sanitizeAxeViolations(raw) {
     id: typeof item.id === "string" ? item.id.slice(0, 80) : "axe-rule",
     impact: typeof item.impact === "string" ? item.impact.slice(0, 24) : "moderate",
     wcagTags: Array.isArray(item.wcagTags) ? item.wcagTags.map((t) => String(t).slice(0, 40)).slice(0, 6) : ["wcag-general"],
-    description: typeof item.description === "string" ? item.description.slice(0, 400) : "",
-    help: typeof item.help === "string" ? item.help.slice(0, 200) : "Accessibility rule issue",
+    description: typeof item.description === "string" ? redactSensitiveText(item.description.slice(0, 400)) : "",
+    help: typeof item.help === "string" ? redactSensitiveText(item.help.slice(0, 200)) : "Accessibility rule issue",
     helpUrl: typeof item.helpUrl === "string" && /^https?:\/\//i.test(item.helpUrl) ? item.helpUrl.slice(0, 300) : "https://dequeuniversity.com/rules/axe/",
     selectors: Array.isArray(item.selectors) ? item.selectors.map((s) => String(s).slice(0, 140)).slice(0, 6) : [],
-    fix: typeof item.fix === "string" ? item.fix.slice(0, 300) : "Inspect element and remediate rule."
+    fix: typeof item.fix === "string" ? redactSensitiveText(item.fix.slice(0, 300)) : "Inspect element and remediate rule."
   }));
 }
 function sanitizeRenderedMetrics(raw) {
@@ -2576,6 +4452,37 @@ function sanitizeRenderedMetrics(raw) {
   if (typeof obj.screenshotDataUrl === "string" && /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(obj.screenshotDataUrl.trim()) && obj.screenshotDataUrl.length <= 14e5) {
     screenshotDataUrl = obj.screenshotDataUrl.trim();
   }
+  const rawRt = obj.runtimeTiming && typeof obj.runtimeTiming === "object" ? obj.runtimeTiming : void 0;
+  const runtimeTiming = rawRt ? {
+    ttfbMs: sanitizeNumber(rawRt.ttfbMs, 0, 12e4),
+    domInteractiveMs: sanitizeNumber(rawRt.domInteractiveMs, 0, 12e4),
+    domContentLoadedMs: sanitizeNumber(rawRt.domContentLoadedMs, 0, 12e4),
+    loadEventMs: sanitizeNumber(rawRt.loadEventMs, 0, 12e4),
+    firstPaintMs: sanitizeNumber(rawRt.firstPaintMs, 0, 12e4),
+    fcpMs: sanitizeNumber(rawRt.fcpMs, 0, 12e4),
+    lcpMs: sanitizeNumber(rawRt.lcpMs, 0, 12e4),
+    cls: sanitizeNumber(rawRt.cls, 0, 10),
+    fpsEstimate: sanitizeNumber(rawRt.fpsEstimate, 1, 240),
+    avgFrameMs: sanitizeNumber(rawRt.avgFrameMs, 1, 1e3),
+    p95FrameMs: sanitizeNumber(rawRt.p95FrameMs, 1, 2e3),
+    droppedFrames: sanitizeNumber(rawRt.droppedFrames, 0, 1e3),
+    longTaskCount: sanitizeNumber(rawRt.longTaskCount, 0, 1e3),
+    longTaskTotalMs: sanitizeNumber(rawRt.longTaskTotalMs, 0, 12e4),
+    transferSizeKb: sanitizeNumber(rawRt.transferSizeKb, 0, 2e5),
+    frameSamplesMs: Array.isArray(rawRt.frameSamplesMs) ? rawRt.frameSamplesMs.map((n) => sanitizeNumber(n, 0, 1e3)).filter((n) => typeof n === "number").slice(0, 60) : void 0
+  } : void 0;
+  const rawMem = obj.memoryTelemetry && typeof obj.memoryTelemetry === "object" ? obj.memoryTelemetry : void 0;
+  const memoryTelemetry = rawMem ? {
+    usedJsHeapMb: sanitizeNumber(rawMem.usedJsHeapMb, 0, 16384),
+    totalJsHeapMb: sanitizeNumber(rawMem.totalJsHeapMb, 0, 16384),
+    jsHeapLimitMb: sanitizeNumber(rawMem.jsHeapLimitMb, 0, 32768),
+    styleRuleCount: sanitizeNumber(rawMem.styleRuleCount, 0, 2e5),
+    decodedImageCount: sanitizeNumber(rawMem.decodedImageCount, 0, 5e3),
+    canvasCount: sanitizeNumber(rawMem.canvasCount, 0, 500),
+    iframeCount: sanitizeNumber(rawMem.iframeCount, 0, 500),
+    svgCount: sanitizeNumber(rawMem.svgCount, 0, 5e3),
+    source: rawMem.source === "chromium-performance-memory" ? "chromium-performance-memory" : "dom-only"
+  } : void 0;
   return {
     fontFamilies,
     fontSizesPx,
@@ -2591,60 +4498,59 @@ function sanitizeRenderedMetrics(raw) {
     viewportWidth: Math.round(sanitizeNumber(obj.viewportWidth, 200, 7680) ?? 1280),
     viewportHeight: sanitizeNumber(obj.viewportHeight, 200, 4320),
     screenshotDataUrl,
-    axeViolations: sanitizeAxeViolations(obj.axeViolations)
+    axeViolations: sanitizeAxeViolations(obj.axeViolations),
+    runtimeTiming,
+    memoryTelemetry
   };
 }
-async function executeGradePipeline(body) {
-  const mode = body.mode === "html" || body.mode === "copy" ? body.mode : "url";
-  const source = body.source === "extension" || body.source === "batch" ? body.source : "web";
+async function executeGradePipeline(rawBody, session) {
+  const body = parseOrThrow(gradeRequestSchema, rawBody);
+  const mode = body.mode;
+  const source = body.source ?? "web";
   let html = "";
   let targetUrl;
-  const title = typeof body.title === "string" ? body.title.trim().slice(0, 140) : void 0;
+  const title = body.title ? redactSensitiveText(body.title.slice(0, 140)) : void 0;
   let fetchTimeMs = 0;
   let statusCode;
+  let responseHeaders;
+  let setCookies;
   const renderedMetrics = sanitizeRenderedMetrics(body.renderedMetrics);
   if (mode === "url") {
-    const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
-    if (!rawUrl) {
-      throw badRequest("Enter a website URL to scan.");
-    }
+    const rawUrl = body.url || "";
     try {
       const fetched = await safeFetchHtml(rawUrl);
-      html = fetched.html;
-      targetUrl = fetched.finalUrl;
+      html = redactSensitiveHtml(fetched.html);
+      targetUrl = redactUrlSecrets(fetched.finalUrl);
       fetchTimeMs = fetched.fetchTimeMs;
       statusCode = fetched.statusCode;
+      responseHeaders = fetched.responseHeaders;
+      setCookies = fetched.setCookies;
     } catch (err) {
-      throw badRequest(
+      throw unprocessableEntity(
         err instanceof Error ? err.message : "Unable to fetch the provided URL.",
         "URL_FETCH_FAILED"
       );
     }
   } else if (mode === "html") {
-    const rawHtml = typeof body.html === "string" ? body.html : "";
-    if (rawHtml.trim().length < 25) {
-      throw badRequest("Paste at least a small HTML page snippet to grade.");
-    }
-    html = rawHtml.slice(0, 5e5);
-    if (typeof body.url === "string" && /^https?:\/\//i.test(body.url.trim())) {
-      targetUrl = body.url.trim();
+    html = redactSensitiveHtml((body.html || "").slice(0, 5e5));
+    if (body.url && /^https?:\/\//i.test(body.url)) {
+      targetUrl = redactUrlSecrets(body.url);
     }
   } else {
-    const rawText = typeof body.text === "string" ? body.text.trim() : "";
-    if (rawText.length < 40) {
-      throw badRequest("Paste at least 40 characters of page copy to evaluate.");
-    }
+    const safeRawText = redactSensitiveText((body.text || "").trim());
     const safeTitle = (title || "Pasted Copy Snapshot").replace(/[<>&"]/g, "").slice(0, 120);
-    const safeParagraphs = rawText.slice(0, 16e3).split(/\n+/).map((p) => `<p>${p.replace(/[<>&]/g, "")}</p>`).join("\n");
+    const safeParagraphs = safeRawText.slice(0, 16e3).split(/\n+/).map((p) => `<p>${p.replace(/[<>&]/g, "")}</p>`).join("\n");
     html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title></head><body><main><h1>${safeTitle}</h1>${safeParagraphs}</main></body></html>`;
   }
   const metrics = extractPageMetrics(html, fetchTimeMs, statusCode, title || targetUrl, targetUrl);
-  if (metrics.isSpaShell && !renderedMetrics) {
+  const safeExtractedText = redactSensitiveText(metrics.extractedText);
+  const safeMetrics = { ...metrics, extractedText: safeExtractedText };
+  if (safeMetrics.isSpaShell && !renderedMetrics) {
     const payload = {
       status: "needs-rendering",
       url: targetUrl,
-      title: metrics.title,
-      wordCount: metrics.wordCount,
+      title: safeMetrics.title,
+      wordCount: safeMetrics.wordCount,
       scoringVersion: SCORING_VERSION,
       message: "This URL returned a client-rendered app shell with under 15 visible words, so PageLens did not score it.",
       recommendation: "Install and run the PageLens Chrome Extension on the open tab to capture the rendered DOM, computed styles, contrast, and screenshot."
@@ -2657,15 +4563,15 @@ async function executeGradePipeline(body) {
       note: "Local HTML/copy snapshot \u2014 no public URL provided for PageSpeed Insights."
     }),
     runAxeOnHtml(html, { includeColorContrast: false }),
-    metrics.wordCount >= 25 ? searchWebForMatches(metrics.extractedText, targetUrl) : Promise.resolve({ provider: "none", matches: [] })
+    safeMetrics.wordCount >= 25 ? searchWebForMatches(safeExtractedText, targetUrl) : Promise.resolve({ provider: "none", matches: [] })
   ]);
   const axeViolations = mergeAxeViolations(serverAxeViolations, renderedMetrics?.axeViolations);
   const audit = await runWebsiteAuditWithGemini({
     inputMode: mode,
     targetUrl,
     title,
-    metrics,
-    htmlSnippet: html.slice(0, 1e4),
+    metrics: safeMetrics,
+    htmlSnippet: redactSensitiveHtml(html.slice(0, 1e4)),
     pageSpeed,
     axeViolations,
     renderedMetrics,
@@ -2673,39 +4579,391 @@ async function executeGradePipeline(body) {
     searchProvider: webSearch.provider,
     source
   });
-  await saveAuditRecord(audit);
+  const diagnostics = buildTechnicalDiagnostics({
+    html,
+    inputMode: mode,
+    targetUrl,
+    metrics: safeMetrics,
+    pageSpeed,
+    renderedMetrics,
+    responseHeaders,
+    setCookies
+  });
+  audit.diagnostics = diagnostics;
+  if (session) {
+    await saveAuditRecord(audit, session.orgId);
+    await recordAuditEvent({
+      orgId: session.orgId,
+      actor: session.email,
+      action: "audit.created",
+      target: targetUrl || audit.title,
+      metadata: {
+        auditId: audit.id,
+        mode,
+        source,
+        overallScore: audit.overallScore
+      }
+    });
+  }
   return audit;
 }
-async function executePlagiarismPipeline(body) {
-  const text = typeof body.text === "string" ? body.text.trim() : "";
-  if (text.length < 40) {
-    throw badRequest("Paste at least 40 characters of text to analyze.");
-  }
-  const sourceLabel = typeof body.sourceLabel === "string" ? body.sourceLabel.trim().slice(0, 120) : void 0;
-  const sourceUrl = typeof body.sourceUrl === "string" && /^https?:\/\//i.test(body.sourceUrl.trim()) ? body.sourceUrl.trim() : void 0;
+async function executePlagiarismPipeline(rawBody, session) {
+  const body = parseOrThrow(plagiarismRequestSchema, rawBody);
+  const redactedText = redactSensitiveText(body.text);
+  const sourceLabel = body.sourceLabel ? redactSensitiveText(body.sourceLabel.slice(0, 120)) : void 0;
+  const sourceUrl = body.sourceUrl && /^https?:\/\//i.test(body.sourceUrl) ? redactUrlSecrets(body.sourceUrl) : void 0;
   const source = body.source === "extension" ? "extension" : "web";
-  const stats = analyzeTextSignals(text);
-  const webSearch = stats.wordCount >= 20 ? await searchWebForMatches(text, sourceUrl) : { provider: "none", matches: [] };
+  const stats = analyzeTextSignals(redactedText);
+  const webSearch = stats.wordCount >= 20 ? await searchWebForMatches(redactedText, sourceUrl) : { provider: "none", matches: [] };
   const report = await runPlagiarismAuditWithGemini({
-    text: text.slice(0, 16e3),
+    text: redactedText.slice(0, 16e3),
     sourceLabel,
     sourceUrl,
     stats,
     webMatches: webSearch.matches,
     searchProvider: webSearch.provider
   });
-  const record = {
-    id: report.id,
-    type: "originality",
-    scoringVersion: SCORING_VERSION,
-    createdAt: report.createdAt,
-    targetUrl: report.sourceUrl,
-    title: report.sourceLabel,
-    originality: report,
-    source
-  };
-  await saveAuditRecord(record);
+  if (session) {
+    const record = {
+      id: report.id,
+      type: "originality",
+      scoringVersion: SCORING_VERSION,
+      createdAt: report.createdAt,
+      targetUrl: report.sourceUrl,
+      title: report.sourceLabel,
+      originality: report,
+      source
+    };
+    await saveAuditRecord(record, session.orgId);
+    await recordAuditEvent({
+      orgId: session.orgId,
+      actor: session.email,
+      action: "originality.created",
+      target: sourceUrl || sourceLabel || "copy-check",
+      metadata: {
+        reportId: report.id,
+        source,
+        originalityScore: report.originalityScore
+      }
+    });
+  }
   return report;
+}
+
+// server/auth.ts
+import crypto3 from "node:crypto";
+var SESSION_TTL_SECONDS = 12 * 60 * 60;
+var secretGlobalKey = "__pagelens_ephemeral_session_secret__";
+var revokedGlobalKey = "__pagelens_revoked_jtis__";
+var g2 = globalThis;
+function getSessionSecret() {
+  const configured = process.env.PAGELENS_SESSION_SECRET?.trim();
+  if (configured && configured.length >= 16) return configured;
+  if (!g2[secretGlobalKey]) {
+    g2[secretGlobalKey] = crypto3.randomBytes(32).toString("hex");
+  }
+  return g2[secretGlobalKey];
+}
+function getRevokedJtis() {
+  if (!g2[revokedGlobalKey]) {
+    g2[revokedGlobalKey] = /* @__PURE__ */ new Map();
+  }
+  return g2[revokedGlobalKey];
+}
+function pruneRevokedJtis() {
+  const nowSec = Math.floor(Date.now() / 1e3);
+  const map = getRevokedJtis();
+  for (const [jti, exp] of map.entries()) {
+    if (exp <= nowSec) map.delete(jti);
+  }
+}
+function hashPassword(password) {
+  const salt = crypto3.randomBytes(16).toString("hex");
+  const derived = crypto3.scryptSync(password, salt, 64).toString("hex");
+  return `scrypt$${salt}$${derived}`;
+}
+function verifyPassword(password, storedHash) {
+  const parts = storedHash.split("$");
+  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
+  const [, salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+  try {
+    const derived = crypto3.scryptSync(password, salt, 64);
+    const expected = Buffer.from(expectedHex, "hex");
+    if (derived.length !== expected.length) return false;
+    return crypto3.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+function safeEqualStrings(a, b) {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto3.timingSafeEqual(bufA, bufB);
+}
+function getEnvAdminConfig() {
+  const email = process.env.PAGELENS_ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.PAGELENS_ADMIN_PASSWORD;
+  if (!email || !password || password.length < 8) return null;
+  const orgId = (process.env.PAGELENS_ORG_ID?.trim() || "default").replace(/[^a-zA-Z0-9_-]/g, "");
+  return { orgId: orgId || "default", email, password };
+}
+function base64UrlEncode(input) {
+  return Buffer.from(input).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+function base64UrlDecode(input) {
+  const padded = input.replace(/-/g, "+").replace(/_/g, "/");
+  const padLen = (4 - padded.length % 4) % 4;
+  return Buffer.from(padded + "=".repeat(padLen), "base64");
+}
+function signPayload(encodedPayload) {
+  return base64UrlEncode(
+    crypto3.createHmac("sha256", getSessionSecret()).update(encodedPayload).digest()
+  );
+}
+function issueSessionToken(params) {
+  const nowSec = Math.floor(Date.now() / 1e3);
+  const payload = {
+    sub: params.userId,
+    email: params.email.toLowerCase(),
+    orgId: params.orgId,
+    role: params.role,
+    jti: crypto3.randomUUID(),
+    iat: nowSec,
+    exp: nowSec + SESSION_TTL_SECONDS
+  };
+  const encoded = base64UrlEncode(JSON.stringify(payload));
+  const signature = signPayload(encoded);
+  return {
+    token: `${encoded}.${signature}`,
+    session: {
+      userId: payload.sub,
+      email: payload.email,
+      orgId: payload.orgId,
+      role: payload.role,
+      jti: payload.jti,
+      exp: payload.exp,
+      provider: "local"
+    }
+  };
+}
+function verifyLocalToken(token) {
+  const dotIdx = token.indexOf(".");
+  if (dotIdx <= 0) return null;
+  const encoded = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  if (!encoded || !sig || sig.includes(".")) return null;
+  const expectedSig = signPayload(encoded);
+  if (!safeEqualStrings(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(base64UrlDecode(encoded).toString("utf8"));
+    if (!parsed.sub || !parsed.email || !parsed.orgId || !parsed.jti || !parsed.exp) {
+      return null;
+    }
+    const nowSec = Math.floor(Date.now() / 1e3);
+    if (parsed.exp <= nowSec) return null;
+    if (getRevokedJtis().has(parsed.jti)) return null;
+    return {
+      userId: parsed.sub,
+      email: parsed.email,
+      orgId: parsed.orgId,
+      role: parsed.role === "admin" ? "admin" : "member",
+      jti: parsed.jti,
+      exp: parsed.exp,
+      provider: "local"
+    };
+  } catch {
+    return null;
+  }
+}
+async function verifySupabaseJwt(token) {
+  const cfg = getSupabaseConfig();
+  if (!cfg) return null;
+  if (token.split(".").length !== 3) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5e3);
+  try {
+    const res = await fetch(`${cfg.url}/auth/v1/user`, {
+      method: "GET",
+      signal: controller.signal,
+      headers: {
+        apikey: cfg.key,
+        Authorization: `Bearer ${token}`
+      }
+    });
+    if (!res.ok) return null;
+    const user = await res.json();
+    if (!user.id || !user.email) return null;
+    const orgId = typeof user.app_metadata?.org_id === "string" && user.app_metadata.org_id.trim() ? user.app_metadata.org_id.trim() : null;
+    if (!orgId) {
+      return null;
+    }
+    return {
+      userId: user.id,
+      email: user.email.toLowerCase(),
+      orgId,
+      role: user.app_metadata?.role === "admin" ? "admin" : "member",
+      jti: `sb:${user.id}`,
+      exp: Math.floor(Date.now() / 1e3) + 3600,
+      provider: "supabase"
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function extractBearerToken(headers) {
+  const raw = headers.authorization ?? headers.Authorization;
+  const header = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof header !== "string") return null;
+  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  return match ? match[1] : null;
+}
+async function getSessionFromRequest(req) {
+  const token = extractBearerToken(req.headers ?? {});
+  if (!token) return null;
+  const localSession = verifyLocalToken(token);
+  if (localSession) return localSession;
+  return verifySupabaseJwt(token);
+}
+async function requireAuthSession(req) {
+  const session = await getSessionFromRequest(req);
+  if (!session) {
+    throw unauthorized("Sign in required to access organization records.");
+  }
+  return session;
+}
+async function requireAdminSession(req) {
+  const session = await requireAuthSession(req);
+  if (session.role !== "admin") {
+    throw forbidden("Organization admin permission is required for this action.");
+  }
+  return session;
+}
+async function getAuthStatus(req) {
+  const session = await getSessionFromRequest(req);
+  const envAdmin = getEnvAdminConfig();
+  const accountCount = envAdmin ? 1 : await countOrgAccounts();
+  return {
+    authenticated: Boolean(session),
+    setupRequired: !envAdmin && accountCount === 0,
+    session: session ? {
+      email: session.email,
+      orgId: session.orgId,
+      role: session.role,
+      expiresAt: new Date(session.exp * 1e3).toISOString()
+    } : null
+  };
+}
+async function setupInitialOrgAdmin(params) {
+  if (getEnvAdminConfig()) {
+    throw conflict(
+      "Organization admin is already configured via server environment variables.",
+      "SETUP_LOCKED"
+    );
+  }
+  const existingCount = await countOrgAccounts();
+  if (existingCount > 0) {
+    throw conflict(
+      "Initial organization setup has already been completed. Please sign in.",
+      "SETUP_LOCKED"
+    );
+  }
+  const account = {
+    id: crypto3.randomUUID(),
+    orgId: params.orgId.trim(),
+    email: params.email.trim().toLowerCase(),
+    passwordHash: hashPassword(params.password),
+    role: "admin",
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  await createOrgAccount(account);
+  const issued = issueSessionToken({
+    userId: account.id,
+    email: account.email,
+    orgId: account.orgId,
+    role: account.role
+  });
+  await recordAuditEvent({
+    orgId: account.orgId,
+    actor: account.email,
+    action: "auth.org_initialized",
+    target: account.orgId
+  });
+  return issued;
+}
+async function loginWithCredentials(params) {
+  const normalizedEmail = params.email.trim().toLowerCase();
+  const envAdmin = getEnvAdminConfig();
+  if (envAdmin && safeEqualStrings(normalizedEmail, envAdmin.email)) {
+    if (safeEqualStrings(params.password, envAdmin.password)) {
+      const issued2 = issueSessionToken({
+        userId: `env-admin:${envAdmin.orgId}`,
+        email: envAdmin.email,
+        orgId: envAdmin.orgId,
+        role: "admin"
+      });
+      await recordAuditEvent({
+        orgId: envAdmin.orgId,
+        actor: envAdmin.email,
+        action: "auth.login",
+        metadata: { provider: "env" }
+      });
+      return issued2;
+    }
+    throw unauthorized("Invalid email or password.", "INVALID_CREDENTIALS");
+  }
+  const account = await findOrgAccountByEmail(normalizedEmail);
+  if (!account || !verifyPassword(params.password, account.passwordHash)) {
+    throw unauthorized("Invalid email or password.", "INVALID_CREDENTIALS");
+  }
+  const issued = issueSessionToken({
+    userId: account.id,
+    email: account.email,
+    orgId: account.orgId,
+    role: account.role
+  });
+  await recordAuditEvent({
+    orgId: account.orgId,
+    actor: account.email,
+    action: "auth.login",
+    metadata: { role: account.role }
+  });
+  return issued;
+}
+async function registerOrgMember(adminSession, params) {
+  const existing = await findOrgAccountByEmail(params.email);
+  if (existing) {
+    throw conflict("An account with that email already exists.", "ACCOUNT_EXISTS");
+  }
+  const account = {
+    id: crypto3.randomUUID(),
+    orgId: adminSession.orgId,
+    email: params.email.trim().toLowerCase(),
+    passwordHash: hashPassword(params.password),
+    role: params.role,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  await createOrgAccount(account);
+  await recordAuditEvent({
+    orgId: adminSession.orgId,
+    actor: adminSession.email,
+    action: "auth.member_created",
+    target: account.email,
+    metadata: { role: account.role }
+  });
+  return {
+    id: account.id,
+    email: account.email,
+    orgId: account.orgId,
+    role: account.role
+  };
+}
+function revokeSession(session) {
+  pruneRevokedJtis();
+  getRevokedJtis().set(session.jti, session.exp);
 }
 
 // server/extensionZip.ts
@@ -2743,10 +5001,10 @@ function generatePageLensIconPng(size) {
   const cy = (size - 1) / 2;
   const half = size / 2;
   const cornerRadius = size * 0.22;
-  const setPixel = (x, y, r, g2, b, a) => {
+  const setPixel = (x, y, r, g3, b, a) => {
     const idx = y * rowSize + 1 + x * 4;
     raw[idx] = r;
-    raw[idx + 1] = g2;
+    raw[idx + 1] = g3;
     raw[idx + 2] = b;
     raw[idx + 3] = a;
   };
@@ -2763,7 +5021,7 @@ function generatePageLensIconPng(size) {
       const bgAlpha = Math.max(0, Math.min(1, 0.7 - distBox));
       const gradT = Math.max(0, Math.min(1, (x + y) / (2 * size)));
       let r = Math.round(180 + (245 - 180) * gradT);
-      let g2 = Math.round(52 + (158 - 52) * gradT);
+      let g3 = Math.round(52 + (158 - 52) * gradT);
       let b = Math.round(10 + (11 - 10) * gradT);
       const dx = (x - cx) / half;
       const dy = (y - cy) / half;
@@ -2771,7 +5029,7 @@ function generatePageLensIconPng(size) {
       const angle = Math.atan2(dy, dx);
       if (distBox > -1.35) {
         r = 254;
-        g2 = 215;
+        g3 = 215;
         b = 170;
       }
       const bladePhase = (angle + Math.PI) / (2 * Math.PI) * 5;
@@ -2782,23 +5040,23 @@ function generatePageLensIconPng(size) {
         const useApricot = bladeIdx === 1 || bladeIdx === 3;
         if (useApricot) {
           r = 255;
-          g2 = 237;
+          g3 = 237;
           b = 213;
         } else {
           r = 255;
-          g2 = 255;
+          g3 = 255;
           b = 255;
         }
       } else if (dist >= 0.16 && dist < 0.31) {
         r = 254;
-        g2 = 226;
+        g3 = 226;
         b = 196;
       } else if (dist < 0.16) {
         r = 124;
-        g2 = 45;
+        g3 = 45;
         b = 18;
       }
-      setPixel(x, y, r, g2, b, Math.round(bgAlpha * 255));
+      setPixel(x, y, r, g3, b, Math.round(bgAlpha * 255));
     }
   }
   const ihdr = Buffer.alloc(13);
@@ -2830,8 +5088,26 @@ function sanitizeOrigin(origin) {
   }
   return "http://localhost:3000";
 }
+function getExtensionAllowedApiOrigins(defaultApiOrigin) {
+  const primary = sanitizeOrigin(defaultApiOrigin);
+  const set = /* @__PURE__ */ new Set([primary]);
+  const extraRaw = process.env.EXTENSION_ALLOWED_ORIGINS || "";
+  for (const raw of extraRaw.split(",")) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
+        set.add(parsed.origin);
+      }
+    } catch {
+    }
+  }
+  return Array.from(set);
+}
 async function buildExtensionZipBuffer(defaultApiOrigin, storeOnly = false) {
   const apiOrigin = sanitizeOrigin(defaultApiOrigin);
+  const allowedOrigins = getExtensionAllowedApiOrigins(apiOrigin);
   const zip = new JSZip();
   const manifest = {
     manifest_version: 3,
@@ -3028,10 +5304,130 @@ function collectRenderedMetrics() {
   };
 }
 
-(() => {
+function collectMemoryTelemetry() {
+  let styleRuleCount = 0;
+  try {
+    for (const sheet of Array.from(document.styleSheets || [])) {
+      try {
+        if (sheet.cssRules) styleRuleCount += sheet.cssRules.length;
+      } catch {
+        // Cross-origin stylesheet cannot be inspected
+      }
+    }
+  } catch {
+    // Ignore stylesheet inspection errors
+  }
+
+  const base = {
+    styleRuleCount,
+    decodedImageCount: document.querySelectorAll('img').length,
+    canvasCount: document.querySelectorAll('canvas').length,
+    iframeCount: document.querySelectorAll('iframe').length,
+    svgCount: document.querySelectorAll('svg').length,
+    source: 'dom-only',
+  };
+
+  if (performance && performance.memory && typeof performance.memory.usedJSHeapSize === 'number') {
+    const toMb = (b) => Number((b / (1024 * 1024)).toFixed(2));
+    return Object.assign({}, base, {
+      usedJsHeapMb: toMb(performance.memory.usedJSHeapSize),
+      totalJsHeapMb: toMb(performance.memory.totalJSHeapSize || 0),
+      jsHeapLimitMb: toMb(performance.memory.jsHeapSizeLimit || 0),
+      source: 'chromium-performance-memory',
+    });
+  }
+  return base;
+}
+
+function collectRuntimeTiming() {
+  return new Promise((resolve) => {
+    const nav = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+    const paints = performance.getEntriesByType ? performance.getEntriesByType('paint') : [];
+    const fp = paints.find((p) => p.name === 'first-paint');
+    const fcp = paints.find((p) => p.name === 'first-contentful-paint');
+
+    let lcpMs;
+    try {
+      const lcps = performance.getEntriesByType('largest-contentful-paint');
+      if (lcps && lcps.length) lcpMs = Math.round(lcps[lcps.length - 1].startTime);
+    } catch {
+      // Optional API
+    }
+
+    let cls;
+    try {
+      const shifts = performance.getEntriesByType('layout-shift');
+      if (shifts && shifts.length) {
+        cls = Number(shifts.filter((e) => !e.hadRecentInput).reduce((sum, e) => sum + (e.value || 0), 0).toFixed(3));
+      }
+    } catch {
+      // Optional API
+    }
+
+    let longTaskCount = 0;
+    let longTaskTotalMs = 0;
+    try {
+      const tasks = performance.getEntriesByType('longtask');
+      if (tasks && tasks.length) {
+        longTaskCount = tasks.length;
+        longTaskTotalMs = Math.round(tasks.reduce((sum, t) => sum + (t.duration || 0), 0));
+      }
+    } catch {
+      // Optional API
+    }
+
+    const deltas = [];
+    let last = performance.now();
+    const start = last;
+
+    function tick(now) {
+      const d = now - last;
+      if (d > 0 && d < 500) deltas.push(Number(d.toFixed(1)));
+      last = now;
+      if (now - start < 320 && deltas.length < 24) {
+        requestAnimationFrame(tick);
+        return;
+      }
+      const avgFrameMs = deltas.length
+        ? Number((deltas.reduce((a, b) => a + b, 0) / deltas.length).toFixed(1))
+        : undefined;
+      const sorted = deltas.slice().sort((a, b) => a - b);
+      const p95FrameMs = sorted.length
+        ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]
+        : undefined;
+      const fpsEstimate = avgFrameMs ? Math.min(144, Math.round(1000 / avgFrameMs)) : undefined;
+      const droppedFrames = deltas.filter((ms) => ms > 24).length;
+
+      resolve({
+        ttfbMs: nav ? Math.round(nav.responseStart - nav.requestStart) : undefined,
+        domInteractiveMs: nav ? Math.round(nav.domInteractive) : undefined,
+        domContentLoadedMs: nav ? Math.round(nav.domContentLoadedEventEnd) : undefined,
+        loadEventMs: nav && nav.loadEventEnd > 0 ? Math.round(nav.loadEventEnd) : undefined,
+        firstPaintMs: fp ? Math.round(fp.startTime) : undefined,
+        fcpMs: fcp ? Math.round(fcp.startTime) : undefined,
+        lcpMs,
+        cls,
+        fpsEstimate,
+        avgFrameMs,
+        p95FrameMs,
+        droppedFrames,
+        longTaskCount,
+        longTaskTotalMs,
+        transferSizeKb: nav && nav.transferSize ? Math.round(nav.transferSize / 1024) : undefined,
+        frameSamplesMs: deltas,
+      });
+    }
+
+    requestAnimationFrame(tick);
+  });
+}
+
+(async () => {
   const html = captureRedactedHtml();
   const text = (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').trim().slice(0, 12000);
   const renderedMetrics = collectRenderedMetrics();
+  renderedMetrics.memoryTelemetry = collectMemoryTelemetry();
+  renderedMetrics.runtimeTiming = await collectRuntimeTiming();
   return {
     url: location.href,
     title: document.title || location.hostname,
@@ -3227,10 +5623,21 @@ textarea { min-height: 92px; resize: vertical; }
   </header>
   <main class="wrap">
     <section id="settings-box" class="card hidden">
-      <label class="muted" for="api-origin">PageLens API Server URL</label>
+      <label class="muted" for="api-origin">Allowed PageLens API Server URL</label>
       <div style="display:flex;gap:6px;margin-top:6px;">
         <input id="api-origin" class="input" type="url" placeholder="${apiOrigin}" />
         <button id="save-origin-btn" class="ghost-btn" type="button">Save</button>
+      </div>
+      <div class="muted" style="margin-top:6px;font-size:11px;">Allow-listed origins: ${allowedOrigins.join(", ")}</div>
+      <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px;">
+        <label class="muted" for="auth-email">Organization Sign-In (optional, stored in memory session only)</label>
+        <input id="auth-email" class="input" type="email" placeholder="you@company.com" style="margin-top:6px;" />
+        <input id="auth-password" class="input" type="password" placeholder="Password" style="margin-top:6px;" />
+        <div style="display:flex;gap:6px;margin-top:6px;">
+          <button id="sign-in-btn" class="ghost-btn" type="button" style="flex:1;">Sign In</button>
+          <button id="sign-out-btn" class="ghost-btn hidden" type="button" style="flex:1;">Sign Out</button>
+        </div>
+        <div id="auth-status" class="muted" style="margin-top:6px;font-size:11px;">Not signed in (local history only).</div>
       </div>
     </section>
 
@@ -3246,7 +5653,7 @@ textarea { min-height: 92px; resize: vertical; }
       <div class="card">
         <div id="active-tab-meta" class="muted" style="margin-bottom:10px;">Ready to inspect the active tab.</div>
         <div class="consent-box">
-          <strong>Privacy consent before upload:</strong> PageLens sends a snapshot of this page's HTML, computed CSS metrics, and an optional viewport screenshot to your configured PageLens server. Input field values and password fields are automatically redacted before sending.
+          <strong>Privacy consent before upload:</strong> PageLens sends a redacted snapshot of this page's HTML, computed CSS metrics, and an optional viewport screenshot to <span id="consent-origin" class="mono">${apiOrigin}</span>. Input field values, tokens, and password fields are automatically stripped before sending.
           <label class="consent-row">
             <input id="consent-checkbox" type="checkbox" />
             <span>I consent to sending this redacted page snapshot for grading.</span>
@@ -3277,6 +5684,7 @@ textarea { min-height: 92px; resize: vertical; }
 </body>
 </html>`;
   const panelJs = `const DEFAULT_ORIGIN = ${JSON.stringify(apiOrigin)};
+const ALLOWED_API_ORIGINS = new Set(${JSON.stringify(allowedOrigins)});
 
 function toneClass(score) {
   if (score >= 78) return 'emerald';
@@ -3302,11 +5710,72 @@ function showError(msg) {
   box.classList.remove('hidden');
 }
 
+function isAllowedApiOrigin(candidate) {
+  try {
+    const parsed = new URL(candidate);
+    return ALLOWED_API_ORIGINS.has(parsed.origin);
+  } catch {
+    return false;
+  }
+}
+
 function getOrigin() {
   return new Promise((resolve) => {
     chrome.storage.local.get(['apiOrigin'], (res) => {
-      resolve((res.apiOrigin || DEFAULT_ORIGIN).replace(/\\/+$/, ''));
+      const candidate = (res.apiOrigin || DEFAULT_ORIGIN).replace(/\\/+$/, '');
+      resolve(isAllowedApiOrigin(candidate) ? candidate : DEFAULT_ORIGIN);
     });
+  });
+}
+
+function getSessionToken() {
+  return new Promise((resolve) => {
+    if (!chrome.storage || !chrome.storage.session) {
+      resolve(null);
+      return;
+    }
+    chrome.storage.session.get(['authToken'], (res) => {
+      resolve(typeof res.authToken === 'string' && res.authToken ? res.authToken : null);
+    });
+  });
+}
+
+function setSessionAuth(token, email, orgId) {
+  return new Promise((resolve) => {
+    if (!chrome.storage || !chrome.storage.session) {
+      resolve();
+      return;
+    }
+    if (!token) {
+      chrome.storage.session.remove(['authToken', 'authEmail', 'authOrgId'], () => resolve());
+      return;
+    }
+    chrome.storage.session.set({ authToken: token, authEmail: email || '', authOrgId: orgId || '' }, () => resolve());
+  });
+}
+
+async function buildAuthHeaders(includeJson) {
+  const headers = includeJson ? { 'Content-Type': 'application/json' } : {};
+  const token = await getSessionToken();
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  return headers;
+}
+
+async function refreshAuthStatus() {
+  const statusEl = document.getElementById('auth-status');
+  const signOutBtn = document.getElementById('sign-out-btn');
+  const signInBtn = document.getElementById('sign-in-btn');
+  if (!chrome.storage || !chrome.storage.session) return;
+  chrome.storage.session.get(['authToken', 'authEmail', 'authOrgId'], (res) => {
+    if (res && res.authToken) {
+      statusEl.textContent = 'Signed in as ' + (res.authEmail || 'member') + ' (' + (res.authOrgId || 'org') + ').';
+      signOutBtn.classList.remove('hidden');
+      signInBtn.classList.add('hidden');
+    } else {
+      statusEl.textContent = 'Not signed in (local history only).';
+      signOutBtn.classList.add('hidden');
+      signInBtn.classList.remove('hidden');
+    }
   });
 }
 
@@ -3351,6 +5820,18 @@ function renderAudit(data) {
       rm.lowContrastNodes + ' low-contrast node(s) \xB7 ' +
       rm.smallTapTargets + '/' + rm.totalTapTargets + ' small tap targets'));
     root.appendChild(styleCard);
+  }
+
+  if (data.diagnostics) {
+    const diag = data.diagnostics;
+    const diagCard = el('div', 'card');
+    diagCard.appendChild(el('strong', '', 'System & Security Diagnostics'));
+    diagCard.appendChild(el('div', 'muted mono',
+      'Speed ' + diag.renderingSpeed.score + '/100 \xB7 Quality ' + diag.renderingQuality.score + '/100'));
+    diagCard.appendChild(el('div', 'muted mono',
+      'RAM ' + (diag.memory.usedJsHeapMb ? diag.memory.usedJsHeapMb.toFixed(1) + ' MB heap' : '~' + diag.memory.estimatedTotalMb.toFixed(1) + ' MB est.') +
+      ' \xB7 Security ' + diag.security.score + '/100 (' + diag.security.riskLevel + ' risk)'));
+    root.appendChild(diagCard);
   }
 
   if (data.originality) {
@@ -3408,8 +5889,12 @@ async function renderHistory() {
   const localList = Array.isArray(localRes.history) ? localRes.history : [];
 
   try {
+    const token = await getSessionToken();
+    if (!token) throw new Error('local-only');
     const origin = await getOrigin();
-    const res = await fetch(origin + '/api/history?limit=25');
+    const res = await fetch(origin + '/api/history?limit=25', {
+      headers: await buildAuthHeaders(false),
+    });
     if (res.ok) {
       const payload = await res.json();
       const serverItems = Array.isArray(payload.items) ? payload.items : [];
@@ -3463,19 +5948,73 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
 document.getElementById('settings-btn').addEventListener('click', async () => {
   const box = document.getElementById('settings-box');
   box.classList.toggle('hidden');
-  document.getElementById('api-origin').value = await getOrigin();
+  const origin = await getOrigin();
+  document.getElementById('api-origin').value = origin;
+  document.getElementById('consent-origin').textContent = origin;
+  refreshAuthStatus();
 });
 
 document.getElementById('save-origin-btn').addEventListener('click', () => {
-  const val = document.getElementById('api-origin').value.trim().replace(/\\/+$/, '');
-  if (!/^https?:\\/\\//i.test(val)) {
-    showError('Server URL must start with http:// or https://');
+  const raw = document.getElementById('api-origin').value.trim().replace(/\\/+$/, '');
+  let parsedOrigin = '';
+  try {
+    parsedOrigin = new URL(raw).origin;
+  } catch {
+    showError('Enter a valid URL starting with https:// (or localhost for development).');
     return;
   }
-  chrome.storage.local.set({ apiOrigin: val }, () => {
+  if (!ALLOWED_API_ORIGINS.has(parsedOrigin)) {
+    showError('That server address is not on this extension build\\'s allow-list.');
+    return;
+  }
+  chrome.storage.local.set({ apiOrigin: parsedOrigin }, () => {
     showError('');
+    document.getElementById('consent-origin').textContent = parsedOrigin;
     document.getElementById('settings-box').classList.add('hidden');
   });
+});
+
+document.getElementById('sign-in-btn').addEventListener('click', async () => {
+  showError('');
+  const email = document.getElementById('auth-email').value.trim();
+  const password = document.getElementById('auth-password').value;
+  if (!email || !password) {
+    showError('Enter your email and password to sign in.');
+    return;
+  }
+  try {
+    const origin = await getOrigin();
+    const granted = await ensureHostPermission(origin);
+    if (!granted) throw new Error('Permission to contact the allow-listed server was declined.');
+    const res = await fetch(origin + '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Sign-in failed.');
+    await setSessionAuth(data.token, data.session && data.session.email, data.session && data.session.orgId);
+    document.getElementById('auth-password').value = '';
+    refreshAuthStatus();
+  } catch (err) {
+    showError(err && err.message ? err.message : 'Sign-in failed.');
+  }
+});
+
+document.getElementById('sign-out-btn').addEventListener('click', async () => {
+  try {
+    const origin = await getOrigin();
+    const token = await getSessionToken();
+    if (token) {
+      await fetch(origin + '/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token },
+      }).catch(() => {});
+    }
+  } finally {
+    await setSessionAuth(null);
+    refreshAuthStatus();
+  }
 });
 
 const dockBtn = document.getElementById('dock-btn');
@@ -3567,7 +6106,7 @@ document.getElementById('scan-tab-btn').addEventListener('click', async () => {
     btn.textContent = 'Grading page...';
     const res = await fetch(origin + '/api/grade', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await buildAuthHeaders(true),
       body: JSON.stringify({
         mode: 'html',
         source: 'extension',
@@ -3611,7 +6150,7 @@ document.getElementById('scan-copy-btn').addEventListener('click', async () => {
     await ensureHostPermission(origin);
     const res = await fetch(origin + '/api/plagiarism', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await buildAuthHeaders(true),
       body: JSON.stringify({
         text,
         source: 'extension',
@@ -3653,10 +6192,12 @@ Grade any active website tab across UI/UX, Practicality, Aesthetics, Performance
 - Redacts \`<input>\` and \`<textarea>\` values (including password fields) before upload.
 - Measures computed fonts, palette count, 4px spacing rhythm, tap-target sizes, text contrast, and optional viewport screenshot.
 
-## API Server Configuration
+## API Server Allow-List
 
-Pre-pointed to:
-\`${apiOrigin}\`
+This extension build only sends data to these allow-listed server origins:
+${allowedOrigins.map((o) => `- \`${o}\``).join("\n")}
+
+Optional organization sign-in stores the bearer token strictly in \`chrome.storage.session\` (cleared automatically when the browser closes).
 `;
   const storeListing = `# Chrome Web Store Publishing Pack \u2014 PageLens v2.0.0
 
@@ -3684,13 +6225,102 @@ Pre-pointed to:
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }
 
+// server/headers.ts
+function isHttpsRequest(req) {
+  if (req.socket && "encrypted" in req.socket && req.socket.encrypted) {
+    return true;
+  }
+  const proto = req.headers?.["x-forwarded-proto"];
+  if (typeof proto === "string") {
+    return proto.split(",")[0].trim().toLowerCase() === "https";
+  }
+  return false;
+}
+function applySecurityHeaders(res, options = {}) {
+  const { isApi = false, isHttps = false, cacheControl } = options;
+  res.removeHeader?.("X-Powered-By");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader(
+    "Permissions-Policy",
+    "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+  );
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  if (isHttps) {
+    res.setHeader(
+      "Strict-Transport-Security",
+      "max-age=31536000; includeSubDomains"
+    );
+  }
+  if (isApi) {
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    );
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Cache-Control", cacheControl ?? "no-store");
+    res.setHeader("Pragma", "no-cache");
+  }
+}
+function getAllowedCorsOrigins() {
+  const set = /* @__PURE__ */ new Set();
+  const envRaw = [
+    process.env.EXTENSION_ALLOWED_ORIGINS,
+    process.env.PAGELENS_ALLOWED_ORIGINS,
+    process.env.APP_URL,
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : ""
+  ].filter(Boolean).join(",");
+  for (const raw of envRaw.split(",")) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      set.add(parsed.origin);
+    } catch {
+      if (trimmed.startsWith("chrome-extension://") && /^[a-z]{32}$/.test(trimmed.slice("chrome-extension://".length).replace(/\/$/, ""))) {
+        set.add(trimmed.replace(/\/$/, ""));
+      }
+    }
+  }
+  return set;
+}
+function applyCorsHeaders(req, res, options = {}) {
+  const originHeader = req.headers?.origin;
+  const origin = typeof originHeader === "string" ? originHeader.trim() : "";
+  const allowMethods = options.allowMethods ?? "GET, POST, DELETE, OPTIONS";
+  res.setHeader("Vary", "Origin");
+  res.setHeader("Access-Control-Allow-Methods", allowMethods);
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  if (!origin) return;
+  const allowedOrigins = getAllowedCorsOrigins();
+  if (allowedOrigins.has(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    if (options.allowCredentials) {
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+    }
+    return;
+  }
+  if (process.env.NODE_ENV !== "production") {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") {
+        res.setHeader("Access-Control-Allow-Origin", parsed.origin);
+      }
+    } catch {
+    }
+  }
+}
+
 // server/ratelimit.ts
+import crypto4 from "node:crypto";
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 var LIMITS = {
   grade: { max: 12, windowMs: 6e4, windowLabel: "60 s" },
   plagiarism: { max: 12, windowMs: 6e4, windowLabel: "60 s" },
-  sitemap: { max: 20, windowMs: 6e4, windowLabel: "60 s" }
+  sitemap: { max: 20, windowMs: 6e4, windowLabel: "60 s" },
+  auth: { max: 15, windowMs: 6e4, windowLabel: "60 s" },
+  admin: { max: 30, windowMs: 6e4, windowLabel: "60 s" }
 };
 var upstashLimiters = /* @__PURE__ */ new Map();
 var upstashClientChecked = false;
@@ -3701,7 +6331,15 @@ function getUpstashLimiter(bucket) {
     const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
     const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
     if (url && token) {
-      upstashRedis = new Redis({ url, token });
+      try {
+        upstashRedis = new Redis({ url, token });
+      } catch (err) {
+        console.warn(
+          "[ratelimit] Invalid Upstash config, using in-memory fallback:",
+          err instanceof Error ? err.message : String(err)
+        );
+        upstashRedis = null;
+      }
     }
   }
   if (!upstashRedis) return null;
@@ -3719,23 +6357,38 @@ function getUpstashLimiter(bucket) {
   return upstashLimiters.get(bucket);
 }
 var memoryWindows = /* @__PURE__ */ new Map();
-function extractClientIp(headers, fallbackIp) {
-  const fwd = headers["x-forwarded-for"];
-  if (typeof fwd === "string" && fwd.trim()) {
-    return fwd.split(",")[0].trim();
-  }
-  if (Array.isArray(fwd) && fwd[0]) {
-    return fwd[0].split(",")[0].trim();
-  }
-  const realIp = headers["x-real-ip"];
-  if (typeof realIp === "string" && realIp.trim()) {
-    return realIp.trim();
-  }
-  return fallbackIp || "unknown-client";
+function isBehindTrustedProxy() {
+  return process.env.TRUSTED_PROXY === "true" || process.env.VERCEL === "1";
 }
-async function enforceRateLimit(bucket, clientIp) {
+function hashClientKey(raw) {
+  return crypto4.createHash("sha256").update(raw).digest("hex").slice(0, 24);
+}
+function readHeader(headers, name) {
+  const value = headers[name];
+  if (typeof value === "string" && value.trim()) return value.trim();
+  if (Array.isArray(value) && value[0]?.trim()) return value[0].trim();
+  return null;
+}
+function extractClientIp(headers, fallbackIp) {
+  if (isBehindTrustedProxy()) {
+    const vercelFwd = readHeader(headers, "x-vercel-forwarded-for");
+    if (vercelFwd) return vercelFwd.split(",")[0].trim();
+    const cfIp = readHeader(headers, "cf-connecting-ip");
+    if (cfIp) return cfIp;
+    const realIp = readHeader(headers, "x-real-ip");
+    if (realIp) return realIp;
+    const fwd = readHeader(headers, "x-forwarded-for");
+    if (fwd) {
+      const parts = fwd.split(",").map((p) => p.trim()).filter(Boolean);
+      if (parts.length > 0) return parts[parts.length - 1];
+    }
+  }
+  return fallbackIp?.trim() || "direct-client";
+}
+async function enforceRateLimit(bucket, clientIp, scopeKey) {
   const cfg = LIMITS[bucket];
-  const key = `${bucket}:${clientIp}`;
+  const hashedSubject = hashClientKey(`${scopeKey || "anon"}:${clientIp}`);
+  const key = `${bucket}:${hashedSubject}`;
   const limiter = getUpstashLimiter(bucket);
   if (limiter) {
     try {
@@ -3786,7 +6439,7 @@ async function enforceRateLimit(bucket, clientIp) {
 }
 
 // server/sitemap.ts
-import * as cheerio2 from "cheerio";
+import * as cheerio5 from "cheerio";
 var SKIP_EXTENSION_RE = /\.(png|jpe?g|gif|webp|svg|ico|pdf|zip|gz|tar|mp4|mp3|wav|woff2?|ttf|eot|css|js|json|xml)(\?.*)?$/i;
 function normalizeHttpUrl(raw) {
   const trimmed = raw.trim();
@@ -3802,7 +6455,7 @@ function normalizeHttpUrl(raw) {
 }
 function parseSitemapXml(xml, opts = {}) {
   const maxUrls = Math.max(1, Math.min(200, opts.maxUrls ?? 100));
-  const $ = cheerio2.load(xml, { xmlMode: true });
+  const $ = cheerio5.load(xml, { xmlMode: true });
   const pageUrlSet = /* @__PURE__ */ new Set();
   const childSitemapSet = /* @__PURE__ */ new Set();
   $("sitemap > loc").each((_, el) => {
@@ -3907,15 +6560,20 @@ var __filename = fileURLToPath(import.meta.url);
 var __dirname = path.dirname(__filename);
 var app = express();
 var PORT = Number(process.env.PORT) || 3e3;
-app.set("trust proxy", true);
+app.disable("x-powered-by");
+if (process.env.TRUSTED_PROXY === "true" || process.env.VERCEL === "1") {
+  app.set("trust proxy", 1);
+}
 app.use(express.json({ limit: "4mb" }));
+app.use((req, res, next) => {
+  applySecurityHeaders(res, {
+    isApi: req.path.startsWith("/api"),
+    isHttps: isHttpsRequest(req)
+  });
+  next();
+});
 app.use("/api", (req, res, next) => {
-  const origin = req.headers.origin;
-  if (typeof origin === "string" && origin.startsWith("chrome-extension://")) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-  }
+  applyCorsHeaders(req, res, { allowMethods: "GET, POST, DELETE, OPTIONS" });
   if (req.method === "OPTIONS") {
     res.status(204).end();
     return;
@@ -3923,15 +6581,103 @@ app.use("/api", (req, res, next) => {
   next();
 });
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, service: "PageLens API", scoringVersion: SCORING_VERSION });
+  res.json({
+    ok: true,
+    service: "PageLens API",
+    scoringVersion: SCORING_VERSION,
+    runtime: process.env.VERCEL === "1" ? "vercel" : "node",
+    hasGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    hasPageSpeedKey: Boolean(process.env.PAGESPEED_API_KEY?.trim()),
+    storageBackend: getStorageBackendName()
+  });
+});
+app.get("/api/auth/session", async (req, res) => {
+  try {
+    const status = await getAuthStatus(req);
+    res.status(200).json(status);
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    res.status(statusCode).json(body);
+  }
+});
+app.post("/api/auth/setup", async (req, res) => {
+  try {
+    const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
+    await enforceRateLimit("auth", clientIp, "setup");
+    const parsed = parseOrThrow(authSetupSchema, req.body ?? {});
+    const { token, session } = await setupInitialOrgAdmin(parsed);
+    res.status(201).json({
+      token,
+      session: {
+        email: session.email,
+        orgId: session.orgId,
+        role: session.role,
+        expiresAt: new Date(session.exp * 1e3).toISOString()
+      }
+    });
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    res.status(statusCode).json(body);
+  }
+});
+app.post("/api/auth/login", async (req, res) => {
+  try {
+    const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
+    await enforceRateLimit("auth", clientIp, "login");
+    const parsed = parseOrThrow(authLoginSchema, req.body ?? {});
+    const { token, session } = await loginWithCredentials(parsed);
+    res.status(200).json({
+      token,
+      session: {
+        email: session.email,
+        orgId: session.orgId,
+        role: session.role,
+        expiresAt: new Date(session.exp * 1e3).toISOString()
+      }
+    });
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    res.status(statusCode).json(body);
+  }
+});
+app.post("/api/auth/logout", async (req, res) => {
+  try {
+    const session = await getSessionFromRequest(req);
+    if (session) {
+      revokeSession(session);
+      await recordAuditEvent({
+        orgId: session.orgId,
+        actor: session.email,
+        action: "auth.logout"
+      });
+    }
+    res.status(200).json({ ok: true });
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    res.status(statusCode).json(body);
+  }
+});
+app.post("/api/auth/register", async (req, res) => {
+  try {
+    const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
+    const admin = await requireAdminSession(req);
+    await enforceRateLimit("admin", clientIp, `org:${admin.orgId}`);
+    const parsed = parseOrThrow(authRegisterSchema, req.body ?? {});
+    const created = await registerOrgMember(admin, parsed);
+    res.status(201).json({ member: created });
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    res.status(statusCode).json(body);
+  }
 });
 app.post("/api/grade", async (req, res) => {
   try {
+    const session = await getSessionFromRequest(req);
     const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
-    const rl = await enforceRateLimit("grade", clientIp);
+    const rl = await enforceRateLimit("grade", clientIp, session ? `org:${session.orgId}` : "anon");
     res.setHeader("X-RateLimit-Limit", String(rl.limit));
     res.setHeader("X-RateLimit-Remaining", String(rl.remaining));
-    const audit = await executeGradePipeline(req.body ?? {});
+    const audit = await executeGradePipeline(req.body ?? {}, session);
     res.status(200).json(audit);
   } catch (err) {
     const { statusCode, body } = toHttpErrorResponse(err);
@@ -3944,11 +6690,12 @@ app.post("/api/grade", async (req, res) => {
 });
 app.post("/api/plagiarism", async (req, res) => {
   try {
+    const session = await getSessionFromRequest(req);
     const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
-    const rl = await enforceRateLimit("plagiarism", clientIp);
+    const rl = await enforceRateLimit("plagiarism", clientIp, session ? `org:${session.orgId}` : "anon");
     res.setHeader("X-RateLimit-Limit", String(rl.limit));
     res.setHeader("X-RateLimit-Remaining", String(rl.remaining));
-    const report = await executePlagiarismPipeline(req.body ?? {});
+    const report = await executePlagiarismPipeline(req.body ?? {}, session);
     res.status(200).json(report);
   } catch (err) {
     const { statusCode, body } = toHttpErrorResponse(err);
@@ -3965,21 +6712,17 @@ app.post("/api/sitemap", async (req, res) => {
     const rl = await enforceRateLimit("sitemap", clientIp);
     res.setHeader("X-RateLimit-Limit", String(rl.limit));
     res.setHeader("X-RateLimit-Remaining", String(rl.remaining));
-    const body = req.body ?? {};
-    const maxUrls = typeof body.maxUrls === "number" && Number.isFinite(body.maxUrls) ? body.maxUrls : 100;
-    if (typeof body.xml === "string" && body.xml.trim().length > 0) {
-      const result2 = parseSitemapXml(body.xml.slice(0, 25e5), {
+    const body = parseOrThrow(sitemapRequestSchema, req.body ?? {});
+    const maxUrls = body.maxUrls ?? body.limit ?? 100;
+    if (body.xml && body.xml.trim().length > 0) {
+      const result2 = parseSitemapXml(body.xml, {
         maxUrls,
-        source: typeof body.source === "string" ? body.source.slice(0, 140) : "Uploaded Sitemap"
+        source: body.source || "Uploaded Sitemap"
       });
       res.status(200).json(result2);
       return;
     }
-    const url = typeof body.url === "string" ? body.url.trim() : "";
-    if (!url) {
-      throw badRequest("Enter a sitemap URL or upload a sitemap.xml file.");
-    }
-    const result = await fetchSitemapUrls(url, maxUrls);
+    const result = await fetchSitemapUrls(body.url || "", maxUrls);
     res.status(200).json(result);
   } catch (err) {
     const { statusCode, body } = toHttpErrorResponse(err);
@@ -3992,16 +6735,15 @@ app.post("/api/sitemap", async (req, res) => {
 });
 app.get("/api/history", async (req, res) => {
   try {
-    const rawLimit = typeof req.query.limit === "string" ? Number(req.query.limit) : 50;
-    const rawType = req.query.type;
-    const type = rawType === "full" || rawType === "originality" ? rawType : "all";
-    const rawUrl = typeof req.query.url === "string" ? req.query.url.trim() : void 0;
+    const session = await requireAuthSession(req);
+    const query = parseOrThrow(historyQuerySchema, req.query ?? {});
     const result = await listAuditHistory({
-      limit: Number.isFinite(rawLimit) ? rawLimit : 50,
-      type,
-      url: rawUrl || void 0
+      orgId: session.orgId,
+      limit: query.limit,
+      type: query.type,
+      url: query.url || void 0
     });
-    res.status(200).json(result);
+    res.status(200).json({ ...result, orgId: session.orgId });
   } catch (err) {
     const { statusCode, body } = toHttpErrorResponse(err);
     console.error(`[GET /api/history] ${statusCode}:`, body.error);
@@ -4010,16 +6752,50 @@ app.get("/api/history", async (req, res) => {
 });
 app.get("/api/trends", async (req, res) => {
   try {
-    const rawUrl = typeof req.query.url === "string" ? req.query.url.trim() : "";
-    if (!rawUrl) {
-      throw badRequest("Provide a ?url= query parameter to retrieve score trends.");
-    }
-    const scoringVersion = typeof req.query.scoringVersion === "string" && req.query.scoringVersion.trim() ? req.query.scoringVersion.trim() : SCORING_VERSION;
-    const trends = await getTrendsForUrl(rawUrl, scoringVersion);
+    const session = await requireAuthSession(req);
+    const query = parseOrThrow(trendsQuerySchema, req.query ?? {});
+    const trends = await getTrendsForUrl(
+      query.url,
+      session.orgId,
+      query.scoringVersion || SCORING_VERSION
+    );
     res.status(200).json(trends);
   } catch (err) {
     const { statusCode, body } = toHttpErrorResponse(err);
     console.error(`[GET /api/trends] ${statusCode}:`, body.error);
+    res.status(statusCode).json(body);
+  }
+});
+app.post("/api/retention", async (req, res) => {
+  try {
+    const session = await requireAdminSession(req);
+    const body = parseOrThrow(retentionRequestSchema, req.body ?? {});
+    const result = await purgeExpiredAudits(session.orgId, body.retentionDays);
+    await recordAuditEvent({
+      orgId: session.orgId,
+      actor: session.email,
+      action: "retention.purge",
+      metadata: {
+        deletedCount: result.deletedCount,
+        retentionDays: result.retentionDays
+      }
+    });
+    res.status(200).json(result);
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    console.error(`[POST /api/retention] ${statusCode}:`, body.error);
+    res.status(statusCode).json(body);
+  }
+});
+app.get("/api/audit-log", async (req, res) => {
+  try {
+    const session = await requireAuthSession(req);
+    const query = parseOrThrow(auditLogQuerySchema, req.query ?? {});
+    const result = await listAuditLogs(session.orgId, query.limit);
+    res.status(200).json({ ...result, orgId: session.orgId });
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    console.error(`[GET /api/audit-log] ${statusCode}:`, body.error);
     res.status(statusCode).json(body);
   }
 });
@@ -4037,19 +6813,19 @@ app.get("/api/extension/zip", async (req, res) => {
     res.setHeader("Content-Length", String(zipBuffer.length));
     res.send(zipBuffer);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not build Chrome extension ZIP.";
-    console.error("[GET /api/extension/zip]", message);
-    res.status(500).json({ error: message });
+    const { statusCode, body } = toHttpErrorResponse(err);
+    console.error("[GET /api/extension/zip]", body.error);
+    res.status(statusCode).json(body);
   }
 });
 app.use("/api", (req, res) => {
-  res.status(404).json({ error: `API endpoint not found: ${req.method} ${req.originalUrl}` });
+  res.status(404).json({ error: `API endpoint not found: ${req.method} ${req.path}`, code: "NOT_FOUND" });
 });
 app.use(
   (err, req, res, next) => {
     if (req.path.startsWith("/api")) {
       const { statusCode, body } = toHttpErrorResponse(err);
-      console.error("[API ERROR]", req.method, req.originalUrl, body.error);
+      console.error("[API ERROR]", req.method, req.path, body.error);
       res.status(statusCode).json(body);
       return;
     }

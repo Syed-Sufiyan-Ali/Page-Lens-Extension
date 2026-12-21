@@ -1,4 +1,6 @@
 import dns from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 
 const BLOCKED_HOSTNAMES = new Set([
@@ -8,6 +10,7 @@ const BLOCKED_HOSTNAMES = new Set([
   'ip6-loopback',
   'metadata.google.internal',
   'metadata.goog',
+  'metadata',
 ]);
 
 function isPrivateIpv4(ip: string): boolean {
@@ -31,12 +34,22 @@ function isPrivateIpv4(ip: string): boolean {
 function isPrivateIpv6(ip: string): boolean {
   const normalized = ip.toLowerCase();
   if (normalized === '::1' || normalized === '::') return true;
-  if (normalized.startsWith('fe80:')) return true; // link-local
+  if (normalized.startsWith('fe80:') || normalized.startsWith('fe9') || normalized.startsWith('fea') || normalized.startsWith('feb')) {
+    return true; // link-local fe80::/10
+  }
   if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true; // ULA
   if (normalized.startsWith('ff')) return true; // multicast
   if (normalized.startsWith('::ffff:')) {
-    const v4 = normalized.slice('::ffff:'.length);
-    if (net.isIPv4(v4)) return isPrivateIpv4(v4);
+    const tail = normalized.slice('::ffff:'.length);
+    if (net.isIPv4(tail)) return isPrivateIpv4(tail);
+    // Handle hex-encoded IPv4-mapped IPv6 such as ::ffff:7f00:1
+    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
+    if (hexMatch) {
+      const high = parseInt(hexMatch[1], 16);
+      const low = parseInt(hexMatch[2], 16);
+      const dotted = `${(high >> 8) & 255}.${high & 255}.${(low >> 8) & 255}.${low & 255}`;
+      return isPrivateIpv4(dotted);
+    }
   }
   return false;
 }
@@ -48,7 +61,13 @@ export function isBlockedIp(address: string): boolean {
   return true;
 }
 
-export async function assertSafeExternalUrl(rawUrl: string): Promise<URL> {
+export interface ValidatedExternalTarget {
+  url: URL;
+  pinnedAddress: string;
+  family: 4 | 6;
+}
+
+export async function assertSafeExternalUrl(rawUrl: string): Promise<ValidatedExternalTarget> {
   const trimmed = rawUrl.trim();
   const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 
@@ -69,24 +88,31 @@ export async function assertSafeExternalUrl(rawUrl: string): Promise<URL> {
 
   const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (
+    !hostname ||
     BLOCKED_HOSTNAMES.has(hostname) ||
     hostname.endsWith('.local') ||
     hostname.endsWith('.internal') ||
-    hostname.endsWith('.localhost')
+    hostname.endsWith('.localhost') ||
+    hostname.endsWith('.arpa')
   ) {
     throw new Error('Local or private network addresses cannot be scanned from the server.');
   }
 
-  if (net.isIP(hostname)) {
+  const ipFamily = net.isIP(hostname);
+  if (ipFamily === 4 || ipFamily === 6) {
     if (isBlockedIp(hostname)) {
       throw new Error('Private or reserved IP addresses cannot be scanned.');
     }
-    return parsed;
+    return {
+      url: parsed,
+      pinnedAddress: hostname,
+      family: ipFamily,
+    };
   }
 
   let records: Array<{ address: string; family: number }>;
   try {
-    records = await dns.lookup(hostname, { all: true });
+    records = await dns.lookup(hostname, { all: true, verbatim: true });
   } catch {
     throw new Error(`Could not resolve domain "${hostname}". Check the URL or try pasting the page HTML.`);
   }
@@ -95,13 +121,187 @@ export async function assertSafeExternalUrl(rawUrl: string): Promise<URL> {
     throw new Error(`No network records found for "${hostname}".`);
   }
 
+  // Reject if ANY DNS record points to a private/reserved IP (blocks dual-record rebinding tricks)
   for (const record of records) {
     if (isBlockedIp(record.address)) {
       throw new Error('This domain resolves to a private network address and cannot be scanned.');
     }
   }
 
-  return parsed;
+  const preferred = records.find((r) => r.family === 4) ?? records[0];
+  const family: 4 | 6 = preferred.family === 6 ? 6 : 4;
+  return {
+    url: parsed,
+    pinnedAddress: preferred.address,
+    family,
+  };
+}
+
+function extractNodeHeaders(rawHeaders: http.IncomingHttpHeaders): {
+  responseHeaders: Record<string, string>;
+  setCookies: string[];
+  location?: string;
+  contentType: string;
+} {
+  const responseHeaders: Record<string, string> = {};
+  let setCookies: string[] = [];
+
+  for (const [key, value] of Object.entries(rawHeaders)) {
+    const lk = key.toLowerCase();
+    if (lk === 'set-cookie') {
+      if (Array.isArray(value)) {
+        setCookies = value.slice(0, 20);
+      } else if (typeof value === 'string') {
+        setCookies = [value];
+      }
+      continue;
+    }
+    if (typeof value === 'string') {
+      responseHeaders[lk] = value.slice(0, 1000);
+    } else if (Array.isArray(value)) {
+      responseHeaders[lk] = value.join(', ').slice(0, 1000);
+    }
+  }
+
+  const location = typeof rawHeaders.location === 'string' ? rawHeaders.location : undefined;
+  const contentType = (typeof rawHeaders['content-type'] === 'string' ? rawHeaders['content-type'] : '').toLowerCase();
+  return { responseHeaders, setCookies, location, contentType };
+}
+
+/**
+ * Performs a single HTTP/HTTPS GET pinned to the already-validated IP address
+ * so DNS rebinding (TOCTOU) cannot redirect the TCP connection to an internal host.
+ */
+function requestPinned(
+  target: ValidatedExternalTarget,
+  opts: {
+    accept: string;
+    maxBytes: number;
+    timeoutMs: number;
+  },
+): Promise<{
+  statusCode: number;
+  headers: http.IncomingHttpHeaders;
+  body: Buffer;
+}> {
+  return new Promise((resolve, reject) => {
+    const isHttps = target.url.protocol === 'https:';
+    const transport = isHttps ? https : http;
+    const hostname = target.url.hostname.replace(/^\[|\]$/g, '');
+    const port = target.url.port ? Number(target.url.port) : isHttps ? 443 : 80;
+    const path = `${target.url.pathname || '/'}${target.url.search || ''}`;
+
+    let settled = false;
+    const done = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+
+    const pinnedLookup = (
+      _host: string,
+      options: unknown,
+      callback: (err: NodeJS.ErrnoException | null, address: string | Array<{ address: string; family: number }>, family?: number) => void,
+    ) => {
+      const wantsAll =
+        typeof options === 'object' &&
+        options !== null &&
+        (options as { all?: boolean }).all === true;
+      if (wantsAll) {
+        callback(null, [{ address: target.pinnedAddress, family: target.family }]);
+      } else {
+        callback(null, target.pinnedAddress, target.family);
+      }
+    };
+
+    const req = transport.request(
+      {
+        protocol: target.url.protocol,
+        hostname,
+        port,
+        path,
+        method: 'GET',
+        lookup: pinnedLookup as http.RequestOptions['lookup'],
+        servername: isHttps && net.isIP(hostname) === 0 ? hostname : undefined,
+        headers: {
+          Host: target.url.host,
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          Accept: opts.accept,
+          'Accept-Language': 'en-US,en;q=0.9',
+          'Accept-Encoding': 'identity',
+          Connection: 'close',
+        },
+      },
+      (res) => {
+        const statusCode = res.statusCode ?? 0;
+        if (statusCode >= 300 && statusCode < 400) {
+          res.resume();
+          done(() => resolve({ statusCode, headers: res.headers, body: Buffer.alloc(0) }));
+          return;
+        }
+
+        const chunks: Buffer[] = [];
+        let received = 0;
+
+        res.on('data', (chunk: Buffer) => {
+          if (received >= opts.maxBytes) {
+            res.destroy();
+            return;
+          }
+          const remaining = opts.maxBytes - received;
+          const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+          chunks.push(slice);
+          received += slice.length;
+          if (received >= opts.maxBytes) {
+            res.destroy();
+            done(() =>
+              resolve({
+                statusCode,
+                headers: res.headers,
+                body: Buffer.concat(chunks),
+              }),
+            );
+          }
+        });
+
+        res.on('end', () => {
+          done(() =>
+            resolve({
+              statusCode,
+              headers: res.headers,
+              body: Buffer.concat(chunks),
+            }),
+          );
+        });
+
+        res.on('close', () => {
+          done(() =>
+            resolve({
+              statusCode,
+              headers: res.headers,
+              body: Buffer.concat(chunks),
+            }),
+          );
+        });
+
+        res.on('error', (err) => {
+          done(() => reject(err));
+        });
+      },
+    );
+
+    const timer = setTimeout(() => {
+      req.destroy(new Error('TIMEOUT'));
+    }, opts.timeoutMs);
+
+    req.on('error', (err) => {
+      done(() => reject(err));
+    });
+
+    req.end();
+  });
 }
 
 export async function safeFetchHtml(
@@ -133,33 +333,6 @@ export async function safeFetchHtml(
   };
 }
 
-function extractHeadersSnapshot(headers: Headers): {
-  responseHeaders: Record<string, string>;
-  setCookies: string[];
-} {
-  const responseHeaders: Record<string, string> = {};
-  headers.forEach((value, key) => {
-    const lk = key.toLowerCase();
-    // Skip echoing raw Set-Cookie values into general headers map; inspect flags separately
-    if (lk === 'set-cookie') return;
-    responseHeaders[lk] = value.slice(0, 1000);
-  });
-
-  const maybeGetSetCookie = (headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
-  let setCookies: string[] = [];
-  if (typeof maybeGetSetCookie === 'function') {
-    try {
-      setCookies = maybeGetSetCookie.call(headers).slice(0, 20);
-    } catch {
-      setCookies = [];
-    }
-  } else {
-    const combined = headers.get('set-cookie');
-    if (combined) setCookies = [combined];
-  }
-  return { responseHeaders, setCookies };
-}
-
 export async function safeFetchText(
   rawUrl: string,
   opts: {
@@ -187,110 +360,58 @@ export async function safeFetchText(
     'application/atom+xml',
     'application/octet-stream',
   ];
+  const accept = opts.accept ?? 'application/xml,text/xml,text/plain;q=0.9,*/*;q=0.8';
   const start = Date.now();
-  let currentUrl = (await assertSafeExternalUrl(rawUrl)).toString();
+  let currentTarget = await assertSafeExternalUrl(rawUrl);
 
   for (let hop = 0; hop < 4; hop++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
+    let response: { statusCode: number; headers: http.IncomingHttpHeaders; body: Buffer };
     try {
-      const response = await fetch(currentUrl, {
-        method: 'GET',
-        redirect: 'manual',
-        signal: controller.signal,
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-          Accept: opts.accept ?? 'application/xml,text/xml,text/plain;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.9',
-        },
-      });
-
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get('location');
-        if (!location) {
-          throw new Error('The site returned an incomplete redirect.');
-        }
-        const nextUrl = new URL(location, currentUrl).toString();
-        currentUrl = (await assertSafeExternalUrl(nextUrl)).toString();
-        continue;
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          `The site responded with HTTP ${response.status}. Try pasting the page HTML or uploading the file directly.`,
-        );
-      }
-
-      const contentType = (response.headers.get('content-type') || '').toLowerCase();
-      if (
-        contentType &&
-        !allowedContentTypes.some((allowed) => contentType.includes(allowed))
-      ) {
-        throw new Error(
-          opts.unexpectedTypeMessage
-            ? opts.unexpectedTypeMessage(contentType)
-            : `This link returned "${contentType}" instead of expected content.`,
-        );
-      }
-
-      const { responseHeaders, setCookies } = extractHeadersSnapshot(response.headers);
-      const reader = response.body?.getReader();
-      if (!reader) {
-        const text = await response.text();
-        return {
-          text: text.slice(0, maxBytes),
-          finalUrl: currentUrl,
-          statusCode: response.status,
-          fetchTimeMs: Date.now() - start,
-          responseHeaders,
-          setCookies,
-        };
-      }
-
-      const chunks: Uint8Array[] = [];
-      let received = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          received += value.byteLength;
-          chunks.push(value);
-          if (received >= maxBytes) {
-            await reader.cancel();
-            break;
-          }
-        }
-      }
-
-      const merged = new Uint8Array(Math.min(received, maxBytes));
-      let offset = 0;
-      for (const chunk of chunks) {
-        const remaining = merged.length - offset;
-        if (remaining <= 0) break;
-        const slice = chunk.subarray(0, remaining);
-        merged.set(slice, offset);
-        offset += slice.byteLength;
-      }
-
-      const text = new TextDecoder('utf-8', { fatal: false }).decode(merged);
-      return {
-        text,
-        finalUrl: currentUrl,
-        statusCode: response.status,
-        fetchTimeMs: Date.now() - start,
-        responseHeaders,
-        setCookies,
-      };
+      response = await requestPinned(currentTarget, { accept, maxBytes, timeoutMs });
     } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
+      if (err instanceof Error && err.message === 'TIMEOUT') {
         throw new Error('The target website took too long to respond. Try pasting its HTML or text instead.');
       }
-      throw err;
-    } finally {
-      clearTimeout(timer);
+      throw new Error('Could not reach the target website securely.');
     }
+
+    const { responseHeaders, setCookies, location, contentType } = extractNodeHeaders(response.headers);
+
+    if (response.statusCode >= 300 && response.statusCode < 400) {
+      if (!location) {
+        throw new Error('The site returned an incomplete redirect.');
+      }
+      const nextUrl = new URL(location, currentTarget.url.toString()).toString();
+      currentTarget = await assertSafeExternalUrl(nextUrl);
+      continue;
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw new Error(
+        `The site responded with HTTP ${response.statusCode}. Try pasting the page HTML or uploading the file directly.`,
+      );
+    }
+
+    if (
+      contentType &&
+      !allowedContentTypes.some((allowed) => contentType.includes(allowed))
+    ) {
+      throw new Error(
+        opts.unexpectedTypeMessage
+          ? opts.unexpectedTypeMessage(contentType)
+          : `This link returned "${contentType}" instead of expected content.`,
+      );
+    }
+
+    const text = new TextDecoder('utf-8', { fatal: false }).decode(response.body);
+    return {
+      text,
+      finalUrl: currentTarget.url.toString(),
+      statusCode: response.statusCode,
+      fetchTimeMs: Date.now() - start,
+      responseHeaders,
+      setCookies,
+    };
   }
 
   throw new Error('Too many redirects while trying to reach that URL.');

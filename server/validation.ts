@@ -1,0 +1,164 @@
+import { z } from 'zod';
+import { badRequest } from './errors.ts';
+
+const safeString = (max: number) => z.string().trim().max(max);
+
+const optionalHttpUrl = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine(
+    (val) => {
+      if (!val) return true;
+      if (/^[a-z][a-z0-9+.-]*:/i.test(val) && !/^https?:\/\//i.test(val)) {
+        return false;
+      }
+      const candidate = /^https?:\/\//i.test(val) ? val : `https://${val}`;
+      try {
+        const parsed = new URL(candidate);
+        return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
+      } catch {
+        return false;
+      }
+    },
+    { message: 'Must be a valid http or https URL.' },
+  )
+  .optional();
+
+export const gradeRequestSchema = z
+  .object({
+    mode: z.enum(['url', 'html', 'copy']).default('url'),
+    url: optionalHttpUrl,
+    html: z.string().max(2_500_000).optional(),
+    text: z.string().max(200_000).optional(),
+    title: safeString(300).optional(),
+    source: z.enum(['web', 'extension', 'batch']).optional(),
+    renderedMetrics: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.mode === 'url' && !data.url) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['url'],
+        message: 'Enter a website URL to scan.',
+      });
+    }
+    if (data.mode === 'html' && (!data.html || data.html.trim().length < 25)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['html'],
+        message: 'Paste at least a small HTML page snippet to grade.',
+      });
+    }
+    if (data.mode === 'copy' && (!data.text || data.text.trim().length < 40)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['text'],
+        message: 'Paste at least 40 characters of page copy to evaluate.',
+      });
+    }
+  });
+
+export const plagiarismRequestSchema = z
+  .object({
+    text: z.string().trim().min(40, 'Paste at least 40 characters of text to analyze.').max(120_000),
+    sourceLabel: safeString(200).optional(),
+    sourceUrl: optionalHttpUrl,
+    source: z.enum(['web', 'extension', 'batch']).optional(),
+  })
+  .strict();
+
+export const sitemapRequestSchema = z
+  .object({
+    url: z.string().trim().max(2048).optional(),
+    xml: z.string().max(2_500_000).optional(),
+    source: safeString(140).optional(),
+    maxUrls: z.number().int().min(1).max(200).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const hasXml = typeof data.xml === 'string' && data.xml.trim().length > 0;
+    const hasUrl = typeof data.url === 'string' && data.url.trim().length > 0;
+    if (!hasXml && !hasUrl) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['url'],
+        message: 'Enter a sitemap URL or upload a sitemap.xml file.',
+      });
+    }
+  });
+
+export const historyQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  type: z.enum(['all', 'full', 'originality']).default('all'),
+  url: optionalHttpUrl,
+});
+
+export const trendsQuerySchema = z.object({
+  url: z.string().trim().min(3, 'Query parameter "url" is required.').max(2048),
+  scoringVersion: safeString(40).optional(),
+});
+
+export const authSetupSchema = z
+  .object({
+    orgId: z
+      .string()
+      .trim()
+      .min(2)
+      .max(64)
+      .regex(/^[a-z0-9][a-z0-9_-]*$/i, 'Organization ID may only contain letters, numbers, hyphens, and underscores.')
+      .default('default'),
+    email: z.string().trim().email('Please enter a valid work email address.').max(254),
+    password: z
+      .string()
+      .min(12, 'Use a strong password of at least 12 characters.')
+      .max(128),
+  })
+  .strict();
+
+export const authLoginSchema = z
+  .object({
+    email: z.string().trim().email('Please enter a valid email address.').max(254),
+    password: z.string().min(1, 'Password is required.').max(128),
+  })
+  .strict();
+
+export const authRegisterSchema = z
+  .object({
+    email: z.string().trim().email('Please enter a valid email address.').max(254),
+    password: z
+      .string()
+      .min(12, 'Password must be at least 12 characters.')
+      .max(128),
+    role: z.enum(['member', 'admin']).default('member'),
+  })
+  .strict();
+
+export const retentionRequestSchema = z
+  .object({
+    retentionDays: z.number().int().min(1).max(3650).optional(),
+  })
+  .strict();
+
+export const auditLogQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+export function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown): T {
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    const fields = result.error.issues.slice(0, 6).map((issue) => ({
+      path: issue.path.join('.') || 'body',
+      message: issue.message,
+    }));
+    const first = fields[0];
+    throw badRequest(
+      first ? `Invalid input (${first.path}): ${first.message}` : 'Invalid request payload.',
+      'VALIDATION_ERROR',
+      { fields },
+    );
+  }
+  return result.data;
+}

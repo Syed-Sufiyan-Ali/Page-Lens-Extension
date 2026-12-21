@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy Policy – PageLens Chrome Extension</title>
+    <meta
+      name="description"
+      content="Plain-English privacy policy for PageLens 2.2.0: Website Speed, SEO & AI Originality Checker Chrome extension."
+    />
+    <meta name="robots" content="index, follow" />
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #FBF7F2;
+        --surface: #ffffff;
+        --muted-bg: #F3ECE2;
+        --ink: #241016;
+        --body: #3F2930;
+        --subtle: #5E4B50;
+        --meta: #7A6369;
+        --border: #E5D8CE;
+        --accent: #3B0A16;
+        --green: #059669;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+      header.topbar {
+        border-bottom: 1px solid var(--border);
+        background: var(--bg);
+      }
+      .topbar-inner {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 16px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      .brand {
+        font-weight: 700;
+        font-size: 18px;
+        color: var(--ink);
+        text-decoration: none;
+      }
+      .back-link {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--accent);
+        text-decoration: none;
+      }
+      .back-link:hover {
+        text-decoration: underline;
+      }
+      main {
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 40px 24px 72px;
+      }
+      .eyebrow {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--accent);
+        letter-spacing: 0.02em;
+      }
+      h1 {
+        font-size: clamp(1.75rem, 3.2vw, 2.4rem);
+        line-height: 1.15;
+        margin: 8px 0 12px;
+        letter-spacing: -0.02em;
+      }
+      h2 {
+        font-size: 1.35rem;
+        margin: 0 0 10px;
+        letter-spacing: -0.015em;
+      }
+      .lead {
+        color: var(--subtle);
+        font-size: 16px;
+        margin: 0 0 10px;
+        max-width: 720px;
+      }
+      .meta {
+        font-size: 12px;
+        color: var(--meta);
+        margin: 0;
+      }
+      section {
+        border-top: 1px solid var(--border);
+        margin-top: 36px;
+        padding-top: 28px;
+      }
+      .hero-section {
+        border-top: none;
+        margin-top: 0;
+        padding-top: 0;
+      }
+      .cards {
+        display: grid;
+        gap: 16px;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 18px;
+      }
+      .card h3 {
+        margin: 0 0 6px;
+        font-size: 14px;
+      }
+      .card p {
+        margin: 0;
+        font-size: 13px;
+        color: var(--subtle);
+      }
+      .list-box {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 220px 1fr;
+        gap: 14px;
+        padding: 16px 20px;
+        border-bottom: 1px solid var(--border);
+      }
+      .row:last-child {
+        border-bottom: none;
+      }
+      .row-title {
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .row-sub {
+        font-size: 12px;
+        color: var(--meta);
+        margin-top: 2px;
+      }
+      .row-accent {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--accent);
+        margin-bottom: 4px;
+      }
+      .row p {
+        margin: 0;
+        font-size: 14px;
+        color: var(--body);
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+      .note {
+        margin-top: 14px;
+        background: var(--muted-bg);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px 16px;
+        font-size: 13px;
+        color: var(--body);
+      }
+      ul {
+        margin: 0;
+        padding-left: 20px;
+        font-size: 14px;
+        color: var(--body);
+      }
+      li + li {
+        margin-top: 8px;
+      }
+      footer {
+        border-top: 1px solid var(--border);
+        padding: 20px 24px;
+        font-size: 12px;
+        color: var(--meta);
+      }
+      .footer-inner {
+        max-width: 920px;
+        margin: 0 auto;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      @media (max-width: 640px) {
+        .row {
+          grid-template-columns: 1fr;
+          gap: 6px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/">PageLens</a>
+        <a class="back-link" href="/">Back to PageLens</a>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero-section">
+        <div class="eyebrow">Privacy Policy · Extension v2.2.0</div>
+        <h1>PageLens: Website Speed, SEO &amp; AI Originality Checker</h1>
+        <p class="lead">
+          Plain-English explanation of what the PageLens Chrome extension reads, what stays on your computer, and what is sent only when you press a button.
+        </p>
+        <p class="meta">
+          Developer: <strong>Atif Ubed</strong> · Category: Developer Tools · Language: English · Last updated: December 21, 2026
+        </p>
+      </section>
+
+      <section>
+        <div class="cards">
+          <div class="card">
+            <h3>Quick Check stays local</h3>
+            <p>Runs inside your own Chrome browser. Nothing leaves your computer.</p>
+          </div>
+          <div class="card">
+            <h3>No ads, no account</h3>
+            <p>No sign-in is required, and data is never sold or used for ads.</p>
+          </div>
+          <div class="card">
+            <h3>No remote code</h3>
+            <p>All code—including axe-core 4.14.1 (MPL-2.0, Deque Systems)—is bundled in the package.</p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>Single purpose</h2>
+        <p style="margin:0;color:var(--body);font-size:14px;">
+          Check the page the user is viewing and report its speed, indexing, SEO, accessibility, safety, and quality results.
+        </p>
+      </section>
+
+      <section>
+        <h2>What each feature sends</h2>
+        <div class="list-box">
+          <div class="row">
+            <div>
+              <div class="row-title">Quick Check</div>
+              <div class="row-sub">Inside your Chrome browser</div>
+            </div>
+            <div>
+              <div class="row-accent">Nothing leaves your computer.</div>
+              <p>Measures load time, memory (RAM), page size, Google listing checks (robots.txt, sitemap, noindex, canonical), SEO basics, accessibility, safety (HTTPS and security headers), images, outside scripts, phone check, reading level, broken links, ranked fixes, and comparison with your last check.</p>
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <div class="row-title">Google Test</div>
+              <div class="row-sub">PageLens server or Google</div>
+            </div>
+            <div>
+              <div class="row-accent">Only the public page address (URL).</div>
+              <p>Requests Google Lighthouse / PageSpeed Insights scores through <code>pagelens-api.vercel.app</code>, or directly from <code>www.googleapis.com</code> if the server is slow or down.</p>
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <div class="row-title">Similar Sites &amp; Rivals</div>
+              <div class="row-sub">PageLens server</div>
+            </div>
+            <div>
+              <div class="row-accent">Page address, title, and short description.</div>
+              <p>Finds similar sites and up to 4 competing rivals. Rival pages are read by the server, not by your browser. Requires a public address (not localhost).</p>
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <div class="row-title">AI Review &amp; AI Check</div>
+              <div class="row-sub">pagelens-sigma.vercel.app</div>
+            </div>
+            <div>
+              <div class="row-accent">Sent only when you press their button.</div>
+              <p>A cleaned copy of the page is sent only when you press &ldquo;Grade this page.&rdquo; Text is sent only when you press &ldquo;Check Originality.&rdquo;</p>
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <div class="row-title">Download Report</div>
+              <div class="row-sub">Saved locally</div>
+            </div>
+            <div>
+              <div class="row-accent">Nothing is uploaded.</div>
+              <p>Downloads one full report as a PDF or web page to share with your team or client.</p>
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <div class="row-title">History</div>
+              <div class="row-sub">Local browser storage</div>
+            </div>
+            <div>
+              <div class="row-accent">Stays on your computer.</div>
+              <p>Your last 60 results and latest report remain on your computer in Chrome storage.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>Permissions and why we ask for them</h2>
+        <div class="list-box">
+          <div class="row">
+            <div><code>activeTab</code> &amp; <code>scripting</code></div>
+            <p>Run the measurements and tests inside the current tab, only when the user presses a button.</p>
+          </div>
+          <div class="row">
+            <div><code>storage</code></div>
+            <p>Keep the last 60 results and the last report on the user's computer.</p>
+          </div>
+          <div class="row">
+            <div><code>sidePanel</code></div>
+            <p>Show PageLens next to the page. The toolbar icon opens the side panel.</p>
+          </div>
+          <div class="row">
+            <div><code>pagelens-api.vercel.app</code></div>
+            <p>Send the page address to the PageLens server for the Google speed test, Similar Sites, and Rivals.</p>
+          </div>
+          <div class="row">
+            <div><code>www.googleapis.com</code></div>
+            <p>Ask Google PageSpeed Insights directly for the speed test if the PageLens server is slow or down.</p>
+          </div>
+          <div class="row">
+            <div><code>pagelens-sigma.vercel.app</code></div>
+            <p>AI Review and AI Check, only when the user presses their button.</p>
+          </div>
+          <div class="row">
+            <div>Optional host permissions (<code>http</code> / <code>https</code>)</div>
+            <p>Asked for only when needed, so Chrome can read the page the user is checking. Not requested at install.</p>
+          </div>
+        </div>
+        <div class="note">
+          <strong>Remote code:</strong> No. <code>axe-core 4.14.1</code> (MPL-2.0, Deque Systems) is bundled in the extension package.
+        </div>
+      </section>
+
+      <section>
+        <h2>Data collection &amp; use disclosures</h2>
+        <div class="cards">
+          <div class="card">
+            <h3>Data processed on request</h3>
+            <ul>
+              <li><strong>Website content:</strong> Page address, title, and short description go to the server for Similar Sites and Rivals. A cleaned copy of the page goes to the AI server only when you press &ldquo;Grade this page.&rdquo; Text goes only when you press &ldquo;Check Originality.&rdquo;</li>
+              <li><strong>Web history:</strong> Only the address of the page being checked.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Data not collected</h3>
+            <ul>
+              <li>Personal information</li>
+              <li>Health information</li>
+              <li>Financial information</li>
+              <li>Authentication information</li>
+              <li>Location</li>
+              <li>User activity</li>
+              <li>Personal communications</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>Limited use commitments</h2>
+        <div class="card">
+          <ul>
+            <li>Not sold to third parties.</li>
+            <li>Not used for purposes unrelated to PageLens.</li>
+            <li>Not used to determine creditworthiness or for lending.</li>
+            <li>No ads. No selling data. No account required.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section>
+        <h2>Storage and deletion</h2>
+        <p style="margin:0;color:var(--body);font-size:14px;">
+          Your last 60 results and the last report stay locally in Chrome extension storage on your computer. You can remove them at any time by clearing extension history or uninstalling PageLens from <code>chrome://extensions</code>.
+        </p>
+      </section>
+    </main>
+
+    <footer>
+      <div class="footer-inner">
+        <span>PageLens 2.2.0 · Made by Atif Ubed</span>
+        <a class="back-link" href="/">Return to PageLens</a>
+      </div>
+    </footer>
+  </body>
+</html>

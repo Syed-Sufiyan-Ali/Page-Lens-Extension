@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Support – PageLens Chrome Extension</title>
+    <meta
+      name="description"
+      content="Support, FAQs, and troubleshooting for PageLens 2.2.0: Website Speed, SEO & AI Originality Checker Chrome extension."
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #fbf7f2;
+        --surface: #ffffff;
+        --muted-bg: #f3ece2;
+        --ink: #241016;
+        --body: #3f2930;
+        --subtle: #5e4b50;
+        --meta: #7a6369;
+        --border: #e5d8ce;
+        --accent: #5c1025;
+        --deep: #3b0a16;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+      header.topbar {
+        border-bottom: 1px solid var(--border);
+        background: var(--bg);
+      }
+      .topbar-inner {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 16px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      .brand {
+        font-weight: 700;
+        font-size: 18px;
+        color: var(--ink);
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .nav-links {
+        display: inline-flex;
+        gap: 16px;
+      }
+      .link {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--accent);
+        text-decoration: none;
+      }
+      .link:hover {
+        text-decoration: underline;
+      }
+      main {
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 40px 24px 72px;
+      }
+      .eyebrow {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--accent);
+      }
+      h1 {
+        font-size: clamp(1.75rem, 3.2vw, 2.4rem);
+        line-height: 1.15;
+        margin: 8px 0 12px;
+        letter-spacing: -0.02em;
+      }
+      h2 {
+        font-size: 1.35rem;
+        margin: 0 0 12px;
+        letter-spacing: -0.015em;
+      }
+      .lead {
+        color: var(--subtle);
+        font-size: 16px;
+        margin: 0 0 10px;
+        max-width: 720px;
+      }
+      .meta {
+        font-size: 12px;
+        color: var(--meta);
+        margin: 0;
+      }
+      section {
+        border-top: 1px solid var(--border);
+        margin-top: 36px;
+        padding-top: 28px;
+      }
+      .hero-section {
+        border-top: none;
+        margin-top: 0;
+        padding-top: 0;
+      }
+      .list-box {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .item {
+        padding: 18px 20px;
+        border-bottom: 1px solid var(--border);
+      }
+      .item:last-child {
+        border-bottom: none;
+      }
+      .item h3 {
+        margin: 0 0 4px;
+        font-size: 14px;
+        color: var(--ink);
+      }
+      .item p {
+        margin: 0;
+        font-size: 14px;
+        color: var(--body);
+      }
+      .dark-card {
+        background: var(--deep);
+        color: #fbf7f2;
+        border-radius: 14px;
+        padding: 24px;
+      }
+      .dark-card h2 {
+        margin: 0 0 8px;
+        color: #fbf7f2;
+      }
+      .dark-card p {
+        margin: 0 0 16px;
+        color: #ebd8dd;
+        font-size: 14px;
+      }
+      .btn {
+        display: inline-block;
+        background: var(--accent);
+        color: #fbf7f2;
+        padding: 8px 14px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        text-decoration: none;
+        margin-right: 10px;
+      }
+      .btn-outline {
+        display: inline-block;
+        border: 1px solid rgba(251, 247, 242, 0.35);
+        color: #fbf7f2;
+        padding: 8px 14px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+      }
+      footer {
+        border-top: 1px solid var(--border);
+        padding: 20px 24px;
+        font-size: 12px;
+        color: var(--meta);
+      }
+      .footer-inner {
+        max-width: 920px;
+        margin: 0 auto;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/">PageLens</a>
+        <nav class="nav-links">
+          <a class="link" href="/privacy">Privacy Policy</a>
+          <a class="link" href="/">Back to PageLens</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero-section">
+        <div class="eyebrow">Support · Extension v2.2.0</div>
+        <h1>PageLens Help &amp; Troubleshooting</h1>
+        <p class="lead">
+          Quick answers for installing, running, and troubleshooting PageLens: Website Speed, SEO &amp; AI Originality Checker.
+        </p>
+        <p class="meta">
+          Developer: <strong>Atif Ubed</strong> · Category: Developer Tools · Language: English
+        </p>
+      </section>
+
+      <section>
+        <h2>Troubleshooting common issues</h2>
+        <div class="list-box">
+          <div class="item">
+            <h3>Quick Check shows no results or cannot read a tab</h3>
+            <p>Chrome restricts extensions from inspecting <code>chrome://</code>, <code>edge://</code>, and Chrome Web Store pages. Switch to a standard <code>http://</code> or <code>https://</code> page and press &ldquo;Check this page.&rdquo;</p>
+          </div>
+          <div class="item">
+            <h3>AI Review or AI Check returns a server error</h3>
+            <p>Ensure the page has visible text (not an empty login screen) and retry. If you self-host the backend, verify <code>GEMINI_API_KEY</code> is configured and check <code>/api/health</code>.</p>
+          </div>
+          <div class="item">
+            <h3>PDF or HTML report does not download</h3>
+            <p>Make sure downloads are allowed in Chrome, or open the report view and choose Print &rarr; Save as PDF.</p>
+          </div>
+          <div class="item">
+            <h3>Scores differ from another speed test</h3>
+            <p>Quick Check measures your live Chrome session and memory directly, while Google Test uses Google Lighthouse’s simulated phone or computer profile.</p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>Frequently asked questions</h2>
+        <div class="list-box">
+          <div class="item">
+            <h3>Why does Quick Check work on localhost, while Google Test, Similar Sites, and Rivals do not?</h3>
+            <p>Quick Check runs locally inside your browser. Google Test, Similar Sites, and Rivals run on servers that can only access public web addresses.</p>
+          </div>
+          <div class="item">
+            <h3>What happens if the Google Test server is slow or down?</h3>
+            <p>PageLens first requests <code>pagelens-api.vercel.app</code>. If that is slow or unavailable, it asks Google PageSpeed Insights (<code>www.googleapis.com</code>) directly.</p>
+          </div>
+          <div class="item">
+            <h3>Why does Chrome ask for site permission when I click a button?</h3>
+            <p>Optional <code>http</code>/<code>https</code> permissions are not requested at install. Chrome asks only when needed to inspect the page you select.</p>
+          </div>
+          <div class="item">
+            <h3>Where is my history saved, and how do I remove it?</h3>
+            <p>Your last 60 results stay on your computer inside Chrome storage. Clear them inside the extension history view or uninstall PageLens from <code>chrome://extensions</code>.</p>
+          </div>
+          <div class="item">
+            <h3>Are there ads, accounts, or remote code?</h3>
+            <p>No ads, no account required, no selling data, and no remote executable code. <code>axe-core 4.14.1</code> (MPL-2.0, Deque Systems) is bundled in the package.</p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="dark-card">
+          <h2>Need more help?</h2>
+          <p>
+            When reporting an issue with PageLens 2.2.0, include your Chrome version, the feature you ran, and whether the site is public or localhost. You can also reach out via the Support tab on the Chrome Web Store listing page for PageLens by Atif Ubed.
+          </p>
+          <a class="btn" href="/api/health">Check API Status</a>
+          <a class="btn-outline" href="/privacy">View Privacy Policy</a>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="footer-inner">
+        <span>PageLens 2.2.0 · Made by Atif Ubed</span>
+        <a class="link" href="/">Return to PageLens</a>
+      </div>
+    </footer>
+  </body>
+</html>

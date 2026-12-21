@@ -39,25 +39,25 @@ interface DiagnosticsPanelProps {
 }
 
 const STATUS_STYLE: Record<FindingStatus | 'not-observed', { label: string; cls: string }> = {
-  pass: { label: 'Pass', cls: 'text-[#15803D]' },
+  pass: { label: 'Pass', cls: 'text-[#059669]' },
   warn: { label: 'Watch', cls: 'text-[#9A5A13]' },
   fail: { label: 'Issue', cls: 'text-[#B42318]' },
-  'not-observed': { label: 'Not observed', cls: 'text-[#78716C]' },
+  'not-observed': { label: 'Not observed', cls: 'text-[#7A6369]' },
 };
 
 const SEVERITY_STYLE: Record<SecuritySeverity, { label: string; cls: string }> = {
   critical: { label: 'Critical', cls: 'text-[#B42318] font-semibold' },
   high: { label: 'High', cls: 'text-[#B42318] font-semibold' },
   medium: { label: 'Medium', cls: 'text-[#9A5A13] font-semibold' },
-  low: { label: 'Low', cls: 'text-[#57534E] font-medium' },
-  info: { label: 'Info', cls: 'text-[#78716C]' },
+  low: { label: 'Low', cls: 'text-[#5E4B50] font-medium' },
+  info: { label: 'Info', cls: 'text-[#7A6369]' },
 };
 
 const MEMORY_BAR_COLORS: Record<string, string> = {
-  dom: '#141312',
-  scripts: '#EA580C',
+  dom: '#241016',
+  scripts: '#5C1025',
   styles: '#B45309',
-  media: '#15803D',
+  media: '#059669',
   embeds: '#B42318',
 };
 
@@ -84,20 +84,20 @@ function FrameSparkline({ samples }: { samples: number[] }) {
         x2={width}
         y1={targetY}
         y2={targetY}
-        stroke="#15803D"
+        stroke="#059669"
         strokeWidth="1"
         strokeDasharray="3 3"
         opacity="0.55"
       />
       <polyline
         fill="none"
-        stroke="#EA580C"
+        stroke="#5C1025"
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
         points={pts}
       />
-      <text x={width} y={Number(targetY) - 3} textAnchor="end" fontSize="9" fill="#15803D">
+      <text x={width} y={Number(targetY) - 3} textAnchor="end" fontSize="9" fill="#059669">
         16.7ms (60fps)
       </text>
     </svg>
@@ -185,13 +185,13 @@ export function DiagnosticsPanel({
 
   if (!diag) {
     return (
-      <section className="rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] p-6">
+      <section className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="font-display text-xl font-semibold text-[#141312]">
+            <h2 className="font-display text-xl font-semibold text-[#241016]">
               Rendering Speed, RAM &amp; Security Diagnostics
             </h2>
-            <p className="mt-1 text-sm text-[#57534E]">
+            <p className="mt-1 text-sm text-[#5E4B50]">
               This saved audit was created before diagnostics were added. Re-scan the page to generate real-time rendering speed, rendering quality, RAM footprint, and passive security header checks.
             </p>
           </div>
@@ -199,7 +199,7 @@ export function DiagnosticsPanel({
             <button
               type="button"
               onClick={onRescanNeeded}
-              className="flex items-center gap-1.5 rounded-lg bg-[#141312] px-4 py-2 text-xs font-medium text-[#FFFFFF] hover:bg-[#292524] whitespace-nowrap cursor-pointer"
+              className="flex items-center gap-1.5 rounded-lg bg-[#241016] px-4 py-2 text-xs font-medium text-[#FFFFFF] hover:bg-[#4A1A26] whitespace-nowrap cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span>Re-scan Page</span>
@@ -223,7 +223,7 @@ export function DiagnosticsPanel({
       label: 'Rendering Speed',
       scoreText: `${diag.renderingSpeed.score}/100`,
       sub: `LCP ${(diag.renderingSpeed.lcpMs / 1000).toFixed(2)}s · ${diag.renderingSpeed.source}`,
-      icon: <Gauge className="h-4 w-4 text-[#57534E]" />,
+      icon: <Gauge className="h-4 w-4 text-[#5E4B50]" />,
       scoreNum: diag.renderingSpeed.score,
     },
     {
@@ -231,7 +231,7 @@ export function DiagnosticsPanel({
       label: 'Rendering Quality',
       scoreText: `${diag.renderingQuality.score}/100`,
       sub: `Grade ${diag.renderingQuality.grade} · ${diag.renderingQuality.source}`,
-      icon: <Sparkles className="h-4 w-4 text-[#57534E]" />,
+      icon: <Sparkles className="h-4 w-4 text-[#5E4B50]" />,
       scoreNum: diag.renderingQuality.score,
     },
     {
@@ -243,7 +243,7 @@ export function DiagnosticsPanel({
       sub: `${diag.memory.pressureLevel} pressure · ${
         diag.memory.source === 'measured-heap' ? 'measured' : 'estimated'
       }`,
-      icon: <Cpu className="h-4 w-4 text-[#57534E]" />,
+      icon: <Cpu className="h-4 w-4 text-[#5E4B50]" />,
       scoreNum: diag.memory.score,
     },
     {
@@ -253,19 +253,19 @@ export function DiagnosticsPanel({
       sub: `${diag.security.riskLevel} risk · ${
         diag.security.counts.critical + diag.security.counts.high
       } high/crit`,
-      icon: <ShieldCheck className="h-4 w-4 text-[#57534E]" />,
+      icon: <ShieldCheck className="h-4 w-4 text-[#5E4B50]" />,
       scoreNum: diag.security.score,
     },
   ];
 
   return (
     <section className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E4E2DD] pb-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5D8CE] pb-4">
         <div>
-          <h2 className="font-display text-2xl font-semibold text-[#141312]">
+          <h2 className="font-display text-2xl font-semibold text-[#241016]">
             Runtime, Memory &amp; Security Diagnostics
           </h2>
-          <p className="mt-1 text-sm text-[#57534E]">
+          <p className="mt-1 text-sm text-[#5E4B50]">
             Rendering speed, visual quality, RAM footprint, and passive defensive vulnerability checks ·{' '}
             {new Date(diag.computedAt).toLocaleTimeString()}
           </p>
@@ -276,15 +276,15 @@ export function DiagnosticsPanel({
             type="button"
             onClick={runLiveBrowserProbe}
             disabled={isProbing}
-            className="flex items-center gap-1.5 rounded-lg border border-[#D6D3CC] bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#141312] transition-colors hover:border-[#141312] disabled:opacity-60 whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1.5 rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#241016] transition-colors hover:border-[#241016] disabled:opacity-60 whitespace-nowrap cursor-pointer"
           >
-            <Activity className="h-3.5 w-3.5 text-[#EA580C]" />
+            <Activity className="h-3.5 w-3.5 text-[#5C1025]" />
             <span>{isProbing ? 'Sampling FPS...' : 'Probe This Tab'}</span>
           </button>
           <button
             type="button"
             onClick={onExportPdf}
-            className="flex items-center gap-1.5 rounded-lg bg-[#141312] px-3.5 py-2 text-xs font-medium text-[#FFFFFF] transition-colors hover:bg-[#292524] whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1.5 rounded-lg bg-[#241016] px-3.5 py-2 text-xs font-medium text-[#FFFFFF] transition-colors hover:bg-[#4A1A26] whitespace-nowrap cursor-pointer"
           >
             <FileDown className="h-3.5 w-3.5" />
             <span>Export PDF Report</span>
@@ -303,12 +303,12 @@ export function DiagnosticsPanel({
               onClick={() => setActiveTab(tab.id)}
               className={`rounded-xl border p-4 text-left transition-colors cursor-pointer ${
                 active
-                  ? 'border-[#141312] bg-[#FFFFFF]'
-                  : 'border-[#E4E2DD] bg-[#F1EFEA]/60 hover:bg-[#FFFFFF]'
+                  ? 'border-[#241016] bg-[#FFFFFF]'
+                  : 'border-[#E5D8CE] bg-[#F3ECE2]/60 hover:bg-[#FFFFFF]'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[#57534E]">{tab.label}</span>
+                <span className="text-xs font-medium text-[#5E4B50]">{tab.label}</span>
                 {tab.icon}
               </div>
               <div
@@ -318,7 +318,7 @@ export function DiagnosticsPanel({
               >
                 {tab.scoreText}
               </div>
-              <div className="mt-1 text-[11px] text-[#78716C]">{tab.sub}</div>
+              <div className="mt-1 text-[11px] text-[#7A6369]">{tab.sub}</div>
             </button>
           );
         })}
@@ -326,17 +326,17 @@ export function DiagnosticsPanel({
 
       {/* Optional Live Browser Tab Probe readout (clearly labeled as current tab) */}
       {liveSample && (
-        <div className="rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] p-5">
+        <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
-              <span className="text-sm font-semibold text-[#141312]">
+              <span className="text-sm font-semibold text-[#241016]">
                 Live Browser Tab Probe
               </span>
-              <span className="ml-2 text-xs text-[#78716C]">
+              <span className="ml-2 text-xs text-[#7A6369]">
                 Measures this open PageLens tab at {liveSample.capturedAt}
               </span>
             </div>
-            <span className="font-mono text-xs tabular-nums text-[#57534E]">
+            <span className="font-mono text-xs tabular-nums text-[#5E4B50]">
               {liveSample.fps} fps · avg {liveSample.avgFrameMs}ms · p95 {liveSample.p95FrameMs}ms ·{' '}
               {liveSample.droppedFrames} dropped frame(s)
             </span>
@@ -345,30 +345,30 @@ export function DiagnosticsPanel({
             <FrameSparkline samples={liveSample.frameSamplesMs} />
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <div className="text-[#78716C]">JS Heap Used</div>
-                <div className="font-mono text-sm font-semibold tabular-nums text-[#141312]">
+                <div className="text-[#7A6369]">JS Heap Used</div>
+                <div className="font-mono text-sm font-semibold tabular-nums text-[#241016]">
                   {liveSample.usedJsHeapMb !== undefined
                     ? `${liveSample.usedJsHeapMb} MB`
                     : 'Chrome only'}
                 </div>
               </div>
               <div>
-                <div className="text-[#78716C]">JS Heap Limit</div>
-                <div className="font-mono text-sm font-semibold tabular-nums text-[#141312]">
+                <div className="text-[#7A6369]">JS Heap Limit</div>
+                <div className="font-mono text-sm font-semibold tabular-nums text-[#241016]">
                   {liveSample.jsHeapLimitMb !== undefined
                     ? `${liveSample.jsHeapLimitMb} MB`
                     : 'Unavailable'}
                 </div>
               </div>
               <div>
-                <div className="text-[#78716C]">Live DOM Nodes</div>
-                <div className="font-mono text-sm font-semibold tabular-nums text-[#141312]">
+                <div className="text-[#7A6369]">Live DOM Nodes</div>
+                <div className="font-mono text-sm font-semibold tabular-nums text-[#241016]">
                   {liveSample.domNodes}
                 </div>
               </div>
               <div>
-                <div className="text-[#78716C]">Tab FCP / TTFB</div>
-                <div className="font-mono text-sm font-semibold tabular-nums text-[#141312]">
+                <div className="text-[#7A6369]">Tab FCP / TTFB</div>
+                <div className="font-mono text-sm font-semibold tabular-nums text-[#241016]">
                   {liveSample.fcpMs !== undefined ? `${liveSample.fcpMs}ms` : '—'} /{' '}
                   {liveSample.ttfbMs !== undefined ? `${liveSample.ttfbMs}ms` : '—'}
                 </div>
@@ -390,16 +390,16 @@ export function DiagnosticsPanel({
             className="grid gap-6 lg:grid-cols-12"
           >
             <div className="space-y-4 lg:col-span-5">
-              <div className="rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] p-5">
+              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
                 <div className="flex items-baseline justify-between gap-2">
-                  <h3 className="font-display text-lg font-semibold text-[#141312]">
+                  <h3 className="font-display text-lg font-semibold text-[#241016]">
                     Rendering Timeline
                   </h3>
-                  <span className="text-xs text-[#78716C]">
+                  <span className="text-xs text-[#7A6369]">
                     {diag.renderingSpeed.source}
                   </span>
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-[#57534E]">
+                <p className="mt-1.5 text-xs leading-relaxed text-[#5E4B50]">
                   {diag.renderingSpeed.summary}
                 </p>
 
@@ -413,8 +413,8 @@ export function DiagnosticsPanel({
                     return (
                       <div key={stage.label} className="space-y-1">
                         <div className="flex items-baseline justify-between gap-2 text-xs">
-                          <span className="font-medium text-[#141312]">{stage.label}</span>
-                          <span className="font-mono tabular-nums text-[#57534E]">
+                          <span className="font-medium text-[#241016]">{stage.label}</span>
+                          <span className="font-mono tabular-nums text-[#5E4B50]">
                             {stage.ms >= 1000
                               ? `${(stage.ms / 1000).toFixed(2)}s`
                               : `${stage.ms}ms`}{' '}
@@ -428,7 +428,7 @@ export function DiagnosticsPanel({
                               width: `${pct}%`,
                               backgroundColor:
                                 stage.ms <= 1800
-                                  ? '#15803D'
+                                  ? '#059669'
                                   : stage.ms <= 3000
                                     ? '#B45309'
                                     : '#B42318',
@@ -442,8 +442,8 @@ export function DiagnosticsPanel({
               </div>
 
               {diag.renderingSpeed.frameSamplesMs.length > 1 && (
-                <div className="rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] p-5">
-                  <div className="text-xs font-semibold text-[#141312]">
+                <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+                  <div className="text-xs font-semibold text-[#241016]">
                     Extension Frame Time Sample ({diag.renderingSpeed.fpsEstimate ?? '—'} fps)
                   </div>
                   <div className="mt-3">
@@ -454,8 +454,8 @@ export function DiagnosticsPanel({
             </div>
 
             <div className="space-y-5 lg:col-span-7">
-              <div className="overflow-hidden rounded-xl border border-[#E4E2DD] bg-[#FFFFFF]">
-                <div className="border-b border-[#E4E2DD] bg-[#F1EFEA] px-5 py-3 text-xs font-medium text-[#57534E]">
+              <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
+                <div className="border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                   Speed Benchmarks &amp; Blocking Checks
                 </div>
                 <div className="divide-y divide-[#EFECE6]">
@@ -465,11 +465,11 @@ export function DiagnosticsPanel({
                       className="flex flex-wrap items-start justify-between gap-3 px-5 py-3.5 text-sm"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="font-medium text-[#141312]">{c.label}</div>
-                        <div className="mt-0.5 text-xs text-[#78716C]">{c.detail}</div>
+                        <div className="font-medium text-[#241016]">{c.label}</div>
+                        <div className="mt-0.5 text-xs text-[#7A6369]">{c.detail}</div>
                       </div>
                       <div className="text-right shrink-0">
-                        <div className="font-mono text-xs font-semibold tabular-nums text-[#141312]">
+                        <div className="font-mono text-xs font-semibold tabular-nums text-[#241016]">
                           {c.value}
                         </div>
                         <div className={`text-[11px] font-medium ${STATUS_STYLE[c.status].cls}`}>
@@ -481,14 +481,14 @@ export function DiagnosticsPanel({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] p-5">
-                <h4 className="text-xs font-semibold text-[#141312]">
+              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+                <h4 className="text-xs font-semibold text-[#241016]">
                   Detected Rendering Bottlenecks
                 </h4>
-                <ul className="mt-3 space-y-2 text-xs leading-relaxed text-[#57534E]">
+                <ul className="mt-3 space-y-2 text-xs leading-relaxed text-[#5E4B50]">
                   {diag.renderingSpeed.bottlenecks.map((item) => (
                     <li key={item} className="flex items-start gap-2">
-                      <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#EA580C]" />
+                      <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#5C1025]" />
                       <span>{item}</span>
                     </li>
                   ))}
@@ -508,54 +508,54 @@ export function DiagnosticsPanel({
             className="grid gap-6 lg:grid-cols-12"
           >
             <div className="space-y-4 lg:col-span-4">
-              <div className="rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] p-5">
-                <h3 className="font-display text-lg font-semibold text-[#141312]">
+              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+                <h3 className="font-display text-lg font-semibold text-[#241016]">
                   Visual Quality Index
                 </h3>
                 <div className={`mt-1 font-mono text-2xl font-semibold tabular-nums ${toneTextClass(diag.renderingQuality.score)}`}>
                   {diag.renderingQuality.score}/100 · {diag.renderingQuality.grade}
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-[#57534E]">
+                <p className="mt-2 text-xs leading-relaxed text-[#5E4B50]">
                   {diag.renderingQuality.summary}
                 </p>
               </div>
 
-              <div className="overflow-hidden rounded-xl border border-[#E4E2DD] bg-[#FFFFFF]">
-                <div className="border-b border-[#E4E2DD] bg-[#F1EFEA] px-5 py-3 text-xs font-medium text-[#57534E]">
+              <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
+                <div className="border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                   Asset &amp; Style Geometry
                 </div>
                 <dl className="divide-y divide-[#EFECE6] text-xs">
                   <div className="flex justify-between px-5 py-2.5">
-                    <dt className="text-[#57534E]">Images with width/height</dt>
-                    <dd className="font-mono tabular-nums text-[#141312]">
+                    <dt className="text-[#5E4B50]">Images with width/height</dt>
+                    <dd className="font-mono tabular-nums text-[#241016]">
                       {diag.renderingQuality.assetStats.imagesWithDimensions}/
                       {diag.renderingQuality.assetStats.totalImages}
                     </dd>
                   </div>
                   <div className="flex justify-between px-5 py-2.5">
-                    <dt className="text-[#57534E]">Responsive srcset / picture</dt>
-                    <dd className="font-mono tabular-nums text-[#141312]">
+                    <dt className="text-[#5E4B50]">Responsive srcset / picture</dt>
+                    <dd className="font-mono tabular-nums text-[#241016]">
                       {diag.renderingQuality.assetStats.imagesWithSrcset} /{' '}
                       {diag.renderingQuality.assetStats.pictureElements}
                     </dd>
                   </div>
                   <div className="flex justify-between px-5 py-2.5">
-                    <dt className="text-[#57534E]">Inline SVGs / Lazy images</dt>
-                    <dd className="font-mono tabular-nums text-[#141312]">
+                    <dt className="text-[#5E4B50]">Inline SVGs / Lazy images</dt>
+                    <dd className="font-mono tabular-nums text-[#241016]">
                       {diag.renderingQuality.assetStats.inlineSvgs} /{' '}
                       {diag.renderingQuality.assetStats.lazyImages}
                     </dd>
                   </div>
                   <div className="flex justify-between px-5 py-2.5">
-                    <dt className="text-[#57534E]">Font preloads / CSS vars</dt>
-                    <dd className="font-mono tabular-nums text-[#141312]">
+                    <dt className="text-[#5E4B50]">Font preloads / CSS vars</dt>
+                    <dd className="font-mono tabular-nums text-[#241016]">
                       {diag.renderingQuality.assetStats.fontPreloads} /{' '}
                       {diag.renderingQuality.assetStats.cssCustomPropsCount}
                     </dd>
                   </div>
                   <div className="flex justify-between px-5 py-2.5">
-                    <dt className="text-[#57534E]">color-scheme declared</dt>
-                    <dd className="font-mono text-[#141312]">
+                    <dt className="text-[#5E4B50]">color-scheme declared</dt>
+                    <dd className="font-mono text-[#241016]">
                       {diag.renderingQuality.assetStats.hasColorSchemeMeta ? 'Yes' : 'No'}
                     </dd>
                   </div>
@@ -563,8 +563,8 @@ export function DiagnosticsPanel({
               </div>
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] lg:col-span-8">
-              <div className="border-b border-[#E4E2DD] bg-[#F1EFEA] px-5 py-3 text-xs font-medium text-[#57534E]">
+            <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] lg:col-span-8">
+              <div className="border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                 Rendering Quality Checks
               </div>
               <div className="divide-y divide-[#EFECE6]">
@@ -574,7 +574,7 @@ export function DiagnosticsPanel({
                     className="flex flex-wrap items-start gap-3 px-5 py-4 text-sm"
                   >
                     {c.status === 'pass' ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]" />
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
                     ) : c.status === 'warn' ? (
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#9A5A13]" />
                     ) : (
@@ -582,12 +582,12 @@ export function DiagnosticsPanel({
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <span className="font-medium text-[#141312]">{c.label}</span>
-                        <span className="font-mono text-xs tabular-nums text-[#57534E]">
+                        <span className="font-medium text-[#241016]">{c.label}</span>
+                        <span className="font-mono text-xs tabular-nums text-[#5E4B50]">
                           {c.value}
                         </span>
                       </div>
-                      <p className="mt-0.5 text-xs text-[#78716C]">
+                      <p className="mt-0.5 text-xs text-[#7A6369]">
                         {c.detail} Target: {c.target}
                       </p>
                     </div>
@@ -608,21 +608,21 @@ export function DiagnosticsPanel({
             className="grid gap-6 lg:grid-cols-12"
           >
             <div className="space-y-4 lg:col-span-5">
-              <div className="rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] p-5">
+              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
                 <div className="flex items-baseline justify-between gap-2">
-                  <h3 className="font-display text-lg font-semibold text-[#141312]">
+                  <h3 className="font-display text-lg font-semibold text-[#241016]">
                     RAM Pressure Profile
                   </h3>
                   <span className={`text-xs font-semibold ${toneTextClass(diag.memory.score)}`}>
                     {diag.memory.pressureLevel} · {toneLabel(diag.memory.score)}
                   </span>
                 </div>
-                <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#141312]">
+                <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#241016]">
                   {diag.memory.usedJsHeapMb !== undefined
                     ? `${diag.memory.usedJsHeapMb.toFixed(1)} MB heap`
                     : `~${diag.memory.estimatedTotalMb.toFixed(1)} MB est.`}
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-[#57534E]">
+                <p className="mt-2 text-xs leading-relaxed text-[#5E4B50]">
                   {diag.memory.summary}
                 </p>
 
@@ -635,19 +635,19 @@ export function DiagnosticsPanel({
                         title={`${seg.label}: ${seg.mb.toFixed(2)} MB (${seg.sharePct}%)`}
                         style={{
                           width: `${Math.max(2, seg.sharePct)}%`,
-                          backgroundColor: MEMORY_BAR_COLORS[seg.id] || '#57534E',
+                          backgroundColor: MEMORY_BAR_COLORS[seg.id] || '#5E4B50',
                         }}
                       />
                     ) : null,
                   )}
                 </div>
 
-                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#57534E]">
+                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#5E4B50]">
                   {diag.memory.breakdown.map((seg) => (
                     <span key={seg.id} className="inline-flex items-center gap-1.5">
                       <span
                         className="h-2 w-2 rounded-sm"
-                        style={{ backgroundColor: MEMORY_BAR_COLORS[seg.id] || '#57534E' }}
+                        style={{ backgroundColor: MEMORY_BAR_COLORS[seg.id] || '#5E4B50' }}
                       />
                       <span>
                         {seg.label} ({seg.sharePct}%)
@@ -657,14 +657,14 @@ export function DiagnosticsPanel({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] p-5">
-                <h4 className="text-xs font-semibold text-[#141312]">
+              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+                <h4 className="text-xs font-semibold text-[#241016]">
                   Recommendations to Lower RAM
                 </h4>
-                <ul className="mt-2.5 space-y-2 text-xs leading-relaxed text-[#57534E]">
+                <ul className="mt-2.5 space-y-2 text-xs leading-relaxed text-[#5E4B50]">
                   {diag.memory.recommendations.map((rec) => (
                     <li key={rec} className="flex items-start gap-2">
-                      <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#15803D]" />
+                      <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#059669]" />
                       <span>{rec}</span>
                     </li>
                   ))}
@@ -673,8 +673,8 @@ export function DiagnosticsPanel({
             </div>
 
             <div className="space-y-5 lg:col-span-7">
-              <div className="overflow-hidden rounded-xl border border-[#E4E2DD] bg-[#FFFFFF]">
-                <div className="border-b border-[#E4E2DD] bg-[#F1EFEA] px-5 py-3 text-xs font-medium text-[#57534E]">
+              <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
+                <div className="border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                   Estimated Memory Breakdown by Subsystem
                 </div>
                 <div className="divide-y divide-[#EFECE6]">
@@ -684,26 +684,26 @@ export function DiagnosticsPanel({
                       className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-sm"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="font-medium text-[#141312]">{seg.label}</div>
-                        <div className="mt-0.5 text-xs text-[#78716C]">{seg.detail}</div>
+                        <div className="font-medium text-[#241016]">{seg.label}</div>
+                        <div className="mt-0.5 text-xs text-[#7A6369]">{seg.detail}</div>
                       </div>
                       <div className="text-right font-mono tabular-nums shrink-0">
-                        <div className="text-xs font-semibold text-[#141312]">
+                        <div className="text-xs font-semibold text-[#241016]">
                           {seg.mb.toFixed(2)} MB
                         </div>
-                        <div className="text-[11px] text-[#78716C]">{seg.sharePct}% share</div>
+                        <div className="text-[11px] text-[#7A6369]">{seg.sharePct}% share</div>
                       </div>
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] p-5">
-                <h4 className="text-xs font-semibold text-[#141312]">Primary Memory Drivers</h4>
-                <ul className="mt-2.5 space-y-2 text-xs leading-relaxed text-[#57534E]">
+              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+                <h4 className="text-xs font-semibold text-[#241016]">Primary Memory Drivers</h4>
+                <ul className="mt-2.5 space-y-2 text-xs leading-relaxed text-[#5E4B50]">
                   {diag.memory.heavyDrivers.map((d) => (
                     <li key={d} className="flex items-start gap-2">
-                      <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#EA580C]" />
+                      <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#5C1025]" />
                       <span>{d}</span>
                     </li>
                   ))}
@@ -723,46 +723,46 @@ export function DiagnosticsPanel({
             className="grid gap-6 lg:grid-cols-12"
           >
             <div className="space-y-4 lg:col-span-5">
-              <div className="rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] p-5">
+              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
                 <div className="flex items-baseline justify-between gap-2">
-                  <h3 className="font-display text-lg font-semibold text-[#141312]">
+                  <h3 className="font-display text-lg font-semibold text-[#241016]">
                     Security Posture
                   </h3>
                   <span className={`text-xs font-semibold ${toneTextClass(diag.security.score)}`}>
                     {diag.security.riskLevel} Risk
                   </span>
                 </div>
-                <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#141312]">
+                <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#241016]">
                   {diag.security.score}/100 · {diag.security.grade}
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-[#57534E]">
+                <p className="mt-2 text-xs leading-relaxed text-[#5E4B50]">
                   {diag.security.summary}
                 </p>
-                <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs tabular-nums text-[#57534E]">
+                <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs tabular-nums text-[#5E4B50]">
                   <span className="text-[#B42318]">
                     {diag.security.counts.critical} critical
                   </span>
                   <span className="text-[#B42318]">{diag.security.counts.high} high</span>
                   <span className="text-[#9A5A13]">{diag.security.counts.medium} medium</span>
                   <span>{diag.security.counts.low} low</span>
-                  <span className="text-[#78716C]">{diag.security.counts.info} info</span>
+                  <span className="text-[#7A6369]">{diag.security.counts.info} info</span>
                 </div>
               </div>
 
-              <div className="overflow-hidden rounded-xl border border-[#E4E2DD] bg-[#FFFFFF]">
-                <div className="border-b border-[#E4E2DD] bg-[#F1EFEA] px-5 py-3 text-xs font-medium text-[#57534E]">
+              <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
+                <div className="border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                   HTTP Security Headers ({diag.security.source})
                 </div>
                 <ul className="divide-y divide-[#EFECE6] text-xs">
                   {diag.security.headers.map((h) => (
                     <li key={h.name} className="space-y-1 px-5 py-3">
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="font-medium text-[#141312]">{h.name}</span>
+                        <span className="font-medium text-[#241016]">{h.name}</span>
                         <span className={`shrink-0 font-medium ${STATUS_STYLE[h.status].cls}`}>
                           {STATUS_STYLE[h.status].label}
                         </span>
                       </div>
-                      <div className="truncate font-mono text-[11px] text-[#78716C]">
+                      <div className="truncate font-mono text-[11px] text-[#7A6369]">
                         {h.value}
                       </div>
                     </li>
@@ -771,16 +771,16 @@ export function DiagnosticsPanel({
               </div>
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-[#E4E2DD] bg-[#FFFFFF] lg:col-span-7">
-              <div className="flex items-center justify-between border-b border-[#E4E2DD] bg-[#F1EFEA] px-5 py-3 text-xs font-medium text-[#57534E]">
+            <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] lg:col-span-7">
+              <div className="flex items-center justify-between border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                 <span>Passive Vulnerability &amp; Risk Signals</span>
                 <span className="font-mono tabular-nums">
                   {diag.security.vulnerabilities.length} finding(s)
                 </span>
               </div>
               {diag.security.vulnerabilities.length === 0 ? (
-                <div className="p-8 text-center text-sm text-[#57534E]">
-                  <CheckCircle2 className="mx-auto mb-2 h-6 w-6 text-[#15803D]" />
+                <div className="p-8 text-center text-sm text-[#5E4B50]">
+                  <CheckCircle2 className="mx-auto mb-2 h-6 w-6 text-[#059669]" />
                   No passive security issues or risky HTML patterns detected in this snapshot.
                 </div>
               ) : (
@@ -788,24 +788,24 @@ export function DiagnosticsPanel({
                   {diag.security.vulnerabilities.map((v) => (
                     <li key={v.id} className="space-y-1.5 px-5 py-4 text-xs">
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <span className="text-sm font-semibold text-[#141312]">{v.title}</span>
+                        <span className="text-sm font-semibold text-[#241016]">{v.title}</span>
                         <span className={SEVERITY_STYLE[v.severity].cls}>
                           {SEVERITY_STYLE[v.severity].label}
                         </span>
                       </div>
-                      <div className="font-mono text-[11px] text-[#78716C]">
+                      <div className="font-mono text-[11px] text-[#7A6369]">
                         {v.category} · {v.reference}
                       </div>
-                      <p className="text-[#57534E]">{v.evidence}</p>
-                      <p className="text-[#292524]">
-                        <span className="font-semibold text-[#EA580C]">Remediation: </span>
+                      <p className="text-[#5E4B50]">{v.evidence}</p>
+                      <p className="text-[#4A1A26]">
+                        <span className="font-semibold text-[#5C1025]">Remediation: </span>
                         {v.fix}
                       </p>
                     </li>
                   ))}
                 </ul>
               )}
-              <div className="border-t border-[#EFECE6] bg-[#F8F7F4] px-5 py-3 text-[11px] text-[#78716C]">
+              <div className="border-t border-[#EFECE6] bg-[#FBF7F2] px-5 py-3 text-[11px] text-[#7A6369]">
                 Passive defensive inspection only — checks HTTP response headers, cookie flag presence (values never stored), SRI attributes, mixed content, risky DOM sinks, and static script version hints. No active probing or exploitation is performed.
               </div>
             </div>

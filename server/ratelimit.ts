@@ -1,13 +1,16 @@
+import crypto from 'node:crypto';
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 import { tooManyRequests } from './errors.ts';
 
-type LimitBucket = 'grade' | 'plagiarism' | 'sitemap';
+type LimitBucket = 'grade' | 'plagiarism' | 'sitemap' | 'auth' | 'admin';
 
 const LIMITS: Record<LimitBucket, { max: number; windowMs: number; windowLabel: '60 s' }> = {
   grade: { max: 12, windowMs: 60_000, windowLabel: '60 s' },
   plagiarism: { max: 12, windowMs: 60_000, windowLabel: '60 s' },
   sitemap: { max: 20, windowMs: 60_000, windowLabel: '60 s' },
+  auth: { max: 15, windowMs: 60_000, windowLabel: '60 s' },
+  admin: { max: 30, windowMs: 60_000, windowLabel: '60 s' },
 };
 
 const upstashLimiters = new Map<LimitBucket, Ratelimit>();
@@ -20,7 +23,15 @@ function getUpstashLimiter(bucket: LimitBucket): Ratelimit | null {
     const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
     const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
     if (url && token) {
-      upstashRedis = new Redis({ url, token });
+      try {
+        upstashRedis = new Redis({ url, token });
+      } catch (err) {
+        console.warn(
+          '[ratelimit] Invalid Upstash config, using in-memory fallback:',
+          err instanceof Error ? err.message : String(err),
+        );
+        upstashRedis = null;
+      }
     }
   }
   if (!upstashRedis) return null;
@@ -39,33 +50,68 @@ function getUpstashLimiter(bucket: LimitBucket): Ratelimit | null {
   return upstashLimiters.get(bucket)!;
 }
 
-// In-memory sliding-window fallback when Upstash Redis env vars are not configured
 const memoryWindows = new Map<string, number[]>();
 
+function isBehindTrustedProxy(): boolean {
+  return process.env.TRUSTED_PROXY === 'true' || process.env.VERCEL === '1';
+}
+
+function hashClientKey(raw: string): string {
+  return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 24);
+}
+
+function readHeader(
+  headers: Record<string, string | string[] | undefined>,
+  name: string,
+): string | null {
+  const value = headers[name];
+  if (typeof value === 'string' && value.trim()) return value.trim();
+  if (Array.isArray(value) && value[0]?.trim()) return value[0].trim();
+  return null;
+}
+
+/**
+ * Only reads forwarded client IP headers when running behind an explicitly
+ * trusted reverse proxy (TRUSTED_PROXY=true or Vercel). Otherwise falls back
+ * to the socket remote address so spoofed X-Forwarded-For headers cannot bypass limits.
+ */
 export function extractClientIp(
   headers: Record<string, string | string[] | undefined>,
   fallbackIp?: string,
 ): string {
-  const fwd = headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim();
+  if (isBehindTrustedProxy()) {
+    // Prefer platform-set single-value headers first
+    const vercelFwd = readHeader(headers, 'x-vercel-forwarded-for');
+    if (vercelFwd) return vercelFwd.split(',')[0].trim();
+
+    const cfIp = readHeader(headers, 'cf-connecting-ip');
+    if (cfIp) return cfIp;
+
+    const realIp = readHeader(headers, 'x-real-ip');
+    if (realIp) return realIp;
+
+    // On multi-proxy chains, take the rightmost entry added by the trusted edge proxy
+    const fwd = readHeader(headers, 'x-forwarded-for');
+    if (fwd) {
+      const parts = fwd
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (parts.length > 0) return parts[parts.length - 1];
+    }
   }
-  if (Array.isArray(fwd) && fwd[0]) {
-    return fwd[0].split(',')[0].trim();
-  }
-  const realIp = headers['x-real-ip'];
-  if (typeof realIp === 'string' && realIp.trim()) {
-    return realIp.trim();
-  }
-  return fallbackIp || 'unknown-client';
+
+  return fallbackIp?.trim() || 'direct-client';
 }
 
 export async function enforceRateLimit(
   bucket: LimitBucket,
   clientIp: string,
+  scopeKey?: string,
 ): Promise<{ remaining: number; limit: number; resetMs: number }> {
   const cfg = LIMITS[bucket];
-  const key = `${bucket}:${clientIp}`;
+  const hashedSubject = hashClientKey(`${scopeKey || 'anon'}:${clientIp}`);
+  const key = `${bucket}:${hashedSubject}`;
   const limiter = getUpstashLimiter(bucket);
 
   if (limiter) {
@@ -87,7 +133,6 @@ export async function enforceRateLimit(
       if (err instanceof Error && err.name === 'AppHttpError') {
         throw err;
       }
-      // If Upstash transiently fails, fall through to in-memory limiter
     }
   }
 
@@ -107,7 +152,6 @@ export async function enforceRateLimit(
   timestamps.push(now);
   memoryWindows.set(key, timestamps);
 
-  // Periodic lightweight cleanup to keep map bounded
   if (memoryWindows.size > 2000) {
     for (const [k, vals] of memoryWindows.entries()) {
       const active = vals.filter((ts) => ts > windowStart);
@@ -121,4 +165,9 @@ export async function enforceRateLimit(
     limit: cfg.max,
     resetMs: now + cfg.windowMs,
   };
+}
+
+/** Test-only helper to clear local rate-limit buckets. */
+export function _resetRateLimitMemoryForTests(): void {
+  memoryWindows.clear();
 }

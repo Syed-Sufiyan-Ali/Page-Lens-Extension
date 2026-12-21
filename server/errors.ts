@@ -1,3 +1,5 @@
+import { redactSecretsOnly } from './redact.ts';
+
 export class AppHttpError extends Error {
   readonly statusCode: number;
   readonly code: string;
@@ -17,8 +19,40 @@ export class AppHttpError extends Error {
   }
 }
 
-export function badRequest(message: string, code = 'INVALID_INPUT'): AppHttpError {
-  return new AppHttpError(400, message, code);
+export function badRequest(
+  message: string,
+  code = 'INVALID_INPUT',
+  details?: Record<string, unknown>,
+): AppHttpError {
+  return new AppHttpError(400, message, code, details);
+}
+
+export function unauthorized(
+  message = 'Authentication required. Please sign in to continue.',
+  code = 'UNAUTHORIZED',
+): AppHttpError {
+  return new AppHttpError(401, message, code);
+}
+
+export function forbidden(
+  message = 'You do not have permission to perform this action.',
+  code = 'FORBIDDEN',
+): AppHttpError {
+  return new AppHttpError(403, message, code);
+}
+
+export function notFound(
+  message = 'The requested resource was not found.',
+  code = 'NOT_FOUND',
+): AppHttpError {
+  return new AppHttpError(404, message, code);
+}
+
+export function conflict(
+  message: string,
+  code = 'CONFLICT',
+): AppHttpError {
+  return new AppHttpError(409, message, code);
 }
 
 export function unprocessableEntity(
@@ -42,6 +76,20 @@ export function badGateway(message: string, code = 'UPSTREAM_FAILURE'): AppHttpE
   return new AppHttpError(502, message, code);
 }
 
+/**
+ * Scrubs secret tokens, API keys, and file-system stack frames before any
+ * message leaves the server.
+ */
+export function scrubSensitiveErrorText(input: string): string {
+  if (!input) return 'Unexpected server error.';
+  let cleaned = redactSecretsOnly(input);
+  // Strip local/server filesystem paths and stack trace lines
+  cleaned = cleaned.replace(/\s+at\s+[^\n]+/g, '');
+  cleaned = cleaned.replace(/(?:\/[a-zA-Z0-9._-]+){2,}\.(?:ts|js|mjs|cjs|tsx|jsx)(?::\d+){0,2}/g, '[internal]');
+  cleaned = cleaned.replace(/\r?\n/g, ' ').trim();
+  return cleaned.slice(0, 320) || 'Unexpected server error.';
+}
+
 export function toHttpErrorResponse(err: unknown): {
   statusCode: number;
   body: Record<string, unknown>;
@@ -50,17 +98,23 @@ export function toHttpErrorResponse(err: unknown): {
     return {
       statusCode: err.statusCode,
       body: {
-        error: err.message,
+        error: scrubSensitiveErrorText(err.message),
         code: err.code,
         ...(err.details ?? {}),
       },
     };
   }
-  const message = err instanceof Error ? err.message : 'Unexpected server error.';
+
+  // Never expose raw internal stack traces, provider keys, or low-level DB errors
+  const raw = err instanceof Error ? err.message : '';
+  if (raw) {
+    console.error('[api] Unhandled server error:', scrubSensitiveErrorText(raw));
+  }
+
   return {
     statusCode: 500,
     body: {
-      error: message,
+      error: 'An unexpected server error occurred. Please try again shortly.',
       code: 'INTERNAL_ERROR',
     },
   };

@@ -75,20 +75,20 @@ export function ExtensionSimulator({
       transition={SPRING_CRISP}
       className={`flex flex-col overflow-hidden rounded-2xl border border-[#DECFC2] bg-[#FFFFFF] transform-gpu ${
         mode === 'popup'
-          ? 'mx-auto w-full max-w-[400px] shadow-[0_24px_54px_-22px_rgba(234,88,12,0.34)]'
-          : 'w-full h-full shadow-[0_14px_38px_-22px_rgba(234,88,12,0.22)]'
+          ? 'mx-auto w-full max-w-[400px] shadow-[0_24px_54px_-22px_rgba(92,16,37,0.34)]'
+          : 'w-full h-full shadow-[0_14px_38px_-22px_rgba(92,16,37,0.22)]'
       }`}
       aria-label="PageLens Chrome Extension Simulator"
     >
       {/* Signature Warm Sunset Gradient Extension Header */}
-      <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-[#B4340A] via-[#EA580C] to-[#F97316] px-4 py-3 text-[#FAF7F4]">
+      <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-[#B4340A] via-[#5C1025] to-[#8A1C3A] px-4 py-3 text-[#FAF7F4]">
         <div className="flex items-center gap-2.5 min-w-0">
           <ApertureMark size={24} spinning={isScanning} variant="inverted" />
           <div className="min-w-0">
             <div className="truncate font-display text-sm font-semibold text-[#FAF7F4]">
               PageLens
             </div>
-            <div className="truncate text-[11px] text-[#FFEDD5]">
+            <div className="truncate text-[11px] text-[#F7E6EA]">
               {mode === 'popup' ? 'Popup · 400px view' : 'Side Panel view'}
             </div>
           </div>
@@ -127,8 +127,8 @@ export function ExtensionSimulator({
       </div>
 
       {/* Extension Inner Tabs */}
-      <div className="border-b border-[#E8DDD3] bg-[#F3ECE5] px-3 pt-2.5 pb-2">
-        <div className="grid grid-cols-3 gap-1 rounded-lg border border-[#E8DDD3] bg-[#FAF7F4] p-0.5">
+      <div className="border-b border-[#E5D8CE] bg-[#F3ECE5] px-3 pt-2.5 pb-2">
+        <div className="grid grid-cols-3 gap-1 rounded-lg border border-[#E5D8CE] bg-[#FAF7F4] p-0.5">
           {(
             [
               { id: 'grades', label: 'Grades' },
@@ -143,14 +143,14 @@ export function ExtensionSimulator({
                 type="button"
                 onClick={() => setExtTab(tab.id)}
                 className={`relative rounded-md py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  active ? 'text-[#FAF7F4]' : 'text-[#5F5650] hover:text-[#1B1918]'
+                  active ? 'text-[#FAF7F4]' : 'text-[#5E4B50] hover:text-[#241016]'
                 }`}
               >
                 {active && (
                   <motion.span
                     layoutId="extInnerTab"
                     transition={SPRING_CRISP}
-                    className="absolute inset-0 rounded-md bg-[#EA580C]"
+                    className="absolute inset-0 rounded-md bg-[#5C1025]"
                   />
                 )}
                 <span className="relative z-10">{tab.label}</span>
@@ -166,7 +166,7 @@ export function ExtensionSimulator({
           <motion.div
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
-            className="rounded-lg border border-[#C81E3A]/35 bg-[#C81E3A]/8 p-3 text-xs text-[#EA580C]"
+            className="rounded-lg border border-[#C81E3A]/35 bg-[#C81E3A]/8 p-3 text-xs text-[#5C1025]"
             role="alert"
           >
             <div className="flex items-start gap-2">
@@ -178,7 +178,7 @@ export function ExtensionSimulator({
                     <button
                       type="button"
                       onClick={onRetry}
-                      className="rounded-md bg-[#EA580C] px-2.5 py-1 text-[11px] font-semibold text-[#FFFFFF] hover:bg-[#C2410C] cursor-pointer"
+                      className="rounded-md bg-[#5C1025] px-2.5 py-1 text-[11px] font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] cursor-pointer"
                     >
                       Retry URL
                     </button>
@@ -186,7 +186,7 @@ export function ExtensionSimulator({
                   <button
                     type="button"
                     onClick={onFallbackToPaste}
-                    className="font-semibold text-[#C2410C] underline underline-offset-4 hover:text-[#C81E3A] cursor-pointer"
+                    className="font-semibold text-[#3B0A16] underline underline-offset-4 hover:text-[#C81E3A] cursor-pointer"
                   >
                     Switch to Paste HTML / Copy
                   </button>
@@ -199,10 +199,10 @@ export function ExtensionSimulator({
         {isScanning ? (
           <div className="flex flex-1 flex-col items-center justify-center py-12 text-center">
             <ApertureMark size={54} spinning />
-            <div className="mt-4 font-display text-lg font-semibold text-[#1B1918]">
+            <div className="mt-4 font-display text-lg font-semibold text-[#241016]">
               Inspecting active tab
             </div>
-            <p className="mt-1 text-xs text-[#5F5650]">
+            <p className="mt-1 text-xs text-[#5E4B50]">
               {scanStepLabel || 'Analyzing DOM structure, contrast cues, and copy rhythm...'}
             </p>
             <div className="mt-6 w-full max-w-[240px] space-y-2">
@@ -212,7 +212,7 @@ export function ExtensionSimulator({
                   initial={{ opacity: 0.45 }}
                   animate={{ opacity: [0.45, 0.9, 0.45] }}
                   transition={{ repeat: Infinity, duration: 1.4, delay: idx * 0.2 }}
-                  className="h-2 rounded-full bg-[#E8DDD3]"
+                  className="h-2 rounded-full bg-[#E5D8CE]"
                   style={{ width: `${w}%` }}
                 />
               ))}
@@ -230,10 +230,10 @@ export function ExtensionSimulator({
                 </div>
               ))}
             </div>
-            <h3 className="mt-5 font-display text-lg font-semibold text-[#1B1918]">
+            <h3 className="mt-5 font-display text-lg font-semibold text-[#241016]">
               Ready to grade
             </h3>
-            <p className="mt-1.5 max-w-[280px] text-xs leading-relaxed text-[#5F5650]">
+            <p className="mt-1.5 max-w-[280px] text-xs leading-relaxed text-[#5E4B50]">
               Select a sample tab on the left or paste a website URL to populate all five grade dials and the AI originality check.
             </p>
           </div>
@@ -249,7 +249,7 @@ export function ExtensionSimulator({
                 className="flex flex-col gap-4"
               >
                 {/* Overall Composite */}
-                <div className="flex items-center gap-4 border-b border-[#E8DDD3] pb-4">
+                <div className="flex items-center gap-4 border-b border-[#E5D8CE] pb-4">
                   <LuminousDial
                     score={audit.overallScore}
                     grade={audit.overallGrade}
@@ -261,10 +261,10 @@ export function ExtensionSimulator({
                     <div className={`text-xs font-semibold ${toneTextClass(audit.overallScore)}`}>
                       {toneLabel(audit.overallScore)} · {audit.inputMode === 'url' ? 'Live URL' : audit.inputMode === 'html' ? 'HTML snapshot' : 'Copy audit'}
                     </div>
-                    <h3 className="mt-1 font-display text-base font-semibold leading-snug text-[#1B1918]">
+                    <h3 className="mt-1 font-display text-base font-semibold leading-snug text-[#241016]">
                       {audit.verdictTitle}
                     </h3>
-                    <p className="mt-1.5 text-xs leading-relaxed text-[#5F5650]">
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#5E4B50]">
                       {audit.executiveSummary}
                     </p>
                   </div>
@@ -283,8 +283,8 @@ export function ExtensionSimulator({
                           onClick={() => onSelectPillar(id)}
                           className={`flex flex-col items-center rounded-xl border px-1.5 py-2.5 transition-colors cursor-pointer ${
                             active
-                              ? 'border-[#EA580C] bg-[#FFFFFF] shadow-[0_6px_18px_-12px_rgba(234,88,12,0.3)]'
-                              : 'border-[#E8DDD3]/80 bg-[#FFFFFF]/70 hover:border-[#D6C7B9] hover:bg-[#FFFFFF]'
+                              ? 'border-[#5C1025] bg-[#FFFFFF] shadow-[0_6px_18px_-12px_rgba(92,16,37,0.3)]'
+                              : 'border-[#E5D8CE]/80 bg-[#FFFFFF]/70 hover:border-[#D6C7B9] hover:bg-[#FFFFFF]'
                           }`}
                         >
                           <LuminousDial
@@ -311,8 +311,8 @@ export function ExtensionSimulator({
                           onClick={() => onSelectPillar(id)}
                           className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
                             active
-                              ? 'border-[#EA580C] bg-[#FFFFFF] shadow-[0_6px_18px_-12px_rgba(234,88,12,0.3)]'
-                              : 'border-[#E8DDD3]/80 bg-[#FFFFFF]/70 hover:border-[#D6C7B9] hover:bg-[#FFFFFF]'
+                              ? 'border-[#5C1025] bg-[#FFFFFF] shadow-[0_6px_18px_-12px_rgba(92,16,37,0.3)]'
+                              : 'border-[#E5D8CE]/80 bg-[#FFFFFF]/70 hover:border-[#D6C7B9] hover:bg-[#FFFFFF]'
                           }`}
                         >
                           <div className="min-w-0">
@@ -323,7 +323,7 @@ export function ExtensionSimulator({
                               Grade {pillar.grade}
                             </div>
                           </div>
-                          <span className="font-mono text-lg font-semibold tabular-nums text-[#1B1918] shrink-0">
+                          <span className="font-mono text-lg font-semibold tabular-nums text-[#241016] shrink-0">
                             {pillar.score}
                           </span>
                         </button>
@@ -333,9 +333,9 @@ export function ExtensionSimulator({
                 </div>
 
                 {/* Selected Pillar Quick Summary */}
-                <div className="rounded-xl border border-[#E8DDD3] bg-[#FFFFFF] p-3.5">
+                <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-3.5">
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#1B1918]">
+                    <span className="text-xs font-semibold text-[#241016]">
                       {audit.pillars[selectedPillar].name}
                     </span>
                     <span
@@ -346,7 +346,7 @@ export function ExtensionSimulator({
                       {audit.pillars[selectedPillar].score}/100 ({audit.pillars[selectedPillar].grade})
                     </span>
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-[#5F5650]">
+                  <p className="mt-1 text-xs leading-relaxed text-[#5E4B50]">
                     {audit.pillars[selectedPillar].summary}
                   </p>
                 </div>
@@ -355,15 +355,15 @@ export function ExtensionSimulator({
                 <button
                   type="button"
                   onClick={onOpenOriginality}
-                  className="group flex items-center justify-between gap-3 rounded-xl border border-[#DECFC2] bg-[#C2410C] p-3.5 text-left text-[#FAF7F4] transition-colors hover:bg-[#D9480F] cursor-pointer"
+                  className="group flex items-center justify-between gap-3 rounded-xl border border-[#DECFC2] bg-[#3B0A16] p-3.5 text-left text-[#FAF7F4] transition-colors hover:bg-[#D9480F] cursor-pointer"
                 >
                   <div className="min-w-0">
-                    <div className="text-[11px] text-[#FFEDD5]">AI Originality Checker</div>
+                    <div className="text-[11px] text-[#F7E6EA]">AI Originality Checker</div>
                     <div className="mt-0.5 flex items-baseline gap-2">
                       <span className="font-mono text-base font-semibold tabular-nums text-[#FAF7F4]">
                         {audit.originality.originalityScore}%
                       </span>
-                      <span className="truncate text-xs font-medium text-[#FFF7ED]">
+                      <span className="truncate text-xs font-medium text-[#FBF2F4]">
                         {audit.originality.verdict}
                       </span>
                     </div>
@@ -388,21 +388,21 @@ export function ExtensionSimulator({
                 <div className="flex flex-col gap-2.5 rounded-xl border border-[#DECFC2] bg-[#FFFFFF] p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#1B1918]">
+                      <div className="text-xs font-semibold text-[#241016]">
                         Fix these in Google AI Studio
                       </div>
                       <div className="mt-0.5 flex items-center gap-1 text-[11px]">
                         {originCheck?.status === 'detected' ? (
                           <>
-                            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#15803D]" />
-                            <span className="font-medium text-[#15803D]">
+                            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                            <span className="font-medium text-[#059669]">
                               AI Studio website verified
                             </span>
                           </>
                         ) : (
                           <>
-                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#C2410C]" />
-                            <span className="text-[#5F5650]">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#3B0A16]" />
+                            <span className="text-[#5E4B50]">
                               Origin unverified · asks permission first
                             </span>
                           </>
@@ -413,18 +413,18 @@ export function ExtensionSimulator({
                   <button
                     type="button"
                     onClick={onOpenQuickFixesAiStudio}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-[#C2410C] to-[#EA580C] px-3 py-2 text-xs font-semibold text-[#FAF7F4] transition-opacity hover:opacity-95 cursor-pointer"
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-[#3B0A16] to-[#5C1025] px-3 py-2 text-xs font-semibold text-[#FAF7F4] transition-opacity hover:opacity-95 cursor-pointer"
                   >
                     <span>Open Quick Fixes in AI Studio Chat</span>
                     <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                   </button>
                 </div>
 
-                <div className="text-xs font-medium text-[#5F5650]">
+                <div className="text-xs font-medium text-[#5E4B50]">
                   Highest-leverage fixes surfaced from this scan
                 </div>
                 {audit.quickWins.length > 0 ? (
-                  <ul className="divide-y divide-[#EFE6DD] rounded-xl border border-[#E8DDD3] bg-[#FFFFFF]">
+                  <ul className="divide-y divide-[#EFE6DD] rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
                     {audit.quickWins.map((win, idx) => (
                       <motion.li
                         key={idx}
@@ -433,7 +433,7 @@ export function ExtensionSimulator({
                         transition={{ delay: idx * 0.05 }}
                         className="flex items-start gap-2.5 p-3 text-xs leading-relaxed text-[#3A3430]"
                       >
-                        <span className="font-mono text-[11px] font-semibold text-[#EA580C] tabular-nums">
+                        <span className="font-mono text-[11px] font-semibold text-[#5C1025] tabular-nums">
                           0{idx + 1}
                         </span>
                         <span>{win}</span>
@@ -441,33 +441,33 @@ export function ExtensionSimulator({
                     ))}
                   </ul>
                 ) : (
-                  <div className="rounded-xl border border-[#E8DDD3] bg-[#FFFFFF] p-3 text-xs text-[#5F5650]">
+                  <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-3 text-xs text-[#5E4B50]">
                     Run a full URL or HTML scan to see prioritized DOM fixes.
                   </div>
                 )}
 
                 <div className="mt-1 space-y-2">
-                  <div className="text-xs font-medium text-[#5F5650]">
+                  <div className="text-xs font-medium text-[#5E4B50]">
                     {audit.pillars[selectedPillar].name} checklist
                   </div>
                   {audit.pillars[selectedPillar].findings.map((f) => (
                     <div
                       key={f.id}
-                      className="rounded-xl border border-[#E8DDD3] bg-[#FFFFFF] p-3 text-xs"
+                      className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-3 text-xs"
                     >
-                      <div className="flex items-center gap-1.5 font-semibold text-[#1B1918]">
+                      <div className="flex items-center gap-1.5 font-semibold text-[#241016]">
                         {f.status === 'pass' && (
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#15803D]" />
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
                         )}
                         {f.status === 'warn' && (
-                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#C2410C]" />
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#3B0A16]" />
                         )}
                         {f.status === 'fail' && (
                           <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#C81E3A]" />
                         )}
                         <span>{f.title}</span>
                       </div>
-                      <p className="mt-1 text-[#5F5650]">{f.fix}</p>
+                      <p className="mt-1 text-[#5E4B50]">{f.fix}</p>
                     </div>
                   ))}
                 </div>
@@ -483,7 +483,7 @@ export function ExtensionSimulator({
                 transition={{ duration: 0.2 }}
                 className="flex flex-col gap-3"
               >
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E8DDD3] bg-[#FFFFFF] p-3.5">
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-3.5">
                   <div>
                     <div className="text-[11px] text-[#82776F]">Originality Score</div>
                     <div
@@ -493,23 +493,23 @@ export function ExtensionSimulator({
                     >
                       {audit.originality.originalityScore}%
                     </div>
-                    <div className="text-xs font-medium text-[#1B1918]">{audit.originality.verdict}</div>
+                    <div className="text-xs font-medium text-[#241016]">{audit.originality.verdict}</div>
                   </div>
-                  <div className="text-right text-xs text-[#5F5650] space-y-1 font-mono tabular-nums">
+                  <div className="text-right text-xs text-[#5E4B50] space-y-1 font-mono tabular-nums">
                     <div>AI Likelihood: {audit.originality.aiProbability}%</div>
                     <div>Burstiness: {audit.originality.burstinessScore}/100</div>
                     <div>Clichés: {audit.originality.clicheHits.length}</div>
                   </div>
                 </div>
 
-                <p className="text-xs leading-relaxed text-[#5F5650]">
+                <p className="text-xs leading-relaxed text-[#5E4B50]">
                   {audit.originality.summary}
                 </p>
 
                 <button
                   type="button"
                   onClick={onOpenOriginality}
-                  className="w-full rounded-lg bg-[#EA580C] py-2.5 text-xs font-semibold text-[#FAF7F4] transition-colors hover:bg-[#C2410C] cursor-pointer"
+                  className="w-full rounded-lg bg-[#5C1025] py-2.5 text-xs font-semibold text-[#FAF7F4] transition-colors hover:bg-[#3B0A16] cursor-pointer"
                 >
                   Open Full Sentence Highlighter
                 </button>

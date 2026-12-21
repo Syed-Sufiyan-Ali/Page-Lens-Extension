@@ -78,8 +78,8 @@ export const CoverageScoreGauge = React.memo(function CoverageScoreGauge({
       >
         <defs>
           <linearGradient id="lensGaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#EA580C" />
-            <stop offset="100%" stopColor="#F97316" />
+            <stop offset="0%" stopColor="#E899AA" />
+            <stop offset="100%" stopColor="#FBF7F2" />
           </linearGradient>
         </defs>
 
@@ -126,13 +126,13 @@ export const CoverageScoreGauge = React.memo(function CoverageScoreGauge({
         <div className="flex items-baseline gap-1.5">
           <span
             ref={numRef}
-            className="font-mono text-[3.1rem] font-semibold leading-none tracking-tight tabular-nums text-[#F8F7F4]"
+            className="font-mono text-[3.1rem] font-semibold leading-none tracking-tight tabular-nums text-[#FBF7F2]"
           >
             {score}
           </span>
-          <span className="font-display text-2xl font-semibold text-[#FDBA74]">{grade}</span>
+          <span className="font-display text-2xl font-semibold text-[#F3C4CE]">{grade}</span>
         </div>
-        <div className="mt-1.5 text-xs font-medium text-[#D6D3CE]">
+        <div className="mt-1.5 text-xs font-medium text-[#EBD8DD]">
           {verdict}
           {potentialGain > 0 ? ` · +${potentialGain} pts available` : ''}
         </div>
@@ -190,19 +190,19 @@ export const ScoreTrendChart = React.memo(function ScoreTrendChart({
     <div className="flex h-full flex-col justify-between">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="font-display text-lg font-semibold text-[#1B1918]">
+          <h3 className="font-display text-lg font-semibold text-[#241016]">
             Score Improvement Trajectory
           </h3>
-          <p className="mt-0.5 text-xs text-[#5F5650]">
+          <p className="mt-0.5 text-xs text-[#5E4B50]">
             {activeName} · {delta >= 0 ? `+${delta}` : delta} pts from initial scan to launch-ready
           </p>
         </div>
 
         <div className="text-right">
-          <div className="font-mono text-xl font-semibold tabular-nums leading-none text-[#C2410C]">
+          <div className="font-mono text-xl font-semibold tabular-nums leading-none text-[#3B0A16]">
             {activePoint.score}/100
           </div>
-          <div className="mt-1 text-[11px] text-[#5F5650]">
+          <div className="mt-1 text-[11px] text-[#5E4B50]">
             {activePoint.step} · {activePoint.aiRisk}% AI risk
           </div>
         </div>
@@ -212,8 +212,8 @@ export const ScoreTrendChart = React.memo(function ScoreTrendChart({
         <svg viewBox={`0 0 ${w} ${h}`} className="w-full overflow-visible">
           <defs>
             <linearGradient id="scoreAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#141312" stopOpacity="0.09" />
-              <stop offset="100%" stopColor="#141312" stopOpacity="0.0" />
+              <stop offset="0%" stopColor="#241016" stopOpacity="0.09" />
+              <stop offset="100%" stopColor="#241016" stopOpacity="0.0" />
             </linearGradient>
           </defs>
 
@@ -227,7 +227,7 @@ export const ScoreTrendChart = React.memo(function ScoreTrendChart({
                 y1={gy}
                 x2={w - padX}
                 y2={gy}
-                stroke="#E4E2DD"
+                stroke="#E5D8CE"
                 strokeWidth="1"
               />
             );
@@ -251,7 +251,7 @@ export const ScoreTrendChart = React.memo(function ScoreTrendChart({
             transition={{ duration: 0.6, ease: EASE_EDITORIAL }}
             d={linePath}
             fill="none"
-            stroke="#EA580C"
+            stroke="#5C1025"
             strokeWidth="2.25"
             strokeLinecap="round"
             className="will-change-[stroke-dashoffset]"
@@ -275,7 +275,7 @@ export const ScoreTrendChart = React.memo(function ScoreTrendChart({
                     y1={p.y}
                     x2={p.x}
                     y2={h - padBottom}
-                    stroke="#EA580C"
+                    stroke="#5C1025"
                     strokeOpacity="0.28"
                     strokeWidth="1"
                   />
@@ -284,15 +284,15 @@ export const ScoreTrendChart = React.memo(function ScoreTrendChart({
                   cx={p.x}
                   cy={p.y}
                   r={isSelected ? 5.5 : 3.5}
-                  fill={isSelected ? '#EA580C' : '#FFFFFF'}
-                  stroke="#EA580C"
+                  fill={isSelected ? '#5C1025' : '#FFFFFF'}
+                  stroke="#5C1025"
                   strokeWidth="2"
                 />
                 <text
                   x={p.x}
                   y={h - 6}
                   textAnchor="middle"
-                  className="fill-[#5F5650] text-[10px] font-medium"
+                  className="fill-[#5E4B50] text-[10px] font-medium"
                 >
                   {p.step}
                 </text>
@@ -301,9 +301,9 @@ export const ScoreTrendChart = React.memo(function ScoreTrendChart({
           })}
         </svg>
 
-        <div className="mt-1 flex items-center justify-between border-t border-[#EFE6DD] pt-2.5 text-xs text-[#5F5650]">
+        <div className="mt-1 flex items-center justify-between border-t border-[#EFE6DD] pt-2.5 text-xs text-[#5E4B50]">
           <span>{activePoint.note}</span>
-          <span className="font-mono text-[11px] text-[#C2410C] whitespace-nowrap">
+          <span className="font-mono text-[11px] text-[#3B0A16] whitespace-nowrap">
             Hover points to inspect
           </span>
         </div>
@@ -326,7 +326,7 @@ export const MetricBar = React.memo(function MetricBar({
 }) {
   const clamped = Math.max(0, Math.min(1, value / 100));
   return (
-    <div className="h-1.5 w-full overflow-hidden rounded-sm bg-[#E8E6E1]">
+    <div className="h-1.5 w-full overflow-hidden rounded-sm bg-[#E8DCD3]">
       <motion.div
         initial={{ scaleX: 0 }}
         animate={{ scaleX: clamped }}

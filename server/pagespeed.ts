@@ -167,10 +167,11 @@ export async function fetchPageSpeedMetrics(
     };
   }
 
+  const defaultTimeoutMs = process.env.VERCEL === '1' ? 7_500 : 15_000;
   try {
     const [mobileResult, desktopResult] = await Promise.allSettled([
-      fetchStrategy(targetUrl, 'mobile', apiKey, opts.timeoutMs ?? 15_000),
-      fetchStrategy(targetUrl, 'desktop', apiKey, opts.timeoutMs ?? 15_000),
+      fetchStrategy(targetUrl, 'mobile', apiKey, opts.timeoutMs ?? defaultTimeoutMs),
+      fetchStrategy(targetUrl, 'desktop', apiKey, opts.timeoutMs ?? defaultTimeoutMs),
     ]);
 
     const mobile = mobileResult.status === 'fulfilled' ? mobileResult.value : undefined;

@@ -100,7 +100,7 @@ export function AiStudioQuickFixModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1B1918]/45 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#241016]/45 p-4"
           onClick={onClose}
           role="dialog"
           aria-modal="true"
@@ -115,7 +115,7 @@ export function AiStudioQuickFixModal({
             className="flex max-h-[90vh] w-full max-w-[660px] flex-col overflow-hidden rounded-2xl border border-[#DECFC2] bg-[#FAF7F4] shadow-[0_28px_72px_-20px_rgba(27,25,24,0.42)] transform-gpu"
           >
             {/* Header */}
-            <div className="flex items-start justify-between gap-3 bg-gradient-to-r from-[#B4340A] via-[#EA580C] to-[#F97316] px-5 py-4 text-[#FAF7F4]">
+            <div className="flex items-start justify-between gap-3 bg-gradient-to-r from-[#B4340A] via-[#5C1025] to-[#8A1C3A] px-5 py-4 text-[#FAF7F4]">
               <div className="min-w-0">
                 <h2
                   id="aistudio-quickfix-title"
@@ -123,7 +123,7 @@ export function AiStudioQuickFixModal({
                 >
                   Open Quick Fixes in Google AI Studio
                 </h2>
-                <p className="mt-0.5 truncate text-xs text-[#FFEDD5]">
+                <p className="mt-0.5 truncate text-xs text-[#F7E6EA]">
                   {audit.title}
                   {audit.targetUrl ? ` · ${audit.targetUrl}` : ''}
                 </p>
@@ -142,17 +142,17 @@ export function AiStudioQuickFixModal({
             <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-5">
               {/* Origin Verification Banner */}
               {isVerifiedAiStudio ? (
-                <div className="rounded-xl border border-[#15803D]/30 bg-[#15803D]/8 p-3.5 text-xs text-[#1B1918]">
+                <div className="rounded-xl border border-[#059669]/30 bg-[#059669]/8 p-3.5 text-xs text-[#241016]">
                   <div className="flex items-start gap-2.5">
-                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]" />
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
                     <div className="space-y-1">
-                      <div className="font-semibold text-[#15803D]">
+                      <div className="font-semibold text-[#059669]">
                         {originCheck.label} — verified
                       </div>
                       <ul className="space-y-0.5 text-[#3A3430]">
                         {originCheck.signals.map((sig, i) => (
                           <li key={i} className="flex items-center gap-1.5">
-                            <CheckCircle2 className="h-3 w-3 shrink-0 text-[#15803D]" />
+                            <CheckCircle2 className="h-3 w-3 shrink-0 text-[#059669]" />
                             <span>{sig}</span>
                           </li>
                         ))}
@@ -161,29 +161,29 @@ export function AiStudioQuickFixModal({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl border border-[#C2410C]/35 bg-[#FFF7ED] p-3.5 text-xs text-[#3A3430]">
+                <div className="rounded-xl border border-[#3B0A16]/35 bg-[#FBF2F4] p-3.5 text-xs text-[#3A3430]">
                   <div className="flex items-start gap-2.5">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#C2410C]" />
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#3B0A16]" />
                     <div className="space-y-2">
                       <div>
                         <div className="font-semibold text-[#B4340A]">
                           Permission required: {originCheck.label}
                         </div>
-                        <p className="mt-0.5 leading-relaxed text-[#5F5650]">
+                        <p className="mt-0.5 leading-relaxed text-[#5E4B50]">
                           We checked this website’s URL and HTML and couldn’t confirm it was built with Google AI Studio.
                         </p>
                       </div>
-                      <ul className="space-y-0.5 text-[11px] text-[#5F5650]">
+                      <ul className="space-y-0.5 text-[11px] text-[#5E4B50]">
                         {originCheck.signals.map((sig, i) => (
                           <li key={i}>• {sig}</li>
                         ))}
                       </ul>
-                      <label className="flex items-start gap-2 rounded-lg border border-[#E8DDD3] bg-[#FFFFFF] p-2.5 font-medium text-[#1B1918] cursor-pointer">
+                      <label className="flex items-start gap-2 rounded-lg border border-[#E5D8CE] bg-[#FFFFFF] p-2.5 font-medium text-[#241016] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={permissionGranted}
                           onChange={(e) => setPermissionGranted(e.target.checked)}
-                          className="mt-0.5 h-4 w-4 shrink-0 accent-[#EA580C] cursor-pointer"
+                          className="mt-0.5 h-4 w-4 shrink-0 accent-[#5C1025] cursor-pointer"
                         />
                         <span>
                           I have permission to work on this website and want to copy &amp; open these quick-fix steps in my Google AI Studio chat anyway.
@@ -199,14 +199,14 @@ export function AiStudioQuickFixModal({
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="quickfix-prompt-textarea"
-                    className="text-xs font-semibold text-[#1B1918]"
+                    className="text-xs font-semibold text-[#241016]"
                   >
                     Quick-fix instructions (text form — editable)
                   </label>
                   <button
                     type="button"
                     onClick={handleDownloadTxt}
-                    className="flex items-center gap-1 rounded-md border border-[#DECFC2] bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-medium text-[#3A3430] transition-colors hover:border-[#EA580C] hover:text-[#EA580C] cursor-pointer"
+                    className="flex items-center gap-1 rounded-md border border-[#DECFC2] bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-medium text-[#3A3430] transition-colors hover:border-[#5C1025] hover:text-[#5C1025] cursor-pointer"
                   >
                     <Download className="h-3 w-3" />
                     <span>Download .txt</span>
@@ -218,20 +218,20 @@ export function AiStudioQuickFixModal({
                   onChange={(e) => setPromptText(e.target.value)}
                   rows={11}
                   spellCheck={false}
-                  className="w-full rounded-xl border border-[#DECFC2] bg-[#FFFFFF] p-3 font-mono text-[11.5px] leading-relaxed text-[#1B1918] focus:border-[#EA580C] focus:outline-none"
+                  className="w-full rounded-xl border border-[#DECFC2] bg-[#FFFFFF] p-3 font-mono text-[11.5px] leading-relaxed text-[#241016] focus:border-[#5C1025] focus:outline-none"
                 />
                 <p className="text-[11px] leading-relaxed text-[#82776F]">
-                  Clicking “Copy &amp; Open AI Studio Chat” copies this full text automatically—just press <span className="font-mono font-semibold text-[#5F5650]">Ctrl+V</span> / <span className="font-mono font-semibold text-[#5F5650]">Cmd+V</span> in your Google AI Studio chat (browser security blocks apps from typing into another site directly).
+                  Clicking “Copy &amp; Open AI Studio Chat” copies this full text automatically—just press <span className="font-mono font-semibold text-[#5E4B50]">Ctrl+V</span> / <span className="font-mono font-semibold text-[#5E4B50]">Cmd+V</span> in your Google AI Studio chat (browser security blocks apps from typing into another site directly).
                 </p>
               </div>
             </div>
 
             {/* Footer Actions */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#E8DDD3] bg-[#F3ECE5] px-5 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#E5D8CE] bg-[#F3ECE5] px-5 py-3.5">
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg border border-[#DECFC2] bg-[#FFFFFF] px-3.5 py-2 text-xs font-medium text-[#5F5650] transition-colors hover:border-[#1B1918]/40 hover:text-[#1B1918] cursor-pointer"
+                className="rounded-lg border border-[#DECFC2] bg-[#FFFFFF] px-3.5 py-2 text-xs font-medium text-[#5E4B50] transition-colors hover:border-[#241016]/40 hover:text-[#241016] cursor-pointer"
               >
                 Cancel
               </button>
@@ -243,7 +243,7 @@ export function AiStudioQuickFixModal({
                   onClick={() => void copyToClipboard()}
                   className={`flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
                     canProceed
-                      ? 'border-[#EA580C]/40 bg-[#FFFFFF] text-[#C2410C] hover:bg-[#FFF7ED] cursor-pointer'
+                      ? 'border-[#5C1025]/40 bg-[#FFFFFF] text-[#3B0A16] hover:bg-[#FBF2F4] cursor-pointer'
                       : 'border-[#DECFC2] bg-[#EFE6DD] text-[#9A8E85] cursor-not-allowed'
                   }`}
                 >
@@ -268,7 +268,7 @@ export function AiStudioQuickFixModal({
                     onClick={() => {
                       void copyToClipboard();
                     }}
-                    className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#C2410C] to-[#EA580C] px-4 py-2 text-xs font-semibold text-[#FAF7F4] shadow-[0_8px_20px_-10px_rgba(234,88,12,0.5)] transition-opacity hover:opacity-95 cursor-pointer"
+                    className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#3B0A16] to-[#5C1025] px-4 py-2 text-xs font-semibold text-[#FAF7F4] shadow-[0_8px_20px_-10px_rgba(92,16,37,0.5)] transition-opacity hover:opacity-95 cursor-pointer"
                   >
                     <span>Copy &amp; Open AI Studio Chat</span>
                     <ExternalLink className="h-3.5 w-3.5" />

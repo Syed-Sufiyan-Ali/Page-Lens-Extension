@@ -1,5 +1,5 @@
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { ChevronUp, Download, Menu } from 'lucide-react';
+import { ChevronUp, Download, Lock, Menu, ShieldCheck } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { AiStudioQuickFixModal } from './components/AiStudioQuickFixModal';
 import { BatchAuditView } from './components/BatchAuditView';
@@ -15,10 +15,15 @@ import {
   SPRING_CRISP,
   ScrollProgressRule,
 } from './components/LensMotion';
+import { OrgAuthModal } from './components/OrgAuthBar';
 import { OriginalityView } from './components/OriginalityView';
 import { PillarInspector } from './components/PillarInspector';
+import { PrivacyPolicyView } from './components/PrivacyPolicyView';
 import { SampleBrowserStage } from './components/SampleBrowserStage';
+import { SupportView } from './components/SupportView';
 import { SAMPLE_SITES } from './data/samples';
+import { buildAuthHeaders, fetchAuthStatus } from './lib/auth';
+import type { OrgSessionInfo } from './lib/auth';
 import { exportAuditAsPdf } from './lib/pdfReport';
 import { playCopyPop, playMechanicalReload, playScanComplete, playTick } from './lib/sound';
 import {
@@ -41,7 +46,18 @@ import type {
   SampleSitePreset,
 } from './types/audit';
 
-type AppView = 'home' | 'simulator' | 'batch' | 'originality' | 'history' | 'install';
+type AppView = 'home' | 'simulator' | 'batch' | 'originality' | 'history' | 'install' | 'privacy' | 'support';
+
+function getInitialViewFromPath(): AppView {
+  try {
+    const path = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    if (path === '/privacy' || path === '/privacy-policy') return 'privacy';
+    if (path === '/support' || path === '/help') return 'support';
+  } catch {
+    // ignore
+  }
+  return 'home';
+}
 
 const SCAN_STAGES = [
   'Reading page markup...',
@@ -51,7 +67,7 @@ const SCAN_STAGES = [
 ];
 
 export default function App() {
-  const [view, setView] = useState<AppView>('home');
+  const [view, setView] = useState<AppView>(() => getInitialViewFromPath());
   const [extMode, setExtMode] = useState<'sidepanel' | 'popup'>('sidepanel');
   const [inputMode, setInputMode] = useState<InputMode>('url');
   const [urlInput, setUrlInput] = useState('');
@@ -62,6 +78,10 @@ export default function App() {
 
   const [history, setHistory] = useState<StoredHistoryItem[]>(() => loadHistory());
   const [storageBackend, setStorageBackend] = useState<'supabase' | 'memory' | 'offline'>('offline');
+  const [retentionDays, setRetentionDays] = useState<number>(90);
+  const [orgSession, setOrgSession] = useState<OrgSessionInfo | null>(null);
+  const [setupRequired, setSetupRequired] = useState<boolean>(false);
+  const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [activeAudit, setActiveAudit] = useState<AuditRecord | null>(() => {
     const initial = loadHistory();
     return initial.find((i): i is AuditRecord => i.type === 'full') || null;
@@ -104,13 +124,34 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 2600);
   };
 
-  useEffect(() => {
-    let active = true;
-    fetchServerHistory(50).then(({ items, storageBackend: backend }) => {
-      if (!active) return;
+  const refreshServerHistory = () => {
+    fetchServerHistory(50).then(({ items, storageBackend: backend, retentionDays: days }) => {
       setStorageBackend(backend);
+      if (typeof days === 'number') setRetentionDays(days);
       if (items.length > 0) {
         setHistory((prev) => mergeHistoryLists(prev, items));
+      }
+    });
+  };
+
+  useEffect(() => {
+    let active = true;
+    fetchAuthStatus().then((status) => {
+      if (!active) return;
+      setSetupRequired(status.setupRequired);
+      if (status.authenticated && status.session) {
+        setOrgSession(status.session);
+        fetchServerHistory(50).then(({ items, storageBackend: backend, retentionDays: days }) => {
+          if (!active) return;
+          setStorageBackend(backend);
+          if (typeof days === 'number') setRetentionDays(days);
+          if (items.length > 0) {
+            setHistory((prev) => mergeHistoryLists(prev, items));
+          }
+        });
+      } else {
+        setOrgSession(null);
+        setStorageBackend('offline');
       }
     });
     return () => {
@@ -147,6 +188,15 @@ export default function App() {
     if (twImg) twImg.setAttribute('content', absoluteOgImage);
   }, []);
 
+  // Keep browser Back/Forward in sync for /privacy route
+  useEffect(() => {
+    const onPopState = () => {
+      setView(getInitialViewFromPath());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   // Sync per-view document title for clean navigation clarity
   useEffect(() => {
     const titles: Record<AppView, string> = {
@@ -156,6 +206,8 @@ export default function App() {
       originality: 'AI Originality Checker | PageLens',
       history: 'Audit History | PageLens',
       install: 'Install Chrome Extension | PageLens',
+      privacy: 'Privacy Policy | PageLens Chrome Extension',
+      support: 'Support & Help | PageLens Chrome Extension',
     };
     document.title = titles[view];
   }, [view]);
@@ -258,7 +310,7 @@ export default function App() {
     try {
       const res = await fetch('/api/grade', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       });
       const rawText = await res.text();
@@ -298,6 +350,16 @@ export default function App() {
               : `The grading backend endpoint (/api/grade) returned HTTP 404${
                   snippet ? ` ("${snippet}")` : ''
                 }. Refresh the live Development App preview or republish the app so the backend API server is running.`,
+          );
+        }
+        if (res.status === 500) {
+          const isInvocationFailure =
+            snippet.includes('FUNCTION_INVOCATION_FAILED') ||
+            /::[a-z0-9]+-\d+-/i.test(snippet);
+          throw new Error(
+            isInvocationFailure
+              ? 'The live server function crashed (HTTP 500 FUNCTION_INVOCATION_FAILED). Push and redeploy the latest repo (with the bundled api/index.mjs and updated vercel.json), verify GEMINI_API_KEY in Vercel Environment Variables, and open /api/health to confirm the runtime is up.'
+              : `Request failed (HTTP 500): ${snippet || 'Internal server error'}. Check /api/health and server logs for details.`,
           );
         }
         const msg = snippet
@@ -394,6 +456,14 @@ export default function App() {
   const navigate = (next: AppView) => {
     playTick(soundEnabled);
     setView(next);
+    try {
+      const targetPath = next === 'privacy' ? '/privacy' : next === 'support' ? '/support' : '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({ view: next }, '', targetPath);
+      }
+    } catch {
+      // ignore history errors inside restricted iframes
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -415,7 +485,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#F8F7F4] text-[#141312] flex flex-col">
+      <div className="min-h-screen bg-[#FBF7F2] text-[#241016] flex flex-col">
         {/* Compact floating reopen tab shown whenever header is collapsed or scrolled away */}
         <AnimatePresence>
           {isHeaderHidden && (
@@ -439,7 +509,7 @@ export default function App() {
               }}
               aria-label="Show navigation header"
               title="Show navigation header"
-              className="fixed top-3 right-4 z-40 flex items-center gap-1.5 rounded-lg border border-[#D6D3CC] bg-[#FFFFFF]/95 px-3 py-2 text-xs font-medium text-[#141312] shadow-[0_6px_18px_-8px_rgba(20,19,18,0.18)] hover:border-[#141312] whitespace-nowrap cursor-pointer transform-gpu"
+              className="fixed top-3 right-4 z-40 flex items-center gap-1.5 rounded-lg border border-[#D6C2B8] bg-[#FFFFFF]/95 px-3 py-2 text-xs font-medium text-[#241016] shadow-[0_6px_18px_-8px_rgba(59,10,22,0.18)] hover:border-[#241016] whitespace-nowrap cursor-pointer transform-gpu"
             >
               <Menu className="h-3.5 w-3.5" />
               <span>Menu</span>
@@ -449,7 +519,7 @@ export default function App() {
 
         {/* Collapsible 3-Zone Top Bar — translates smoothly on GPU transform */}
         <header
-          className={`sticky top-0 z-30 border-b border-[#E4E2DD] bg-[#F8F7F4] transition-transform duration-200 ease-out will-change-transform transform-gpu ${
+          className={`sticky top-0 z-30 border-b border-[#E5D8CE] bg-[#FBF7F2] transition-transform duration-200 ease-out will-change-transform transform-gpu ${
             isHeaderHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
           }`}
         >
@@ -458,7 +528,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => navigate('home')}
-              className="flex items-center gap-2 font-display text-lg font-semibold tracking-tight text-[#141312] whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center gap-2 font-display text-lg font-semibold tracking-tight text-[#241016] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ApertureMark size={22} />
               <span>PageLens</span>
@@ -474,7 +544,7 @@ export default function App() {
                     type="button"
                     onClick={() => navigate(item.id)}
                     className={`relative py-1.5 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      active ? 'text-[#141312]' : 'text-[#57534E] hover:text-[#141312]'
+                      active ? 'text-[#241016]' : 'text-[#5E4B50] hover:text-[#241016]'
                     }`}
                   >
                     {item.label}
@@ -482,7 +552,7 @@ export default function App() {
                       <motion.span
                         layoutId="topNavUnderline"
                         transition={SPRING_CRISP}
-                        className="absolute inset-x-0 -bottom-[14px] h-[2px] bg-[#EA580C]"
+                        className="absolute inset-x-0 -bottom-[14px] h-[2px] bg-[#5C1025]"
                       />
                     )}
                   </button>
@@ -490,13 +560,38 @@ export default function App() {
               })}
             </nav>
 
-            {/* Zone 3: Primary action + header collapse control */}
+            {/* Zone 3: Org session control + Primary action + header collapse */}
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  playTick(soundEnabled);
+                  setAuthModalOpen(true);
+                }}
+                title={orgSession ? `Signed in as ${orgSession.email}` : setupRequired ? 'Set up org admin' : 'Sign in'}
+                className={`hidden sm:flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  orgSession
+                    ? 'border-[#1A6A4A]/30 bg-[#ECFDF3] text-[#1A6A4A] hover:border-[#1A6A4A]'
+                    : 'border-[#E5D8CE] bg-[#FFFFFF] text-[#5E4B50] hover:border-[#241016] hover:text-[#241016]'
+                }`}
+              >
+                {orgSession ? (
+                  <>
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>{orgSession.orgId}</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="h-3.5 w-3.5" />
+                    <span>{setupRequired ? 'Setup Admin' : 'Sign In'}</span>
+                  </>
+                )}
+              </button>
               <MagneticButton
                 type="button"
                 onClick={() => handleDownloadZip(false)}
                 disabled={isDownloadingZip}
-                className="rounded-lg bg-[#141312] px-3.5 py-2 text-xs font-medium text-[#FFFFFF] transition-colors hover:bg-[#292524] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                className="rounded-lg bg-[#241016] px-3.5 py-2 text-xs font-medium text-[#FFFFFF] transition-colors hover:bg-[#4A1A26] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>{isDownloadingZip ? 'Building...' : 'Download ZIP'}</span>
@@ -506,7 +601,7 @@ export default function App() {
                 onClick={toggleHeaderCollapsed}
                 aria-label="Collapse header bar"
                 title="Collapse header for more reading space"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E4E2DD] bg-[#FFFFFF] text-[#57534E] transition-colors hover:border-[#141312] hover:text-[#141312] shrink-0 cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5D8CE] bg-[#FFFFFF] text-[#5E4B50] transition-colors hover:border-[#241016] hover:text-[#241016] shrink-0 cursor-pointer"
               >
                 <ChevronUp className="h-3.5 w-3.5" />
               </button>
@@ -515,7 +610,7 @@ export default function App() {
 
           {/* Mobile Sub-Navigation tucked inside collapsible header */}
           <nav
-            className="flex md:hidden items-center gap-1 overflow-x-auto border-t border-[#E4E2DD] bg-[#F1EFEA] px-4 py-1.5"
+            className="flex md:hidden items-center gap-1 overflow-x-auto border-t border-[#E5D8CE] bg-[#F3ECE2] px-4 py-1.5"
             aria-label="Mobile navigation"
           >
             {navItems.map((item) => {
@@ -527,8 +622,8 @@ export default function App() {
                   onClick={() => setView(item.id)}
                   className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-[#141312] text-[#FFFFFF]'
-                      : 'text-[#57534E] hover:text-[#141312]'
+                      ? 'bg-[#241016] text-[#FFFFFF]'
+                      : 'text-[#5E4B50] hover:text-[#241016]'
                   }`}
                 >
                   {item.label}
@@ -573,17 +668,17 @@ export default function App() {
                 {/* Refined Editorial Intro */}
                 <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
                   <div className="max-w-2xl">
-                    <h1 className="font-display text-3xl font-semibold tracking-tight text-[#1B1918] sm:text-4xl">
+                    <h1 className="font-display text-3xl font-semibold tracking-tight text-[#241016] sm:text-4xl">
                       Grade any website before you ship it
                     </h1>
-                    <p className="mt-2 text-sm leading-relaxed text-[#5F5650]">
+                    <p className="mt-2 text-sm leading-relaxed text-[#5E4B50]">
                       Preview the PageLens Chrome extension docked beside a live tab—scoring UI/UX, practicality, aesthetics, performance, accessibility, and AI-generated copy originality.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setView('install')}
-                    className="self-start text-xs font-semibold text-[#EA580C] hover:text-[#C2410C] underline underline-offset-4 whitespace-nowrap cursor-pointer md:self-auto"
+                    className="self-start text-xs font-semibold text-[#5C1025] hover:text-[#3B0A16] underline underline-offset-4 whitespace-nowrap cursor-pointer md:self-auto"
                   >
                     Share & Chrome Store steps
                   </button>
@@ -595,7 +690,7 @@ export default function App() {
                     className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#9A5A13]/35 bg-[#FFF9F2] px-5 py-4 text-sm text-[#4A3828]"
                   >
                     <div className="space-y-1 max-w-3xl">
-                      <div className="font-semibold text-[#141312]">
+                      <div className="font-semibold text-[#241016]">
                         Client-rendered SPA shell detected — not scored
                       </div>
                       <p className="text-xs leading-relaxed">
@@ -606,7 +701,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setView('install')}
-                        className="rounded-lg bg-[#141312] px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-[#292524] cursor-pointer"
+                        className="rounded-lg bg-[#241016] px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-[#4A1A26] cursor-pointer"
                       >
                         Install Extension
                       </button>
@@ -616,7 +711,7 @@ export default function App() {
                           setNeedsRenderingInfo(null);
                           setInputMode('html');
                         }}
-                        className="rounded-lg border border-[#D6D3CC] bg-[#FFFFFF] px-3.5 py-2 text-xs font-medium text-[#141312] hover:border-[#141312] cursor-pointer"
+                        className="rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-3.5 py-2 text-xs font-medium text-[#241016] hover:border-[#241016] cursor-pointer"
                       >
                         Paste Rendered HTML
                       </button>
@@ -760,6 +855,11 @@ export default function App() {
                 <HistoryView
                   items={history}
                   storageBackend={storageBackend}
+                  retentionDays={retentionDays}
+                  session={orgSession}
+                  setupRequired={setupRequired}
+                  onOpenAuth={() => setAuthModalOpen(true)}
+                  onRefreshHistory={refreshServerHistory}
                   onOpenAudit={handleOpenHistoryItem}
                   onDeleteItem={(id) => {
                     const next = removeHistoryItem(id);
@@ -796,35 +896,89 @@ export default function App() {
                 />
               </motion.div>
             )}
+
+            {view === 'privacy' && (
+              <motion.div
+                key="view-privacy"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.22 }}
+                className="mx-auto w-full max-w-[1380px] px-5 py-10 sm:px-8"
+              >
+                <PrivacyPolicyView
+                  onBackHome={() => navigate('home')}
+                  onOpenInstall={() => navigate('install')}
+                />
+              </motion.div>
+            )}
+
+            {view === 'support' && (
+              <motion.div
+                key="view-support"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.22 }}
+                className="mx-auto w-full max-w-[1380px] px-5 py-10 sm:px-8"
+              >
+                <SupportView
+                  onBackHome={() => navigate('home')}
+                  onOpenPrivacy={() => navigate('privacy')}
+                  onOpenInstall={() => navigate('install')}
+                  onDownloadZip={handleDownloadZip}
+                />
+              </motion.div>
+            )}
           </AnimatePresence>
         </main>
 
         {/* Quiet Editorial Footer */}
-        <footer className={`border-t border-[#E4E2DD] bg-[#F8F7F4] py-6 ${view === 'home' ? '' : 'mt-8'}`}>
-          <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-4 px-5 text-xs text-[#78716C] sm:px-8">
+        <footer className={`border-t border-[#E5D8CE] bg-[#FBF7F2] py-6 ${view === 'home' ? '' : 'mt-8'}`}>
+          <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-4 px-5 text-xs text-[#7A6369] sm:px-8">
             <span>PageLens · Website grader, batch sitemap audit &amp; Chrome extension</span>
             <div className="flex items-center gap-5">
               <button
                 type="button"
                 onClick={() => navigate('batch')}
-                className="hover:text-[#141312] cursor-pointer"
+                className="hover:text-[#241016] cursor-pointer"
               >
                 Batch Audit
               </button>
               <button
                 type="button"
                 onClick={() => navigate('history')}
-                className="hover:text-[#141312] cursor-pointer"
+                className="hover:text-[#241016] cursor-pointer"
               >
                 History ({history.length})
               </button>
               <button
                 type="button"
                 onClick={() => handleDownloadZip(true)}
-                className="hover:text-[#141312] cursor-pointer"
+                className="hover:text-[#241016] cursor-pointer"
               >
                 Store Upload ZIP
               </button>
+              <a
+                href="/privacy"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('privacy');
+                }}
+                className="hover:text-[#241016] cursor-pointer"
+              >
+                Privacy Policy
+              </a>
+              <a
+                href="/support"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('support');
+                }}
+                className="hover:text-[#241016] cursor-pointer"
+              >
+                Support
+              </a>
             </div>
           </div>
         </footer>
@@ -840,6 +994,25 @@ export default function App() {
           />
         )}
 
+        {/* Organization Sign-In / First-Run Setup Modal */}
+        <OrgAuthModal
+          open={authModalOpen}
+          setupRequired={setupRequired}
+          session={orgSession}
+          onClose={() => setAuthModalOpen(false)}
+          onAuthenticated={(session) => {
+            setOrgSession(session);
+            setSetupRequired(false);
+            refreshServerHistory();
+            showToast(`Signed in to org "${session.orgId}"`);
+          }}
+          onSignedOut={() => {
+            setOrgSession(null);
+            setStorageBackend('offline');
+            showToast('Signed out of organization session');
+          }}
+        />
+
         {/* Tactile Feedback Toast */}
         <AnimatePresence>
           {toast && (
@@ -849,7 +1022,7 @@ export default function App() {
               exit={{ opacity: 0, y: 8, scale: 0.97 }}
               transition={SPRING_CRISP}
               role="status"
-              className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-[#292524] bg-[#141312] px-4 py-2.5 text-xs font-medium text-[#F8F7F4] whitespace-nowrap will-change-transform transform-gpu"
+              className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-[#4A1A26] bg-[#241016] px-4 py-2.5 text-xs font-medium text-[#FBF7F2] whitespace-nowrap will-change-transform transform-gpu"
             >
               {toast}
             </motion.div>

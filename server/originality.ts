@@ -1,4 +1,5 @@
 import type { SentenceAnalysis, WebPassageMatch } from '../src/types/audit.ts';
+import { redactSensitiveText } from './redact.ts';
 
 export const ORIGINALITY_DISCLAIMER =
   'Heuristic estimate — not proof of plagiarism or AI authorship. Non-native phrasing, technical documentation, and legal templates can trigger false positives. Always review highlighted passages in context.';
@@ -171,7 +172,8 @@ export async function searchWebForMatches(
     provider = 'brave';
   }
 
-  const chunks = chunkTextForSearch(text, 3);
+  const safeText = redactSensitiveText(text);
+  const chunks = chunkTextForSearch(safeText, 3);
   if (chunks.length === 0) {
     return { provider, matches: [] };
   }
@@ -179,9 +181,10 @@ export async function searchWebForMatches(
   const seenUrls = new Set<string>();
   const matches: WebPassageMatch[] = [];
 
+  const chunkTimeoutMs = process.env.VERCEL === '1' ? 4_000 : 8_000;
   for (const chunk of chunks) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const timer = setTimeout(() => controller.abort(), chunkTimeoutMs);
 
     try {
       let candidates: Array<{ url: string; title: string; snippet: string }> = [];

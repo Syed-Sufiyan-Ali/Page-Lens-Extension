@@ -50,22 +50,22 @@ export function SampleBrowserStage({
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#E8DDD3] bg-[#FFFFFF] shadow-[0_12px_36px_-22px_rgba(234,88,12,0.18)]">
+    <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#E5D8CE] bg-[#FFFFFF] shadow-[0_12px_36px_-22px_rgba(92,16,37,0.18)]">
       {/* Browser Address Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8DDD3] bg-[#F3ECE5] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5D8CE] bg-[#F3ECE5] px-4 py-3">
         <div className="flex items-center gap-2 min-w-0">
           <div className="flex items-center gap-1.5 pr-2" aria-hidden="true">
             <span className="h-2.5 w-2.5 rounded-full bg-[#C81E3A]/45" />
-            <span className="h-2.5 w-2.5 rounded-full bg-[#C2410C]/40" />
-            <span className="h-2.5 w-2.5 rounded-full bg-[#15803D]/40" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#3B0A16]/40" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#059669]/40" />
           </div>
-          <span className="truncate font-mono text-xs text-[#5F5650] max-w-[260px]">
+          <span className="truncate font-mono text-xs text-[#5E4B50] max-w-[260px]">
             {activeDomainLabel || 'newtab://pagelens-stage'}
           </span>
         </div>
 
         {/* Input Mode Segmented Switcher */}
-        <div className="flex items-center gap-1 rounded-lg border border-[#E8DDD3] bg-[#FAF7F4] p-0.5">
+        <div className="flex items-center gap-1 rounded-lg border border-[#E5D8CE] bg-[#FAF7F4] p-0.5">
           {modeTabs.map((tab) => {
             const active = inputMode === tab.id;
             return (
@@ -74,14 +74,14 @@ export function SampleBrowserStage({
                 type="button"
                 onClick={() => onInputModeChange(tab.id)}
                 className={`relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  active ? 'text-[#FAF7F4]' : 'text-[#5F5650] hover:text-[#1B1918]'
+                  active ? 'text-[#FAF7F4]' : 'text-[#5E4B50] hover:text-[#241016]'
                 }`}
               >
                 {active && (
                   <motion.span
                     layoutId="inputModePill"
                     transition={SPRING_CRISP}
-                    className="absolute inset-0 rounded-md bg-[#EA580C]"
+                    className="absolute inset-0 rounded-md bg-[#5C1025]"
                   />
                 )}
                 <span className="relative z-10 flex items-center gap-1.5">
@@ -97,7 +97,7 @@ export function SampleBrowserStage({
       {/* Input Bar */}
       <form
         onSubmit={handleSubmit}
-        className="border-b border-[#E8DDD3] bg-[#FAF7F4] p-4"
+        className="border-b border-[#E5D8CE] bg-[#FAF7F4] p-4"
       >
         <AnimatePresence mode="wait">
           {inputMode === 'url' && (
@@ -120,13 +120,13 @@ export function SampleBrowserStage({
                   value={urlInput}
                   onChange={(e) => onUrlInputChange(e.target.value)}
                   placeholder="Enter any URL (e.g., stripe.com or linear.app)"
-                  className="w-full rounded-lg border border-[#DECFC2] bg-[#FFFFFF] py-2.5 pl-9 pr-3 font-mono text-sm text-[#1B1918] placeholder-[#9A8F87] transition-colors focus:border-[#EA580C] focus:outline-none"
+                  className="w-full rounded-lg border border-[#DECFC2] bg-[#FFFFFF] py-2.5 pl-9 pr-3 font-mono text-sm text-[#241016] placeholder-[#9A8F87] transition-colors focus:border-[#5C1025] focus:outline-none"
                 />
               </div>
               <MagneticButton
                 type="submit"
                 disabled={isScanning}
-                className="flex items-center justify-center gap-2 rounded-lg bg-[#EA580C] px-5 py-2.5 text-sm font-semibold text-[#FAF7F4] transition-colors hover:bg-[#C2410C] disabled:cursor-wait disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                className="flex items-center justify-center gap-2 rounded-lg bg-[#5C1025] px-5 py-2.5 text-sm font-semibold text-[#FAF7F4] transition-colors hover:bg-[#3B0A16] disabled:cursor-wait disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {isScanning ? (
                   <>
@@ -158,7 +158,7 @@ export function SampleBrowserStage({
                 value={htmlInput}
                 onChange={(e) => onHtmlInputChange(e.target.value)}
                 placeholder="Paste raw HTML from View Source or DevTools (ideal for local builds or sites that block bots)..."
-                className="w-full rounded-lg border border-[#DECFC2] bg-[#FFFFFF] p-3 font-mono text-xs text-[#3A3430] placeholder-[#9A8F87] focus:border-[#EA580C] focus:outline-none"
+                className="w-full rounded-lg border border-[#DECFC2] bg-[#FFFFFF] p-3 font-mono text-xs text-[#3A3430] placeholder-[#9A8F87] focus:border-[#5C1025] focus:outline-none"
               />
               <div className="flex items-center justify-between gap-3">
                 <span className="text-xs text-[#82776F] tabular-nums">
@@ -167,7 +167,7 @@ export function SampleBrowserStage({
                 <MagneticButton
                   type="submit"
                   disabled={isScanning}
-                  className="flex items-center gap-2 rounded-lg bg-[#EA580C] px-5 py-2 text-sm font-semibold text-[#FAF7F4] transition-colors hover:bg-[#C2410C] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="flex items-center gap-2 rounded-lg bg-[#5C1025] px-5 py-2 text-sm font-semibold text-[#FAF7F4] transition-colors hover:bg-[#3B0A16] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {isScanning ? 'Inspecting...' : 'Grade HTML Snapshot'}
                 </MagneticButton>
@@ -193,7 +193,7 @@ export function SampleBrowserStage({
                 value={copyInput}
                 onChange={(e) => onCopyInputChange(e.target.value)}
                 placeholder="Paste landing page copy, blog draft, or product pitch to grade voice clarity and detect AI-sounding patterns..."
-                className="w-full rounded-lg border border-[#DECFC2] bg-[#FFFFFF] p-3 text-sm text-[#1B1918] placeholder-[#9A8F87] focus:border-[#EA580C] focus:outline-none"
+                className="w-full rounded-lg border border-[#DECFC2] bg-[#FFFFFF] p-3 text-sm text-[#241016] placeholder-[#9A8F87] focus:border-[#5C1025] focus:outline-none"
               />
               <div className="flex items-center justify-between gap-3">
                 <span className="text-xs text-[#82776F] tabular-nums">
@@ -202,7 +202,7 @@ export function SampleBrowserStage({
                 <MagneticButton
                   type="submit"
                   disabled={isScanning}
-                  className="flex items-center gap-2 rounded-lg bg-[#EA580C] px-5 py-2 text-sm font-semibold text-[#FAF7F4] transition-colors hover:bg-[#C2410C] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="flex items-center gap-2 rounded-lg bg-[#5C1025] px-5 py-2 text-sm font-semibold text-[#FAF7F4] transition-colors hover:bg-[#3B0A16] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {isScanning ? 'Evaluating...' : 'Grade Copy & Originality'}
                 </MagneticButton>
@@ -212,7 +212,7 @@ export function SampleBrowserStage({
         </AnimatePresence>
 
         {/* Quick Sample Tabs */}
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[#E8DDD3] pt-3">
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[#E5D8CE] pt-3">
           <span className="text-xs text-[#82776F] whitespace-nowrap">Try a sample tab</span>
           {SAMPLE_SITES.map((sample) => {
             const active = selectedSample?.id === sample.id;
@@ -227,8 +227,8 @@ export function SampleBrowserStage({
                 }}
                 className={`text-xs transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 ${
                   active
-                    ? 'font-semibold text-[#EA580C] underline underline-offset-4'
-                    : 'text-[#3A3430] hover:text-[#EA580C]'
+                    ? 'font-semibold text-[#5C1025] underline underline-offset-4'
+                    : 'text-[#3A3430] hover:text-[#5C1025]'
                 }`}
               >
                 {sample.name}
@@ -249,17 +249,17 @@ export function SampleBrowserStage({
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.985 }}
               transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-              className="flex h-full flex-col overflow-hidden rounded-xl border border-[#E8DDD3] bg-[#FFFFFF]"
+              className="flex h-full flex-col overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]"
             >
               {selectedSample.heroImage ? (
-                <div className="relative h-56 w-full shrink-0 overflow-hidden bg-[#1B1918] sm:h-64">
+                <div className="relative h-56 w-full shrink-0 overflow-hidden bg-[#241016] sm:h-64">
                   <img
                     src={selectedSample.heroImage}
                     alt={`${selectedSample.name} preview`}
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-cover"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#7C2D12]/90 via-[#7C2D12]/35 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#2A0710]/90 via-[#2A0710]/35 to-transparent" />
                   <div className="absolute bottom-4 left-5 right-5">
                     <div className="text-xs text-[#EAE1D8]">
                       {selectedSample.url} · {selectedSample.badgeLabel}
@@ -270,14 +270,14 @@ export function SampleBrowserStage({
                   </div>
                 </div>
               ) : (
-                <div className="border-b border-[#E8DDD3] bg-[#C2410C] px-5 py-7 text-[#FAF7F4]">
-                  <div className="text-xs text-[#FFEDD5]">
+                <div className="border-b border-[#E5D8CE] bg-[#3B0A16] px-5 py-7 text-[#FAF7F4]">
+                  <div className="text-xs text-[#F7E6EA]">
                     {selectedSample.url} · {selectedSample.badgeLabel}
                   </div>
                   <h3 className="mt-1 font-display text-2xl font-semibold">
                     Unlock Your Digital Landscape. Elevate Your Workflow Seamlessly.
                   </h3>
-                  <p className="mt-2 text-xs text-[#FFEDD5]">
+                  <p className="mt-2 text-xs text-[#F7E6EA]">
                     Intentional AI-cliché stress test with missing alt tags, duplicate H1s, and unlabeled inputs.
                   </p>
                 </div>
@@ -288,13 +288,13 @@ export function SampleBrowserStage({
                   {selectedSample.copyText}
                 </p>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EFE6DD] pt-3 text-xs text-[#5F5650]">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EFE6DD] pt-3 text-xs text-[#5E4B50]">
                   <span>{selectedSample.tagline}</span>
                   <button
                     type="button"
                     disabled={isScanning}
                     onClick={() => onRunScan(selectedSample)}
-                    className="font-semibold text-[#EA580C] hover:underline underline-offset-4 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    className="font-semibold text-[#5C1025] hover:underline underline-offset-4 whitespace-nowrap cursor-pointer disabled:opacity-50"
                   >
                     Re-scan tab
                   </button>
@@ -309,11 +309,11 @@ export function SampleBrowserStage({
               exit={{ opacity: 0 }}
               className="flex h-full min-h-[300px] flex-col items-center justify-center rounded-xl border border-dashed border-[#D6C7B9] bg-[#FFFFFF]/75 px-6 text-center"
             >
-              <Globe className="h-7 w-7 text-[#EA580C]/80" />
-              <h3 className="mt-3 font-display text-xl font-semibold text-[#1B1918]">
+              <Globe className="h-7 w-7 text-[#5C1025]/80" />
+              <h3 className="mt-3 font-display text-xl font-semibold text-[#241016]">
                 Point PageLens at any web page
               </h3>
-              <p className="mt-1.5 max-w-md text-sm text-[#5F5650]">
+              <p className="mt-1.5 max-w-md text-sm text-[#5E4B50]">
                 Paste a live URL above, drop in raw HTML or copy, or pick one of the three sample tabs to watch the Chrome extension grade it beside the page.
               </p>
             </motion.div>
@@ -333,7 +333,7 @@ export function SampleBrowserStage({
                 initial={{ y: '-10%' }}
                 animate={{ y: '110%' }}
                 transition={{ repeat: Infinity, duration: 1.5, ease: 'easeInOut' }}
-                className="h-24 w-full bg-gradient-to-b from-transparent via-[#EA580C]/14 to-transparent"
+                className="h-24 w-full bg-gradient-to-b from-transparent via-[#5C1025]/14 to-transparent"
               />
             </motion.div>
           )}

@@ -16,8 +16,9 @@ import type {
   WebPassageMatch,
 } from '../src/types/audit.ts';
 import { SCORING_VERSION } from '../src/types/audit.ts';
-import { badGateway } from './errors.ts';
+import { badGateway, scrubSensitiveErrorText } from './errors.ts';
 import { ORIGINALITY_DISCLAIMER, verifySentencesAgainstSource } from './originality.ts';
+import { redactSensitiveHtml, redactSensitiveText } from './redact.ts';
 import {
   computeAllDeterministicScores,
   computeDeterministicOriginalityScore,
@@ -112,13 +113,18 @@ function formatGeminiError(err: unknown): Error {
       'GEMINI_RATE_LIMITED',
     );
   }
-  return badGateway(`Upstream AI commentary service failed: ${raw}`, 'GEMINI_FAILURE');
+  return badGateway(
+    `Upstream AI commentary service failed: ${scrubSensitiveErrorText(raw)}`,
+    'GEMINI_FAILURE',
+  );
 }
 
-function clampPercent(value: unknown, fallback = 60): number {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(0, Math.min(100, Math.round(n)));
+type QualitativeCertainty = 'low' | 'medium' | 'high';
+
+function certaintyToDeterministicConfidence(value: unknown): number {
+  if (value === 'high') return 85;
+  if (value === 'low') return 35;
+  return 65;
 }
 
 function verdictFromOriginalityScore(score: number, clicheCount: number): OriginalityVerdict {
@@ -154,7 +160,7 @@ const PILLAR_COMMENTARY_SCHEMA = {
   required: ['summary', 'findings'],
 };
 
-const WEBSITE_AUDIT_SCHEMA = {
+export const WEBSITE_AUDIT_SCHEMA = {
   type: 'object',
   properties: {
     verdictTitle: { type: 'string' },
@@ -185,11 +191,14 @@ const WEBSITE_AUDIT_SCHEMA = {
                 type: 'string',
                 enum: ['original', 'generic', 'ai-pattern', 'boilerplate'],
               },
-              confidence: { type: 'integer' },
+              certainty: {
+                type: 'string',
+                enum: ['low', 'medium', 'high'],
+              },
               reason: { type: 'string' },
               rewrite: { type: 'string' },
             },
-            required: ['text', 'flag', 'confidence', 'reason', 'rewrite'],
+            required: ['text', 'flag', 'certainty', 'reason', 'rewrite'],
           },
         },
       },
@@ -199,7 +208,7 @@ const WEBSITE_AUDIT_SCHEMA = {
   required: ['verdictTitle', 'executiveSummary', 'quickWins', 'pillars', 'originality'],
 };
 
-const PLAGIARISM_SCHEMA = {
+export const PLAGIARISM_SCHEMA = {
   type: 'object',
   properties: {
     summary: { type: 'string' },
@@ -225,11 +234,14 @@ const PLAGIARISM_SCHEMA = {
             type: 'string',
             enum: ['original', 'generic', 'ai-pattern', 'boilerplate'],
           },
-          confidence: { type: 'integer' },
+          certainty: {
+            type: 'string',
+            enum: ['low', 'medium', 'high'],
+          },
           reason: { type: 'string' },
           rewrite: { type: 'string' },
         },
-        required: ['text', 'flag', 'confidence', 'reason', 'rewrite'],
+        required: ['text', 'flag', 'certainty', 'reason', 'rewrite'],
       },
     },
   },
@@ -257,7 +269,7 @@ interface RawAuditResponse {
     sentences: Array<{
       text: string;
       flag: SpanFlag;
-      confidence: number;
+      certainty: QualitativeCertainty;
       reason: string;
       rewrite: string;
     }>;
@@ -274,7 +286,7 @@ interface RawPlagiarismResponse {
   sentences: Array<{
     text: string;
     flag: SpanFlag;
-    confidence: number;
+    certainty: QualitativeCertainty;
     reason: string;
     rewrite: string;
   }>;
@@ -498,10 +510,10 @@ HEADINGS SAMPLE:
 ${metrics.headingsSample.length ? metrics.headingsSample.join('\n') : '(no headings found)'}
 
 VISIBLE TEXT EXCERPT (up to 12,000 chars):
-${metrics.extractedText.slice(0, 12_000) || '(little or no visible text)'}
+${redactSensitiveText(metrics.extractedText).slice(0, 12_000) || '(little or no visible text)'}
 
 HTML STRUCTURE EXCERPT (up to 10,000 chars):
-${htmlSnippet.slice(0, 10_000)}`;
+${redactSensitiveHtml(htmlSnippet).slice(0, 10_000)}`;
 
   const aiResult = await createJsonInteraction<RawAuditResponse>({
     systemInstruction,
@@ -577,7 +589,7 @@ ${htmlSnippet.slice(0, 10_000)}`;
         s.flag === 'boilerplate'
           ? s.flag
           : 'generic',
-      confidence: clampPercent(s.confidence, 60),
+      confidence: certaintyToDeterministicConfidence(s.certainty),
       reason: s.reason,
       rewrite: s.rewrite,
     }));
@@ -729,7 +741,7 @@ IMPORTANT: The originality heuristic score has already been computed determinist
 Rules:
 - Use probabilistic, hedged language ("likely", "possible", "suggests") and never claim AI authorship or plagiarism as proven fact.
 - Quote 6-14 sentences VERBATIM from TEXT TO INSPECT. Any sentence not found verbatim in the source text will be automatically dropped.
-- For each sentence, assign flag ('original', 'generic', 'ai-pattern', or 'boilerplate'), confidence (0-100), a short evidence-based reason, and a human-voiced rewrite suggestion.
+- For each sentence, assign flag ('original', 'generic', 'ai-pattern', or 'boilerplate'), certainty ('low', 'medium', or 'high' — never a number), a short evidence-based reason, and a human-voiced rewrite suggestion.
 - Provide 3-4 concise signal observations grounded in the supplied measurements.`;
 
   const userPayload = `SOURCE: ${params.sourceLabel || 'Pasted Copy'}
@@ -750,7 +762,7 @@ MEASURED TEXT SIGNALS:
   }
 
 TEXT TO INSPECT:
-${text.slice(0, 12_000)}`;
+${redactSensitiveText(text).slice(0, 12_000)}`;
 
   const aiResult = await createJsonInteraction<RawPlagiarismResponse>({
     systemInstruction,
@@ -771,7 +783,7 @@ ${text.slice(0, 12_000)}`;
         s.flag === 'boilerplate'
           ? s.flag
           : 'generic',
-      confidence: clampPercent(s.confidence, 60),
+      confidence: certaintyToDeterministicConfidence(s.certainty),
       reason: s.reason,
       rewrite: s.rewrite,
     }));

@@ -18,23 +18,23 @@ export const EASE_EDITORIAL: [number, number, number, number] = [0.22, 1, 0.36, 
 
 export function toneHex(score: number): string {
   const tone = scoreTone(score);
-  if (tone === 'emerald') return '#15803D';
-  if (tone === 'amber') return '#EA580C';
-  return '#C81E3A';
+  if (tone === 'emerald') return '#059669';
+  if (tone === 'amber') return '#D97706';
+  return '#DC2626';
 }
 
 export function toneTextClass(score: number): string {
   const tone = scoreTone(score);
-  if (tone === 'emerald') return 'text-[#15803D]';
-  if (tone === 'amber') return 'text-[#C2410C]';
-  return 'text-[#C81E3A]';
+  if (tone === 'emerald') return 'text-[#059669]';
+  if (tone === 'amber') return 'text-[#B45309]';
+  return 'text-[#DC2626]';
 }
 
 export function toneBarClass(score: number): string {
   const tone = scoreTone(score);
-  if (tone === 'emerald') return 'bg-[#15803D]';
-  if (tone === 'amber') return 'bg-[#EA580C]';
-  return 'bg-[#C81E3A]';
+  if (tone === 'emerald') return 'bg-[#059669]';
+  if (tone === 'amber') return 'bg-[#D97706]';
+  return 'bg-[#DC2626]';
 }
 
 export function toneLabel(score: number): string {
@@ -60,7 +60,7 @@ export const ScrollProgressRule = React.memo(function ScrollProgressRule() {
     <motion.div
       style={{ scaleX, transformOrigin: '0% 50%' }}
       aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] will-change-transform bg-gradient-to-r from-[#C2410C] via-[#F97316] to-[#F59E0B]"
+      className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] will-change-transform bg-gradient-to-r from-[#3B0A16] via-[#6E162D] to-[#9E2A47]"
     />
   );
 });
@@ -249,23 +249,19 @@ export const ApertureMark = React.memo(function ApertureMark({
     };
   }, [irisX, irisY, prefersReduced]);
 
-  const outerBg = variant === 'inverted' ? '#FFF7ED' : '#C2410C';
-  const ringStroke = variant === 'inverted' ? '#FED7AA' : '#EA580C';
-  const arcPrimary = variant === 'inverted' ? '#EA580C' : '#FFFFFF';
-  const arcAccent = variant === 'inverted' ? '#F59E0B' : '#FDE68A';
-  const coreFill = variant === 'inverted' ? '#C2410C' : '#7C2D12';
-  const dotFill = '#FFFFFF';
+  const tileFill = variant === 'inverted' ? '#3B0A16' : '#4A0C1C';
+  const tileBorder = variant === 'inverted' ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.28)';
 
   return (
     <motion.svg
       ref={ref}
       width={size}
       height={size}
-      viewBox="0 0 36 36"
+      viewBox="0 0 64 64"
       fill="none"
       aria-hidden="true"
       className="shrink-0 will-change-transform transform-gpu"
-      whileHover={{ rotate: 72 }}
+      whileHover={{ rotate: 60 }}
       animate={spinning ? { rotate: 360 } : { rotate: 0 }}
       transition={
         spinning
@@ -273,14 +269,19 @@ export const ApertureMark = React.memo(function ApertureMark({
           : { type: 'spring', stiffness: 220, damping: 20 }
       }
     >
-      <circle cx="18" cy="18" r="15.5" stroke={ringStroke} strokeWidth="1.5" fill={outerBg} />
-      <path d="M18 4.5 A13.5 13.5 0 0 1 30.8 13.8" stroke={arcPrimary} strokeWidth="2.8" strokeLinecap="round" />
-      <path d="M31.2 18.2 A13.5 13.5 0 0 1 23.2 30.4" stroke={arcAccent} strokeWidth="2.8" strokeLinecap="round" />
-      <path d="M18.6 31.5 A13.5 13.5 0 0 1 5.6 23.1" stroke={arcPrimary} strokeWidth="2.8" strokeLinecap="round" />
-      <path d="M4.8 17.6 A13.5 13.5 0 0 1 13.2 5.4" stroke={arcAccent} strokeWidth="2.8" strokeLinecap="round" />
+      <rect width="64" height="64" rx="16" fill={tileFill} />
+      <rect x="2" y="2" width="60" height="60" rx="14" stroke={tileBorder} strokeWidth="2" />
+      <circle cx="32" cy="32" r="20" stroke="#FFFFFF" strokeWidth="3.2" />
+      <g stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round">
+        <line x1="32" y1="12.5" x2="24.5" y2="27" />
+        <line x1="49" y1="22" x2="32.5" y2="24.5" />
+        <line x1="49" y1="42" x2="39.5" y2="28" />
+        <line x1="32" y1="51.5" x2="39.5" y2="37" />
+        <line x1="15" y1="42" x2="31.5" y2="39.5" />
+        <line x1="15" y1="22" x2="24.5" y2="36" />
+      </g>
       <motion.g style={{ x: sx, y: sy }} className="will-change-transform">
-        <circle cx="18" cy="18" r="6" fill={coreFill} stroke={ringStroke} strokeWidth="1.2" />
-        <circle cx="18" cy="18" r="2.2" fill={dotFill} />
+        <circle cx="32" cy="32" r="5.5" fill="#F97316" />
       </motion.g>
     </motion.svg>
   );
@@ -429,8 +430,8 @@ export function TiltCard({
       whileTap={onClick ? { scale: 0.985 } : undefined}
       className={`relative overflow-hidden rounded-xl border will-change-transform transform-gpu transition-colors ${
         selected
-          ? 'border-[#EA580C] bg-[#FFFDFB] shadow-[0_12px_30px_-14px_rgba(234,88,12,0.28)]'
-          : 'border-[#E8DDD3] bg-[#FFFFFF] hover:border-[#D6C7B9]'
+          ? 'border-[#5C1025] bg-[#FFFBF7] shadow-[0_12px_30px_-14px_rgba(92,16,37,0.28)]'
+          : 'border-[#E5D8CE] bg-[#FFFFFF] hover:border-[#D6C2B8]'
       } ${onClick ? 'cursor-pointer' : ''} ${className}`}
     >
       <motion.div
@@ -442,7 +443,7 @@ export function TiltCard({
         <div
           className="h-full w-full rounded-full"
           style={{
-            background: 'radial-gradient(circle, rgba(249, 115, 22, 0.12) 0%, transparent 68%)',
+            background: 'radial-gradient(circle, rgba(110,22,45, 0.12) 0%, transparent 68%)',
           }}
         />
       </motion.div>
@@ -519,7 +520,7 @@ export const LuminousDial = React.memo(function LuminousDial({
             cy={size / 2}
             r={radius}
             fill="none"
-            stroke="#EDE2D3"
+            stroke="#E8DCD3"
             strokeWidth={strokeWidth}
           />
           <motion.circle
@@ -540,7 +541,7 @@ export const LuminousDial = React.memo(function LuminousDial({
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span
             ref={numRef}
-            className="font-mono font-semibold tabular-nums leading-none text-[#1B1918]"
+            className="font-mono font-semibold tabular-nums leading-none text-[#241016]"
             style={{
               fontSize: size >= 110 ? 30 : size >= 80 ? 20 : 15,
             }}
@@ -555,10 +556,10 @@ export const LuminousDial = React.memo(function LuminousDial({
         </div>
       </div>
       <div className="text-center leading-tight">
-        <div className={`text-xs font-medium ${active ? 'text-[#C2410C] font-semibold' : 'text-[#3A3430]'}`}>
+        <div className={`text-xs font-medium ${active ? 'text-[#3B0A16] font-semibold' : 'text-[#3F2930]'}`}>
           {label}
         </div>
-        {subtitle && <div className="mt-0.5 text-[11px] text-[#82776F]">{subtitle}</div>}
+        {subtitle && <div className="mt-0.5 text-[11px] text-[#7A6369]">{subtitle}</div>}
       </div>
     </div>
   );

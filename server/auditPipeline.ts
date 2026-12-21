@@ -9,14 +9,17 @@ import type {
 } from '../src/types/audit.ts';
 import { SCORING_VERSION } from '../src/types/audit.ts';
 import { analyzeTextSignals, extractPageMetrics } from './analyzer.ts';
+import type { AuthSession } from './auth.ts';
 import { mergeAxeViolations, runAxeOnHtml } from './axe.ts';
-import { saveAuditRecord } from './db.ts';
+import { recordAuditEvent, saveAuditRecord } from './db.ts';
 import { buildTechnicalDiagnostics } from './diagnostics.ts';
-import { badRequest, unprocessableEntity } from './errors.ts';
+import { unprocessableEntity } from './errors.ts';
 import { runPlagiarismAuditWithGemini, runWebsiteAuditWithGemini } from './gemini.ts';
 import { searchWebForMatches } from './originality.ts';
 import { fetchPageSpeedMetrics } from './pagespeed.ts';
+import { redactSensitiveHtml, redactSensitiveText, redactUrlSecrets } from './redact.ts';
 import { safeFetchHtml } from './security.ts';
+import { gradeRequestSchema, parseOrThrow, plagiarismRequestSchema } from './validation.ts';
 
 function sanitizeNumber(value: unknown, min = 0, max = 100_000): number | undefined {
   const n = Number(value);
@@ -35,8 +38,8 @@ function sanitizeAxeViolations(raw: unknown): AxeViolation[] | undefined {
       wcagTags: Array.isArray(item.wcagTags)
         ? item.wcagTags.map((t) => String(t).slice(0, 40)).slice(0, 6)
         : ['wcag-general'],
-      description: typeof item.description === 'string' ? item.description.slice(0, 400) : '',
-      help: typeof item.help === 'string' ? item.help.slice(0, 200) : 'Accessibility rule issue',
+      description: typeof item.description === 'string' ? redactSensitiveText(item.description.slice(0, 400)) : '',
+      help: typeof item.help === 'string' ? redactSensitiveText(item.help.slice(0, 200)) : 'Accessibility rule issue',
       helpUrl:
         typeof item.helpUrl === 'string' && /^https?:\/\//i.test(item.helpUrl)
           ? item.helpUrl.slice(0, 300)
@@ -44,7 +47,7 @@ function sanitizeAxeViolations(raw: unknown): AxeViolation[] | undefined {
       selectors: Array.isArray(item.selectors)
         ? item.selectors.map((s) => String(s).slice(0, 140)).slice(0, 6)
         : [],
-      fix: typeof item.fix === 'string' ? item.fix.slice(0, 300) : 'Inspect element and remediate rule.',
+      fix: typeof item.fix === 'string' ? redactSensitiveText(item.fix.slice(0, 300)) : 'Inspect element and remediate rule.',
     }));
 }
 
@@ -164,16 +167,17 @@ export function sanitizeRenderedMetrics(raw: unknown): RenderedStyleMetrics | un
   };
 }
 
-export async function executeGradePipeline(body: Record<string, unknown>): Promise<AuditRecord> {
-  const mode: InputMode =
-    body.mode === 'html' || body.mode === 'copy' ? body.mode : 'url';
-  const source: 'web' | 'extension' | 'batch' =
-    body.source === 'extension' || body.source === 'batch' ? body.source : 'web';
+export async function executeGradePipeline(
+  rawBody: Record<string, unknown>,
+  session?: AuthSession | null,
+): Promise<AuditRecord> {
+  const body = parseOrThrow(gradeRequestSchema, rawBody);
+  const mode: InputMode = body.mode;
+  const source: 'web' | 'extension' | 'batch' = body.source ?? 'web';
 
   let html = '';
   let targetUrl: string | undefined;
-  const title: string | undefined =
-    typeof body.title === 'string' ? body.title.trim().slice(0, 140) : undefined;
+  const title: string | undefined = body.title ? redactSensitiveText(body.title.slice(0, 140)) : undefined;
   let fetchTimeMs = 0;
   let statusCode: number | undefined;
   let responseHeaders: Record<string, string> | undefined;
@@ -181,42 +185,32 @@ export async function executeGradePipeline(body: Record<string, unknown>): Promi
   const renderedMetrics = sanitizeRenderedMetrics(body.renderedMetrics);
 
   if (mode === 'url') {
-    const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
-    if (!rawUrl) {
-      throw badRequest('Enter a website URL to scan.');
-    }
+    const rawUrl = body.url || '';
     try {
       const fetched = await safeFetchHtml(rawUrl);
-      html = fetched.html;
-      targetUrl = fetched.finalUrl;
+      html = redactSensitiveHtml(fetched.html);
+      targetUrl = redactUrlSecrets(fetched.finalUrl);
       fetchTimeMs = fetched.fetchTimeMs;
       statusCode = fetched.statusCode;
       responseHeaders = fetched.responseHeaders;
       setCookies = fetched.setCookies;
     } catch (err) {
-      throw badRequest(
+      throw unprocessableEntity(
         err instanceof Error ? err.message : 'Unable to fetch the provided URL.',
         'URL_FETCH_FAILED',
       );
     }
   } else if (mode === 'html') {
-    const rawHtml = typeof body.html === 'string' ? body.html : '';
-    if (rawHtml.trim().length < 25) {
-      throw badRequest('Paste at least a small HTML page snippet to grade.');
-    }
-    html = rawHtml.slice(0, 500_000);
-    if (typeof body.url === 'string' && /^https?:\/\//i.test(body.url.trim())) {
-      targetUrl = body.url.trim();
+    html = redactSensitiveHtml((body.html || '').slice(0, 500_000));
+    if (body.url && /^https?:\/\//i.test(body.url)) {
+      targetUrl = redactUrlSecrets(body.url);
     }
   } else {
-    const rawText = typeof body.text === 'string' ? body.text.trim() : '';
-    if (rawText.length < 40) {
-      throw badRequest('Paste at least 40 characters of page copy to evaluate.');
-    }
+    const safeRawText = redactSensitiveText((body.text || '').trim());
     const safeTitle = (title || 'Pasted Copy Snapshot')
       .replace(/[<>&"]/g, '')
       .slice(0, 120);
-    const safeParagraphs = rawText
+    const safeParagraphs = safeRawText
       .slice(0, 16_000)
       .split(/\n+/)
       .map((p: string) => `<p>${p.replace(/[<>&]/g, '')}</p>`)
@@ -225,14 +219,16 @@ export async function executeGradePipeline(body: Record<string, unknown>): Promi
   }
 
   const metrics = extractPageMetrics(html, fetchTimeMs, statusCode, title || targetUrl, targetUrl);
+  // Ensure extracted text sent to AI / search providers is scrubbed of secrets and PII
+  const safeExtractedText = redactSensitiveText(metrics.extractedText);
+  const safeMetrics = { ...metrics, extractedText: safeExtractedText };
 
-  // Phase 2: Do NOT score empty client-rendered SPA shells (<15 visible words).
-  if (metrics.isSpaShell && !renderedMetrics) {
+  if (safeMetrics.isSpaShell && !renderedMetrics) {
     const payload: NeedsRenderingResponse = {
       status: 'needs-rendering',
       url: targetUrl,
-      title: metrics.title,
-      wordCount: metrics.wordCount,
+      title: safeMetrics.title,
+      wordCount: safeMetrics.wordCount,
       scoringVersion: SCORING_VERSION,
       message:
         'This URL returned a client-rendered app shell with under 15 visible words, so PageLens did not score it.',
@@ -242,7 +238,6 @@ export async function executeGradePipeline(body: Record<string, unknown>): Promi
     throw unprocessableEntity(payload.message, 'NEEDS_RENDERING', payload as unknown as Record<string, unknown>);
   }
 
-  // Run PageSpeed (for URL scans or extension-provided URLs), axe-core, and web passage search in parallel
   const [pageSpeed, serverAxeViolations, webSearch] = await Promise.all([
     targetUrl && mode !== 'copy'
       ? fetchPageSpeedMetrics(targetUrl)
@@ -251,8 +246,8 @@ export async function executeGradePipeline(body: Record<string, unknown>): Promi
           note: 'Local HTML/copy snapshot — no public URL provided for PageSpeed Insights.',
         }),
     runAxeOnHtml(html, { includeColorContrast: false }),
-    metrics.wordCount >= 25
-      ? searchWebForMatches(metrics.extractedText, targetUrl)
+    safeMetrics.wordCount >= 25
+      ? searchWebForMatches(safeExtractedText, targetUrl)
       : Promise.resolve({ provider: 'none' as const, matches: [] }),
   ]);
 
@@ -262,8 +257,8 @@ export async function executeGradePipeline(body: Record<string, unknown>): Promi
     inputMode: mode,
     targetUrl,
     title,
-    metrics,
-    htmlSnippet: html.slice(0, 10_000),
+    metrics: safeMetrics,
+    htmlSnippet: redactSensitiveHtml(html.slice(0, 10_000)),
     pageSpeed,
     axeViolations,
     renderedMetrics,
@@ -276,7 +271,7 @@ export async function executeGradePipeline(body: Record<string, unknown>): Promi
     html,
     inputMode: mode,
     targetUrl,
-    metrics,
+    metrics: safeMetrics,
     pageSpeed,
     renderedMetrics,
     responseHeaders,
@@ -284,34 +279,49 @@ export async function executeGradePipeline(body: Record<string, unknown>): Promi
   });
 
   audit.diagnostics = diagnostics;
-  await saveAuditRecord(audit);
+
+  // Persist to organization storage & audit log ONLY for authenticated org sessions.
+  // Anonymous preview scans are returned directly and never written into any org's DB history.
+  if (session) {
+    await saveAuditRecord(audit, session.orgId);
+    await recordAuditEvent({
+      orgId: session.orgId,
+      actor: session.email,
+      action: 'audit.created',
+      target: targetUrl || audit.title,
+      metadata: {
+        auditId: audit.id,
+        mode,
+        source,
+        overallScore: audit.overallScore,
+      },
+    });
+  }
+
   return audit;
 }
 
 export async function executePlagiarismPipeline(
-  body: Record<string, unknown>,
+  rawBody: Record<string, unknown>,
+  session?: AuthSession | null,
 ): Promise<OriginalityReport> {
-  const text = typeof body.text === 'string' ? body.text.trim() : '';
-  if (text.length < 40) {
-    throw badRequest('Paste at least 40 characters of text to analyze.');
-  }
-
-  const sourceLabel =
-    typeof body.sourceLabel === 'string' ? body.sourceLabel.trim().slice(0, 120) : undefined;
+  const body = parseOrThrow(plagiarismRequestSchema, rawBody);
+  const redactedText = redactSensitiveText(body.text);
+  const sourceLabel = body.sourceLabel ? redactSensitiveText(body.sourceLabel.slice(0, 120)) : undefined;
   const sourceUrl =
-    typeof body.sourceUrl === 'string' && /^https?:\/\//i.test(body.sourceUrl.trim())
-      ? body.sourceUrl.trim()
+    body.sourceUrl && /^https?:\/\//i.test(body.sourceUrl)
+      ? redactUrlSecrets(body.sourceUrl)
       : undefined;
   const source: 'web' | 'extension' = body.source === 'extension' ? 'extension' : 'web';
 
-  const stats = analyzeTextSignals(text);
+  const stats = analyzeTextSignals(redactedText);
   const webSearch =
     stats.wordCount >= 20
-      ? await searchWebForMatches(text, sourceUrl)
+      ? await searchWebForMatches(redactedText, sourceUrl)
       : { provider: 'none' as const, matches: [] };
 
   const report = await runPlagiarismAuditWithGemini({
-    text: text.slice(0, 16_000),
+    text: redactedText.slice(0, 16_000),
     sourceLabel,
     sourceUrl,
     stats,
@@ -319,16 +329,30 @@ export async function executePlagiarismPipeline(
     searchProvider: webSearch.provider,
   });
 
-  const record: OriginalityOnlyRecord = {
-    id: report.id,
-    type: 'originality',
-    scoringVersion: SCORING_VERSION,
-    createdAt: report.createdAt,
-    targetUrl: report.sourceUrl,
-    title: report.sourceLabel,
-    originality: report,
-    source,
-  };
-  await saveAuditRecord(record);
+  if (session) {
+    const record: OriginalityOnlyRecord = {
+      id: report.id,
+      type: 'originality',
+      scoringVersion: SCORING_VERSION,
+      createdAt: report.createdAt,
+      targetUrl: report.sourceUrl,
+      title: report.sourceLabel,
+      originality: report,
+      source,
+    };
+    await saveAuditRecord(record, session.orgId);
+    await recordAuditEvent({
+      orgId: session.orgId,
+      actor: session.email,
+      action: 'originality.created',
+      target: sourceUrl || sourceLabel || 'copy-check',
+      metadata: {
+        reportId: report.id,
+        source,
+        originalityScore: report.originalityScore,
+      },
+    });
+  }
+
   return report;
 }

@@ -13,11 +13,31 @@ function sanitizeOrigin(origin: string): string {
   return 'http://localhost:3000';
 }
 
+export function getExtensionAllowedApiOrigins(defaultApiOrigin: string): string[] {
+  const primary = sanitizeOrigin(defaultApiOrigin);
+  const set = new Set<string>([primary]);
+  const extraRaw = process.env.EXTENSION_ALLOWED_ORIGINS || '';
+  for (const raw of extraRaw.split(',')) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))) {
+        set.add(parsed.origin);
+      }
+    } catch {
+      // ignore invalid origin entries
+    }
+  }
+  return Array.from(set);
+}
+
 export async function buildExtensionZipBuffer(
   defaultApiOrigin: string,
   storeOnly = false,
 ): Promise<Buffer> {
   const apiOrigin = sanitizeOrigin(defaultApiOrigin);
+  const allowedOrigins = getExtensionAllowedApiOrigins(apiOrigin);
   const zip = new JSZip();
 
   // Phase 5: Replace broad "<all_urls>" host_permissions with optional_host_permissions.
@@ -542,10 +562,21 @@ textarea { min-height: 92px; resize: vertical; }
   </header>
   <main class="wrap">
     <section id="settings-box" class="card hidden">
-      <label class="muted" for="api-origin">PageLens API Server URL</label>
+      <label class="muted" for="api-origin">Allowed PageLens API Server URL</label>
       <div style="display:flex;gap:6px;margin-top:6px;">
         <input id="api-origin" class="input" type="url" placeholder="${apiOrigin}" />
         <button id="save-origin-btn" class="ghost-btn" type="button">Save</button>
+      </div>
+      <div class="muted" style="margin-top:6px;font-size:11px;">Allow-listed origins: ${allowedOrigins.join(', ')}</div>
+      <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px;">
+        <label class="muted" for="auth-email">Organization Sign-In (optional, stored in memory session only)</label>
+        <input id="auth-email" class="input" type="email" placeholder="you@company.com" style="margin-top:6px;" />
+        <input id="auth-password" class="input" type="password" placeholder="Password" style="margin-top:6px;" />
+        <div style="display:flex;gap:6px;margin-top:6px;">
+          <button id="sign-in-btn" class="ghost-btn" type="button" style="flex:1;">Sign In</button>
+          <button id="sign-out-btn" class="ghost-btn hidden" type="button" style="flex:1;">Sign Out</button>
+        </div>
+        <div id="auth-status" class="muted" style="margin-top:6px;font-size:11px;">Not signed in (local history only).</div>
       </div>
     </section>
 
@@ -561,7 +592,7 @@ textarea { min-height: 92px; resize: vertical; }
       <div class="card">
         <div id="active-tab-meta" class="muted" style="margin-bottom:10px;">Ready to inspect the active tab.</div>
         <div class="consent-box">
-          <strong>Privacy consent before upload:</strong> PageLens sends a snapshot of this page's HTML, computed CSS metrics, and an optional viewport screenshot to your configured PageLens server. Input field values and password fields are automatically redacted before sending.
+          <strong>Privacy consent before upload:</strong> PageLens sends a redacted snapshot of this page's HTML, computed CSS metrics, and an optional viewport screenshot to <span id="consent-origin" class="mono">${apiOrigin}</span>. Input field values, tokens, and password fields are automatically stripped before sending.
           <label class="consent-row">
             <input id="consent-checkbox" type="checkbox" />
             <span>I consent to sending this redacted page snapshot for grading.</span>
@@ -593,6 +624,7 @@ textarea { min-height: 92px; resize: vertical; }
 </html>`;
 
   const panelJs = `const DEFAULT_ORIGIN = ${JSON.stringify(apiOrigin)};
+const ALLOWED_API_ORIGINS = new Set(${JSON.stringify(allowedOrigins)});
 
 function toneClass(score) {
   if (score >= 78) return 'emerald';
@@ -618,11 +650,72 @@ function showError(msg) {
   box.classList.remove('hidden');
 }
 
+function isAllowedApiOrigin(candidate) {
+  try {
+    const parsed = new URL(candidate);
+    return ALLOWED_API_ORIGINS.has(parsed.origin);
+  } catch {
+    return false;
+  }
+}
+
 function getOrigin() {
   return new Promise((resolve) => {
     chrome.storage.local.get(['apiOrigin'], (res) => {
-      resolve((res.apiOrigin || DEFAULT_ORIGIN).replace(/\\/+$/, ''));
+      const candidate = (res.apiOrigin || DEFAULT_ORIGIN).replace(/\\/+$/, '');
+      resolve(isAllowedApiOrigin(candidate) ? candidate : DEFAULT_ORIGIN);
     });
+  });
+}
+
+function getSessionToken() {
+  return new Promise((resolve) => {
+    if (!chrome.storage || !chrome.storage.session) {
+      resolve(null);
+      return;
+    }
+    chrome.storage.session.get(['authToken'], (res) => {
+      resolve(typeof res.authToken === 'string' && res.authToken ? res.authToken : null);
+    });
+  });
+}
+
+function setSessionAuth(token, email, orgId) {
+  return new Promise((resolve) => {
+    if (!chrome.storage || !chrome.storage.session) {
+      resolve();
+      return;
+    }
+    if (!token) {
+      chrome.storage.session.remove(['authToken', 'authEmail', 'authOrgId'], () => resolve());
+      return;
+    }
+    chrome.storage.session.set({ authToken: token, authEmail: email || '', authOrgId: orgId || '' }, () => resolve());
+  });
+}
+
+async function buildAuthHeaders(includeJson) {
+  const headers = includeJson ? { 'Content-Type': 'application/json' } : {};
+  const token = await getSessionToken();
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  return headers;
+}
+
+async function refreshAuthStatus() {
+  const statusEl = document.getElementById('auth-status');
+  const signOutBtn = document.getElementById('sign-out-btn');
+  const signInBtn = document.getElementById('sign-in-btn');
+  if (!chrome.storage || !chrome.storage.session) return;
+  chrome.storage.session.get(['authToken', 'authEmail', 'authOrgId'], (res) => {
+    if (res && res.authToken) {
+      statusEl.textContent = 'Signed in as ' + (res.authEmail || 'member') + ' (' + (res.authOrgId || 'org') + ').';
+      signOutBtn.classList.remove('hidden');
+      signInBtn.classList.add('hidden');
+    } else {
+      statusEl.textContent = 'Not signed in (local history only).';
+      signOutBtn.classList.add('hidden');
+      signInBtn.classList.remove('hidden');
+    }
   });
 }
 
@@ -736,8 +829,12 @@ async function renderHistory() {
   const localList = Array.isArray(localRes.history) ? localRes.history : [];
 
   try {
+    const token = await getSessionToken();
+    if (!token) throw new Error('local-only');
     const origin = await getOrigin();
-    const res = await fetch(origin + '/api/history?limit=25');
+    const res = await fetch(origin + '/api/history?limit=25', {
+      headers: await buildAuthHeaders(false),
+    });
     if (res.ok) {
       const payload = await res.json();
       const serverItems = Array.isArray(payload.items) ? payload.items : [];
@@ -791,19 +888,73 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
 document.getElementById('settings-btn').addEventListener('click', async () => {
   const box = document.getElementById('settings-box');
   box.classList.toggle('hidden');
-  document.getElementById('api-origin').value = await getOrigin();
+  const origin = await getOrigin();
+  document.getElementById('api-origin').value = origin;
+  document.getElementById('consent-origin').textContent = origin;
+  refreshAuthStatus();
 });
 
 document.getElementById('save-origin-btn').addEventListener('click', () => {
-  const val = document.getElementById('api-origin').value.trim().replace(/\\/+$/, '');
-  if (!/^https?:\\/\\//i.test(val)) {
-    showError('Server URL must start with http:// or https://');
+  const raw = document.getElementById('api-origin').value.trim().replace(/\\/+$/, '');
+  let parsedOrigin = '';
+  try {
+    parsedOrigin = new URL(raw).origin;
+  } catch {
+    showError('Enter a valid URL starting with https:// (or localhost for development).');
     return;
   }
-  chrome.storage.local.set({ apiOrigin: val }, () => {
+  if (!ALLOWED_API_ORIGINS.has(parsedOrigin)) {
+    showError('That server address is not on this extension build\\'s allow-list.');
+    return;
+  }
+  chrome.storage.local.set({ apiOrigin: parsedOrigin }, () => {
     showError('');
+    document.getElementById('consent-origin').textContent = parsedOrigin;
     document.getElementById('settings-box').classList.add('hidden');
   });
+});
+
+document.getElementById('sign-in-btn').addEventListener('click', async () => {
+  showError('');
+  const email = document.getElementById('auth-email').value.trim();
+  const password = document.getElementById('auth-password').value;
+  if (!email || !password) {
+    showError('Enter your email and password to sign in.');
+    return;
+  }
+  try {
+    const origin = await getOrigin();
+    const granted = await ensureHostPermission(origin);
+    if (!granted) throw new Error('Permission to contact the allow-listed server was declined.');
+    const res = await fetch(origin + '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Sign-in failed.');
+    await setSessionAuth(data.token, data.session && data.session.email, data.session && data.session.orgId);
+    document.getElementById('auth-password').value = '';
+    refreshAuthStatus();
+  } catch (err) {
+    showError(err && err.message ? err.message : 'Sign-in failed.');
+  }
+});
+
+document.getElementById('sign-out-btn').addEventListener('click', async () => {
+  try {
+    const origin = await getOrigin();
+    const token = await getSessionToken();
+    if (token) {
+      await fetch(origin + '/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token },
+      }).catch(() => {});
+    }
+  } finally {
+    await setSessionAuth(null);
+    refreshAuthStatus();
+  }
 });
 
 const dockBtn = document.getElementById('dock-btn');
@@ -895,7 +1046,7 @@ document.getElementById('scan-tab-btn').addEventListener('click', async () => {
     btn.textContent = 'Grading page...';
     const res = await fetch(origin + '/api/grade', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await buildAuthHeaders(true),
       body: JSON.stringify({
         mode: 'html',
         source: 'extension',
@@ -939,7 +1090,7 @@ document.getElementById('scan-copy-btn').addEventListener('click', async () => {
     await ensureHostPermission(origin);
     const res = await fetch(origin + '/api/plagiarism', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await buildAuthHeaders(true),
       body: JSON.stringify({
         text,
         source: 'extension',
@@ -982,10 +1133,12 @@ Grade any active website tab across UI/UX, Practicality, Aesthetics, Performance
 - Redacts \`<input>\` and \`<textarea>\` values (including password fields) before upload.
 - Measures computed fonts, palette count, 4px spacing rhythm, tap-target sizes, text contrast, and optional viewport screenshot.
 
-## API Server Configuration
+## API Server Allow-List
 
-Pre-pointed to:
-\`${apiOrigin}\`
+This extension build only sends data to these allow-listed server origins:
+${allowedOrigins.map((o) => `- \`${o}\``).join('\n')}
+
+Optional organization sign-in stores the bearer token strictly in \`chrome.storage.session\` (cleared automatically when the browser closes).
 `;
 
   const storeListing = `# Chrome Web Store Publishing Pack — PageLens v2.0.0

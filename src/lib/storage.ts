@@ -6,6 +6,17 @@ import type {
   TrendsResponse,
 } from '../types/audit';
 import { SCORING_VERSION } from '../types/audit';
+import { buildAuthHeaders } from './auth';
+
+export interface ClientAuditLogEntry {
+  id: string;
+  orgId: string;
+  actor: string;
+  action: string;
+  target?: string;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+}
 
 const HISTORY_KEY = 'pagelens_audit_history_v2';
 const LEGACY_HISTORY_KEY = 'pagelens_audit_history_v1';
@@ -123,20 +134,32 @@ export function mergeHistoryLists(
 export async function fetchServerHistory(limit = 50): Promise<{
   items: StoredHistoryItem[];
   storageBackend: 'supabase' | 'memory' | 'offline';
+  retentionDays?: number;
+  unauthorized?: boolean;
 }> {
   try {
-    const res = await fetch(`/api/history?limit=${encodeURIComponent(String(limit))}`);
+    const res = await fetch(`/api/history?limit=${encodeURIComponent(String(limit))}`, {
+      headers: buildAuthHeaders(),
+    });
+    if (res.status === 401) {
+      return { items: [], storageBackend: 'offline', unauthorized: true };
+    }
     if (!res.ok) return { items: [], storageBackend: 'offline' };
     const json = (await res.json()) as {
       items?: unknown[];
       storageBackend?: 'supabase' | 'memory';
+      retentionDays?: number;
     };
     const items = Array.isArray(json.items)
       ? json.items
           .map(sanitizeStoredItem)
           .filter((item): item is StoredHistoryItem => item !== null)
       : [];
-    return { items, storageBackend: json.storageBackend ?? 'memory' };
+    return {
+      items,
+      storageBackend: json.storageBackend ?? 'memory',
+      retentionDays: json.retentionDays,
+    };
   } catch {
     return { items: [], storageBackend: 'offline' };
   }
@@ -148,12 +171,62 @@ export async function fetchTrendsForUrl(
 ): Promise<TrendsResponse | null> {
   try {
     const params = new URLSearchParams({ url, scoringVersion });
-    const res = await fetch(`/api/trends?${params.toString()}`);
+    const res = await fetch(`/api/trends?${params.toString()}`, {
+      headers: buildAuthHeaders(),
+    });
     if (!res.ok) return null;
     return (await res.json()) as TrendsResponse;
   } catch {
     return null;
   }
+}
+
+export async function fetchAuditLogs(limit = 50): Promise<{
+  items: ClientAuditLogEntry[];
+  storageBackend: 'supabase' | 'memory' | 'offline';
+}> {
+  try {
+    const res = await fetch(`/api/audit-log?limit=${encodeURIComponent(String(limit))}`, {
+      headers: buildAuthHeaders(),
+    });
+    if (!res.ok) return { items: [], storageBackend: 'offline' };
+    const json = (await res.json()) as {
+      items?: ClientAuditLogEntry[];
+      storageBackend?: 'supabase' | 'memory';
+    };
+    return {
+      items: Array.isArray(json.items) ? json.items : [],
+      storageBackend: json.storageBackend ?? 'memory',
+    };
+  } catch {
+    return { items: [], storageBackend: 'offline' };
+  }
+}
+
+export async function triggerRetentionCleanup(retentionDays?: number): Promise<{
+  deletedCount: number;
+  retentionDays: number;
+  cutoffIso: string;
+}> {
+  const res = await fetch('/api/retention', {
+    method: 'POST',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(retentionDays ? { retentionDays } : {}),
+  });
+  const data = (await res.json()) as {
+    deletedCount?: number;
+    retentionDays?: number;
+    cutoffIso?: string;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.error || 'Could not run retention cleanup.');
+  }
+  return {
+    deletedCount: data.deletedCount ?? 0,
+    retentionDays: data.retentionDays ?? 90,
+    cutoffIso: data.cutoffIso ?? new Date().toISOString(),
+  };
 }
 
 export function removeHistoryItem(id: string): StoredHistoryItem[] {
