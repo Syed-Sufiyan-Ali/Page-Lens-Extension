@@ -16,6 +16,7 @@ import type {
   WebPassageMatch,
 } from '../src/types/audit.ts';
 import { SCORING_VERSION } from '../src/types/audit.ts';
+import { analyzeTextSignals } from './analyzer.ts';
 import { badGateway, scrubSensitiveErrorText } from './errors.ts';
 import { ORIGINALITY_DISCLAIMER, verifySentencesAgainstSource } from './originality.ts';
 import { redactSensitiveHtml, redactSensitiveText } from './redact.ts';
@@ -67,10 +68,13 @@ async function createJsonInteraction<T>(opts: {
   input: string;
   schema: Record<string, unknown>;
   thinkingLevel?: 'minimal' | 'low' | 'medium';
+  timeoutMs?: number;
 }): Promise<T> {
   const ai = getGeminiClient();
   let lastError: unknown;
-  const timeoutMs = process.env.VERCEL === '1' ? 12_000 : 18_000;
+  const startedAt = Date.now();
+  const defaultTimeout = process.env.VERCEL === '1' ? 10_000 : 12_000;
+  const timeoutMs = Math.max(4_000, Math.min(18_000, opts.timeoutMs ?? defaultTimeout));
 
   for (let attempt = 0; attempt < 2; attempt++) {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -81,7 +85,6 @@ async function createJsonInteraction<T>(opts: {
         input: opts.input,
         store: false,
         generation_config: {
-          temperature: 0,
           seed: DETERMINISTIC_SEED,
           thinking_level: opts.thinkingLevel ?? 'minimal',
         },
@@ -92,8 +95,10 @@ async function createJsonInteraction<T>(opts: {
         },
       });
 
+      const attemptBudget =
+        attempt === 0 ? timeoutMs : Math.max(3_500, timeoutMs - (Date.now() - startedAt));
       const timeoutPromise = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), timeoutMs);
+        timer = setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), attemptBudget);
       });
 
       const interaction = await Promise.race([interactionPromise, timeoutPromise]);
@@ -110,8 +115,9 @@ async function createJsonInteraction<T>(opts: {
         msg.includes('500') ||
         msg.includes('ECONNRESET') ||
         msg.includes('fetch failed');
-      if (attempt === 0 && isTransient) {
-        await new Promise((r) => setTimeout(r, 650));
+      const elapsed = Date.now() - startedAt;
+      if (attempt === 0 && isTransient && elapsed < Math.floor(timeoutMs * 0.45)) {
+        await new Promise((r) => setTimeout(r, 450));
         continue;
       }
       throw formatGeminiError(err);
@@ -147,6 +153,72 @@ function formatGeminiError(err: unknown): Error {
     `Upstream AI commentary service failed: ${scrubSensitiveErrorText(raw)}`,
     'GEMINI_FAILURE',
   );
+}
+
+function extractFallbackSentences(
+  sourceText: string,
+  clicheHits: string[],
+  maxCount = 6,
+  preferredSentences?: string[],
+): RawAuditResponse['originality']['sentences'] {
+  const cleaned = sourceText.replace(/\s+/g, ' ').trim();
+  if (!cleaned || cleaned.length < 18) {
+    return [];
+  }
+
+  const fromStats = (preferredSentences && preferredSentences.length > 0
+    ? preferredSentences
+    : analyzeTextSignals(cleaned).sentences
+  )
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 18);
+
+  const rawSamples: string[] = [];
+  for (const s of fromStats) {
+    if (s.length <= 240) {
+      rawSamples.push(s);
+    } else {
+      const words = s.split(/\s+/).filter(Boolean).slice(0, 24).join(' ');
+      if (words.length >= 18) rawSamples.push(words);
+    }
+    if (rawSamples.length >= maxCount) break;
+  }
+
+  // Fallback for sites whose visible DOM uses headlines/links without terminal periods (e.g., portals, UI cards)
+  if (rawSamples.length === 0) {
+    const words = cleaned.split(/\s+/).filter(Boolean);
+    if (words.length >= 4) {
+      const chunkSize = Math.min(14, Math.max(6, Math.ceil(words.length / Math.min(maxCount, 4))));
+      for (let i = 0; i < words.length && rawSamples.length < maxCount; i += chunkSize) {
+        const chunk = words.slice(i, i + chunkSize).join(' ');
+        if (chunk.length >= 18) {
+          rawSamples.push(chunk);
+        }
+      }
+    } else if (cleaned.length >= 18) {
+      rawSamples.push(cleaned.slice(0, 200));
+    }
+  }
+
+  return rawSamples.slice(0, maxCount).map((sentence) => {
+    const lower = sentence.toLowerCase();
+    const matchedCliche = clicheHits.find((c) => lower.includes(c));
+    const words = sentence.split(/\s+/).filter(Boolean).length;
+    const isShortUi = !matchedCliche && words <= 6;
+    return {
+      text: sentence,
+      flag: matchedCliche ? 'ai-pattern' : isShortUi ? 'generic' : 'original',
+      certainty: matchedCliche ? 'medium' : 'low',
+      reason: matchedCliche
+        ? `Contains common template phrase "${matchedCliche}".`
+        : isShortUi
+          ? 'Short headline or navigation excerpt sampled verbatim from page copy.'
+          : 'Sentence rhythm and phrasing sampled verbatim from page copy.',
+      rewrite: matchedCliche
+        ? 'Replace stock phrasing with specific, concrete product or domain details.'
+        : 'Keep concrete domain details clear and specific to the subject.',
+    };
+  });
 }
 
 function buildDeterministicFallbackAuditCommentary(
@@ -190,6 +262,12 @@ function buildDeterministicFallbackAuditCommentary(
     quickWins.push('All primary deterministic checks passed — maintain performance budgets over time.');
   }
 
+  const fallbackSentences = extractFallbackSentences(
+    metrics.extractedText,
+    metrics.clicheHits,
+    6,
+  );
+
   return {
     verdictTitle:
       scoreBundle.overallScore >= 85
@@ -203,7 +281,7 @@ function buildDeterministicFallbackAuditCommentary(
     originality: {
       summary:
         'Originality estimated deterministically from sentence burstiness, MATTR-100 lexical diversity, and cliché patterns.',
-      sentences: [],
+      sentences: fallbackSentences,
     },
   };
 }
@@ -211,6 +289,7 @@ function buildDeterministicFallbackAuditCommentary(
 function buildDeterministicFallbackPlagiarismCommentary(params: {
   originalityScore: number;
   verdict: OriginalityVerdict;
+  sourceText?: string;
   stats: {
     wordCount: number;
     avgSentenceLength: number;
@@ -222,7 +301,14 @@ function buildDeterministicFallbackPlagiarismCommentary(params: {
   };
   webMatches: WebPassageMatch[];
 }): RawPlagiarismResponse {
-  const { originalityScore, verdict, stats, webMatches } = params;
+  const { originalityScore, verdict, stats, webMatches, sourceText } = params;
+  const sentences = extractFallbackSentences(
+    sourceText || stats.sentences.join(' '),
+    stats.clicheHits,
+    6,
+    stats.sentences,
+  );
+
   return {
     summary: `Deterministic originality heuristic scored ${originalityScore}% (${verdict}) across ${stats.wordCount} words.`,
     signals: [
@@ -251,21 +337,7 @@ function buildDeterministicFallbackPlagiarismCommentary(params: {
             : 'Review flagged clichés or external web matches in context.',
       },
     ],
-    sentences: stats.sentences.slice(0, 6).map((sentence) => {
-      const lower = sentence.toLowerCase();
-      const matchedCliche = stats.clicheHits.find((c) => lower.includes(c));
-      return {
-        text: sentence,
-        flag: matchedCliche ? 'ai-pattern' : 'original',
-        certainty: matchedCliche ? 'medium' : 'low',
-        reason: matchedCliche
-          ? `Contains common template phrase "${matchedCliche}".`
-          : 'Sentence rhythm and phrasing sampled directly from source copy.',
-        rewrite: matchedCliche
-          ? 'Replace stock phrasing with specific, concrete product or domain details.'
-          : 'Keep concise and specific to the subject.',
-      };
-    }),
+    sentences,
   };
 }
 
@@ -542,6 +614,7 @@ export async function runWebsiteAuditWithGemini(params: {
   webMatches?: WebPassageMatch[];
   searchProvider?: 'google-cse' | 'brave' | 'tavily' | 'serper' | 'none';
   source?: 'web' | 'extension' | 'batch';
+  geminiTimeoutMs?: number;
 }): Promise<AuditRecord> {
   const {
     inputMode,
@@ -554,6 +627,7 @@ export async function runWebsiteAuditWithGemini(params: {
     webMatches = [],
     searchProvider = 'none',
     source = 'web',
+    geminiTimeoutMs,
   } = params;
 
   const maxWebSimilarityPct = webMatches.reduce(
@@ -571,16 +645,16 @@ export async function runWebsiteAuditWithGemini(params: {
   });
 
   const systemInstruction = `You are PageLens, a candid senior product designer, web performance engineer, accessibility auditor, and editorial originality reviewer.
-IMPORTANT: All numeric scores have already been computed deterministically by code. Do NOT invent or output numeric scores.
+IMPORTANT: All numeric scores have already been computed deterministically by code. Do NOT invent or output numeric scores. Keep commentary crisp and concise.
 Your role is strictly to write:
 1. A crisp verdictTitle and 1-2 sentence executiveSummary grounded in the supplied measured data.
-2. Up to 5 actionable quickWins strings.
+2. 3-5 actionable quickWins strings.
 3. For each pillar (uiux, practicality, aesthetics, performance, accessibility): a 1-sentence summary and 2-3 findings (status: pass/warn/fail) citing ONLY real facts provided below.
-4. For originality: a concise cautious summary using probabilistic wording ("likely", "possible", never stating AI authorship as fact) and 3-6 representative sentences copied VERBATIM from VISIBLE TEXT EXCERPT. Never paraphrase or invent sentences — any quote not found verbatim in the source text will be automatically dropped.`;
+4. For originality: a concise cautious summary using probabilistic wording ("likely", "possible", never stating AI authorship as fact) and 3-5 representative sentences copied VERBATIM from VISIBLE TEXT EXCERPT. Never paraphrase or invent sentences — any quote not found verbatim in the source text will be automatically dropped.`;
 
   const axeSummary = axeViolations?.length
     ? axeViolations
-        .slice(0, 8)
+        .slice(0, 6)
         .map(
           (v) =>
             `- [${v.impact}] ${v.id} (${v.wcagTags.join(', ')}): ${v.help} | selector: ${v.selectors[0] || 'n/a'}`,
@@ -595,7 +669,7 @@ Your role is strictly to write:
 
   const renderedSummary = renderedMetrics
     ? `Fonts (${renderedMetrics.fontFamilies.length}): ${renderedMetrics.fontFamilies.slice(0, 5).join(', ')}\nPalette colors sampled: ${renderedMetrics.paletteHexCount}\n4px spacing grid ratio: ${renderedMetrics.spacingOnGridRatio ?? 'n/a'}\nSmall tap targets: ${renderedMetrics.smallTapTargets}/${renderedMetrics.totalTapTargets}\nLow contrast nodes: ${renderedMetrics.lowContrastNodes}`
-    : 'Not captured (standard HTML fetch — recommend Chrome extension for computed styles)';
+    : 'Not captured (standard HTML fetch)';
 
   const webMatchesSummary = webMatches.length
     ? webMatches
@@ -657,13 +731,15 @@ WEB PASSAGE MATCHES:
 ${webMatchesSummary}
 
 HEADINGS SAMPLE:
-${metrics.headingsSample.length ? metrics.headingsSample.join('\n') : '(no headings found)'}
+${metrics.headingsSample.length ? metrics.headingsSample.slice(0, 8).join('\n') : '(no headings found)'}
 
-VISIBLE TEXT EXCERPT (up to 12,000 chars):
-${redactSensitiveText(metrics.extractedText).slice(0, 12_000) || '(little or no visible text)'}
+VISIBLE TEXT EXCERPT (up to 4,500 chars):
+${redactSensitiveText(metrics.extractedText).slice(0, 4_500) || '(little or no visible text)'}
 
-HTML STRUCTURE EXCERPT (up to 10,000 chars):
-${redactSensitiveHtml(htmlSnippet).slice(0, 10_000)}`;
+HTML STRUCTURE EXCERPT (up to 3,500 chars):
+${redactSensitiveHtml(htmlSnippet).slice(0, 3_500)}`;
+
+  const fallbackCommentary = buildDeterministicFallbackAuditCommentary(scoreBundle, metrics);
 
   let aiResult: Partial<RawAuditResponse>;
   try {
@@ -672,16 +748,16 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 10_000)}`;
       input: userPayload,
       schema: WEBSITE_AUDIT_SCHEMA,
       thinkingLevel: 'minimal',
+      timeoutMs: geminiTimeoutMs,
     });
   } catch (err) {
     console.warn(
       '[gemini] Falling back to deterministic audit commentary:',
       err instanceof Error ? scrubSensitiveErrorText(err.message) : 'upstream failure',
     );
-    aiResult = buildDeterministicFallbackAuditCommentary(scoreBundle, metrics);
+    aiResult = fallbackCommentary;
   }
 
-  const fallbackCommentary = buildDeterministicFallbackAuditCommentary(scoreBundle, metrics);
   const metricMap = buildPillarMetricsMap(metrics, pageSpeed, axeViolations, renderedMetrics);
   const pillarIds: PillarId[] = [
     'uiux',
@@ -696,21 +772,36 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 10_000)}`;
   for (const id of pillarIds) {
     const det = scoreBundle.pillars[id];
     const commentary = aiResult.pillars?.[id] ?? fallbackCommentary.pillars[id];
-    const rawFindings = Array.isArray(commentary?.findings)
-      ? commentary.findings
-      : fallbackCommentary.pillars[id].findings;
-    const baseFindings = rawFindings
+    const rawFindings =
+      Array.isArray(commentary?.findings) && commentary.findings.length > 0
+        ? commentary.findings
+        : fallbackCommentary.pillars[id].findings;
+    const normalizedBaseFindings = rawFindings
       .filter((f): f is NonNullable<typeof f> => Boolean(f && typeof f === 'object'))
       .slice(0, 5)
       .map((f, idx) => ({
         id: `${id}-${idx}`,
-        title: typeof f.title === 'string' && f.title ? f.title : det.name,
+        title: typeof f.title === 'string' && f.title.trim() ? f.title.trim() : det.name,
         status: (f.status === 'pass' || f.status === 'warn' || f.status === 'fail'
           ? f.status
           : 'warn') as 'pass' | 'warn' | 'fail',
-        detail: typeof f.detail === 'string' ? f.detail : det.calculationNote,
-        fix: typeof f.fix === 'string' ? f.fix : 'Review pillar checks for remediation details.',
+        detail: typeof f.detail === 'string' && f.detail.trim() ? f.detail.trim() : det.calculationNote,
+        fix:
+          typeof f.fix === 'string' && f.fix.trim()
+            ? f.fix.trim()
+            : 'Review pillar checks for remediation details.',
       }));
+
+    const baseFindings =
+      normalizedBaseFindings.length > 0
+        ? normalizedBaseFindings
+        : fallbackCommentary.pillars[id].findings.map((f, idx) => ({
+            id: `${id}-fb-${idx}`,
+            title: f.title,
+            status: f.status,
+            detail: f.detail,
+            fix: f.fix,
+          }));
 
     // For accessibility, append real axe-core violations directly so rule IDs, WCAG tags, and selectors are always accurate.
     const axeFindings =
@@ -736,9 +827,9 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 10_000)}`;
       score: det.score,
       grade: det.grade,
       summary:
-        typeof commentary?.summary === 'string' && commentary.summary
-          ? commentary.summary
-          : det.calculationNote,
+        typeof commentary?.summary === 'string' && commentary.summary.trim()
+          ? commentary.summary.trim()
+          : fallbackCommentary.pillars[id].summary,
       checks: det.checks,
       calculationNote: det.calculationNote,
       source: det.source,
@@ -747,31 +838,47 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 10_000)}`;
     };
   }
 
-  const rawSentences = Array.isArray(aiResult.originality?.sentences)
-    ? aiResult.originality.sentences
-    : [];
-  const candidateSentences: SentenceAnalysis[] = rawSentences
-    .filter((s): s is NonNullable<typeof s> => Boolean(s && typeof s === 'object' && typeof s.text === 'string'))
-    .slice(0, 12)
-    .map((s, idx) => ({
-      id: `orig-s-${idx}`,
-      text: s.text,
-      flag:
-        s.flag === 'original' ||
-        s.flag === 'generic' ||
-        s.flag === 'ai-pattern' ||
-        s.flag === 'boilerplate'
-          ? s.flag
-          : 'generic',
-      confidence: certaintyToDeterministicConfidence(s.certainty),
-      reason: typeof s.reason === 'string' ? s.reason : '',
-      rewrite: typeof s.rewrite === 'string' ? s.rewrite : '',
-    }));
+  const rawSentences =
+    Array.isArray(aiResult.originality?.sentences) && aiResult.originality.sentences.length > 0
+      ? aiResult.originality.sentences
+      : fallbackCommentary.originality.sentences;
 
-  const { verified: verifiedSentences, droppedCount } = verifySentencesAgainstSource(
-    candidateSentences,
+  const toCandidateSentences = (
+    items: RawAuditResponse['originality']['sentences'],
+    prefix: string,
+  ): SentenceAnalysis[] =>
+    items
+      .filter((s): s is NonNullable<typeof s> => Boolean(s && typeof s === 'object' && typeof s.text === 'string'))
+      .slice(0, 12)
+      .map((s, idx) => ({
+        id: `${prefix}-${idx}`,
+        text: s.text,
+        flag:
+          s.flag === 'original' ||
+          s.flag === 'generic' ||
+          s.flag === 'ai-pattern' ||
+          s.flag === 'boilerplate'
+            ? s.flag
+            : 'generic',
+        confidence: certaintyToDeterministicConfidence(s.certainty),
+        reason: typeof s.reason === 'string' ? s.reason : '',
+        rewrite: typeof s.rewrite === 'string' ? s.rewrite : '',
+      }));
+
+  const primaryVerification = verifySentencesAgainstSource(
+    toCandidateSentences(rawSentences, 'orig-s'),
     metrics.extractedText,
   );
+  let verifiedSentences = primaryVerification.verified;
+  const droppedCount = primaryVerification.droppedCount;
+
+  // Backfill with verbatim deterministic source sentences if AI quotes were dropped or omitted
+  if (verifiedSentences.length === 0 && fallbackCommentary.originality.sentences.length > 0) {
+    verifiedSentences = verifySentencesAgainstSource(
+      toCandidateSentences(fallbackCommentary.originality.sentences, 'orig-fb'),
+      metrics.extractedText,
+    ).verified;
+  }
 
   const createdAt = new Date().toISOString();
   const auditId = crypto.randomUUID();
@@ -849,6 +956,14 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 10_000)}`;
   const { extractedText: _omit, ...pageMetrics } = metrics;
   void _omit;
 
+  const aiQuickWins = Array.isArray(aiResult.quickWins)
+    ? aiResult.quickWins
+        .filter((q): q is string => typeof q === 'string' && Boolean(q.trim()))
+        .map((q) => q.trim())
+        .slice(0, 5)
+    : [];
+  const quickWins = aiQuickWins.length > 0 ? aiQuickWins : fallbackCommentary.quickWins;
+
   return {
     id: auditId,
     type: 'full',
@@ -861,16 +976,14 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 10_000)}`;
     overallScore: scoreBundle.overallScore,
     overallGrade: scoreBundle.overallGrade,
     verdictTitle:
-      typeof aiResult.verdictTitle === 'string' && aiResult.verdictTitle
-        ? aiResult.verdictTitle
+      typeof aiResult.verdictTitle === 'string' && aiResult.verdictTitle.trim()
+        ? aiResult.verdictTitle.trim()
         : fallbackCommentary.verdictTitle,
     executiveSummary:
-      typeof aiResult.executiveSummary === 'string' && aiResult.executiveSummary
-        ? aiResult.executiveSummary
+      typeof aiResult.executiveSummary === 'string' && aiResult.executiveSummary.trim()
+        ? aiResult.executiveSummary.trim()
         : fallbackCommentary.executiveSummary,
-    quickWins: (Array.isArray(aiResult.quickWins) ? aiResult.quickWins : fallbackCommentary.quickWins)
-      .filter((q): q is string => typeof q === 'string' && Boolean(q.trim()))
-      .slice(0, 5),
+    quickWins,
     pillars,
     originality,
     pageMetrics,
@@ -897,8 +1010,9 @@ export async function runPlagiarismAuditWithGemini(params: {
   };
   webMatches?: WebPassageMatch[];
   searchProvider?: 'google-cse' | 'brave' | 'tavily' | 'serper' | 'none';
+  geminiTimeoutMs?: number;
 }): Promise<OriginalityReport> {
-  const { text, stats, webMatches = [], searchProvider = 'none' } = params;
+  const { text, stats, webMatches = [], searchProvider = 'none', geminiTimeoutMs } = params;
 
   const maxWebSimilarityPct = webMatches.reduce(
     (max, match) => Math.max(max, match.similarityPct),
@@ -920,7 +1034,7 @@ export async function runPlagiarismAuditWithGemini(params: {
 IMPORTANT: The originality heuristic score has already been computed deterministically in code. Do NOT output scores or verdicts.
 Rules:
 - Use probabilistic, hedged language ("likely", "possible", "suggests") and never claim AI authorship or plagiarism as proven fact.
-- Quote 6-14 sentences VERBATIM from TEXT TO INSPECT. Any sentence not found verbatim in the source text will be automatically dropped.
+- Quote 4-10 sentences VERBATIM from TEXT TO INSPECT. Any sentence not found verbatim in the source text will be automatically dropped.
 - For each sentence, assign flag ('original', 'generic', 'ai-pattern', or 'boilerplate'), certainty ('low', 'medium', or 'high' — never a number), a short evidence-based reason, and a human-voiced rewrite suggestion.
 - Provide 3-4 concise signal observations grounded in the supplied measurements.`;
 
@@ -942,7 +1056,15 @@ MEASURED TEXT SIGNALS:
   }
 
 TEXT TO INSPECT:
-${redactSensitiveText(text).slice(0, 12_000)}`;
+${redactSensitiveText(text).slice(0, 6_000)}`;
+
+  const fallbackPlag = buildDeterministicFallbackPlagiarismCommentary({
+    originalityScore,
+    verdict,
+    sourceText: text,
+    stats,
+    webMatches,
+  });
 
   let aiResult: Partial<RawPlagiarismResponse>;
   try {
@@ -951,59 +1073,68 @@ ${redactSensitiveText(text).slice(0, 12_000)}`;
       input: userPayload,
       schema: PLAGIARISM_SCHEMA,
       thinkingLevel: 'minimal',
+      timeoutMs: geminiTimeoutMs,
     });
   } catch (err) {
     console.warn(
       '[gemini] Falling back to deterministic originality commentary:',
       err instanceof Error ? scrubSensitiveErrorText(err.message) : 'upstream failure',
     );
-    aiResult = buildDeterministicFallbackPlagiarismCommentary({
-      originalityScore,
-      verdict,
-      stats,
-      webMatches,
-    });
+    aiResult = fallbackPlag;
   }
 
-  const fallbackPlag = buildDeterministicFallbackPlagiarismCommentary({
-    originalityScore,
-    verdict,
-    stats,
-    webMatches,
-  });
+  const rawSentences =
+    Array.isArray(aiResult.sentences) && aiResult.sentences.length > 0
+      ? aiResult.sentences
+      : fallbackPlag.sentences;
 
-  const rawSentences = Array.isArray(aiResult.sentences) ? aiResult.sentences : fallbackPlag.sentences;
-  const candidateSentences: SentenceAnalysis[] = rawSentences
-    .filter((s): s is NonNullable<typeof s> => Boolean(s && typeof s === 'object' && typeof s.text === 'string'))
-    .slice(0, 16)
-    .map((s, idx) => ({
-      id: `plag-s-${idx}`,
-      text: s.text,
-      flag:
-        s.flag === 'original' ||
-        s.flag === 'generic' ||
-        s.flag === 'ai-pattern' ||
-        s.flag === 'boilerplate'
-          ? s.flag
-          : 'generic',
-      confidence: certaintyToDeterministicConfidence(s.certainty),
-      reason: typeof s.reason === 'string' ? s.reason : '',
-      rewrite: typeof s.rewrite === 'string' ? s.rewrite : '',
-    }));
+  const toCandidates = (
+    items: RawPlagiarismResponse['sentences'],
+    prefix: string,
+  ): SentenceAnalysis[] =>
+    items
+      .filter((s): s is NonNullable<typeof s> => Boolean(s && typeof s === 'object' && typeof s.text === 'string'))
+      .slice(0, 16)
+      .map((s, idx) => ({
+        id: `${prefix}-${idx}`,
+        text: s.text,
+        flag:
+          s.flag === 'original' ||
+          s.flag === 'generic' ||
+          s.flag === 'ai-pattern' ||
+          s.flag === 'boilerplate'
+            ? s.flag
+            : 'generic',
+        confidence: certaintyToDeterministicConfidence(s.certainty),
+        reason: typeof s.reason === 'string' ? s.reason : '',
+        rewrite: typeof s.rewrite === 'string' ? s.rewrite : '',
+      }));
 
-  const { verified: verifiedSentences, droppedCount } = verifySentencesAgainstSource(
-    candidateSentences,
+  const primaryVerification = verifySentencesAgainstSource(
+    toCandidates(rawSentences, 'plag-s'),
     text,
   );
+  let verifiedSentences = primaryVerification.verified;
+  const droppedCount = primaryVerification.droppedCount;
 
-  const safeSignals = (Array.isArray(aiResult.signals) ? aiResult.signals : fallbackPlag.signals)
-    .filter((sig): sig is NonNullable<typeof sig> => Boolean(sig && typeof sig === 'object'))
-    .slice(0, 5)
-    .map((sig) => ({
-      label: typeof sig.label === 'string' ? sig.label : 'Signal',
-      value: typeof sig.value === 'string' ? sig.value : '—',
-      interpretation: typeof sig.interpretation === 'string' ? sig.interpretation : '',
-    }));
+  if (verifiedSentences.length === 0 && fallbackPlag.sentences.length > 0) {
+    verifiedSentences = verifySentencesAgainstSource(
+      toCandidates(fallbackPlag.sentences, 'plag-fb'),
+      text,
+    ).verified;
+  }
+
+  const aiSignals = Array.isArray(aiResult.signals)
+    ? aiResult.signals
+        .filter((sig): sig is NonNullable<typeof sig> => Boolean(sig && typeof sig === 'object'))
+        .slice(0, 5)
+        .map((sig) => ({
+          label: typeof sig.label === 'string' && sig.label.trim() ? sig.label.trim() : 'Signal',
+          value: typeof sig.value === 'string' && sig.value.trim() ? sig.value.trim() : '—',
+          interpretation: typeof sig.interpretation === 'string' ? sig.interpretation : '',
+        }))
+    : [];
+  const safeSignals = aiSignals.length > 0 ? aiSignals : fallbackPlag.signals;
 
   return {
     id: crypto.randomUUID(),
@@ -1015,8 +1146,8 @@ ${redactSensitiveText(text).slice(0, 12_000)}`;
     aiProbability,
     verdict,
     summary:
-      typeof aiResult.summary === 'string' && aiResult.summary
-        ? aiResult.summary
+      typeof aiResult.summary === 'string' && aiResult.summary.trim()
+        ? aiResult.summary.trim()
         : fallbackPlag.summary,
     burstinessScore: stats.burstinessRatio,
     lexicalDiversity: stats.lexicalDiversity,

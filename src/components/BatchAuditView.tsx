@@ -88,11 +88,17 @@ export function BatchAuditView({
   const [session, setSession] = useState<BatchSession | null>(() => loadBatchSession());
   const [isRunning, setIsRunning] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>('order');
+  const [allowJsRender, setAllowJsRender] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const stopRef = useRef(false);
+  const allowJsRenderRef = useRef(allowJsRender);
   const abortControllersRef = useRef<Set<AbortController>>(new Set());
   const sessionRef = useRef<BatchSession | null>(session);
+
+  useEffect(() => {
+    allowJsRenderRef.current = allowJsRender;
+  }, [allowJsRender]);
 
   useEffect(() => {
     sessionRef.current = session;
@@ -252,6 +258,7 @@ export function BatchAuditView({
   const gradeSingleItem = async (item: BatchJobItem): Promise<BatchJobItem> => {
     const controller = new AbortController();
     abortControllersRef.current.add(controller);
+    const timeoutId = window.setTimeout(() => controller.abort(), 32_000);
     try {
       const res = await fetch('/api/grade', {
         method: 'POST',
@@ -267,6 +274,78 @@ export function BatchAuditView({
         data = null;
       }
       if (!res.ok) {
+        const shouldTryBrowserRender =
+          allowJsRenderRef.current &&
+          ((res.status === 422 && data && data.status === 'needs-rendering') ||
+            (data && data.canRender === true));
+
+        if (shouldTryBrowserRender) {
+          const renderController = new AbortController();
+          abortControllersRef.current.add(renderController);
+          const renderTimeout = window.setTimeout(() => renderController.abort(), 34_000);
+          try {
+            const renderRes = await fetch('/api/render', {
+              method: 'POST',
+              headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+              body: JSON.stringify({ url: item.url, permissionGranted: true }),
+              signal: renderController.signal,
+            });
+            const renderRaw = await renderRes.text();
+            const renderData = renderRaw ? (JSON.parse(renderRaw) as Record<string, unknown>) : null;
+            if (!renderRes.ok || !renderData || typeof renderData.html !== 'string') {
+              const rErr =
+                (renderData && typeof renderData.error === 'string' && renderData.error) ||
+                `Browser render failed (HTTP ${renderRes.status}).`;
+              return {
+                ...item,
+                status: 'error',
+                error: rErr,
+                finishedAt: new Date().toISOString(),
+              };
+            }
+
+            const renderedGradeRes = await fetch('/api/grade', {
+              method: 'POST',
+              headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+              body: JSON.stringify({
+                mode: 'html',
+                url: typeof renderData.finalUrl === 'string' ? renderData.finalUrl : item.url,
+                title: typeof renderData.title === 'string' ? renderData.title : undefined,
+                html: renderData.html,
+                renderedMetrics: renderData.renderedMetrics,
+                source: 'batch',
+              }),
+              signal: controller.signal,
+            });
+            const renderedGradeRaw = await renderedGradeRes.text();
+            const renderedGradeData = renderedGradeRaw
+              ? (JSON.parse(renderedGradeRaw) as Record<string, unknown>)
+              : null;
+            if (!renderedGradeRes.ok || !renderedGradeData) {
+              return {
+                ...item,
+                status: 'error',
+                error:
+                  (renderedGradeData && typeof renderedGradeData.error === 'string' && renderedGradeData.error) ||
+                  `HTTP ${renderedGradeRes.status} while grading rendered page.`,
+                finishedAt: new Date().toISOString(),
+              };
+            }
+            const renderedAudit = renderedGradeData as unknown as AuditRecord;
+            onAuditCompleted(renderedAudit);
+            return {
+              ...item,
+              status: 'done',
+              audit: renderedAudit,
+              error: undefined,
+              finishedAt: new Date().toISOString(),
+            };
+          } finally {
+            window.clearTimeout(renderTimeout);
+            abortControllersRef.current.delete(renderController);
+          }
+        }
+
         if (res.status === 422 && data && data.status === 'needs-rendering') {
           return {
             ...item,
@@ -274,14 +353,16 @@ export function BatchAuditView({
             error:
               typeof data.message === 'string'
                 ? data.message
-                : 'Client-rendered SPA shell (<15 words). Use the PageLens Chrome Extension.',
+                : 'Client-rendered SPA shell (<15 words). Grant render permission to execute scripts.',
             finishedAt: new Date().toISOString(),
           };
         }
         const msg =
           data && typeof data.error === 'string'
             ? data.error
-            : `HTTP ${res.status} while grading page.`;
+            : res.status === 502 || res.status === 503 || res.status === 504
+              ? `Server timed out while grading page (HTTP ${res.status}). Retry below.`
+              : `HTTP ${res.status} while grading page.`;
         return {
           ...item,
           status: 'error',
@@ -308,7 +389,15 @@ export function BatchAuditView({
       };
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
-        return { ...item, status: 'cancelled', finishedAt: new Date().toISOString() };
+        if (stopRef.current) {
+          return { ...item, status: 'cancelled', finishedAt: new Date().toISOString() };
+        }
+        return {
+          ...item,
+          status: 'error',
+          error: 'Request timed out after 32 seconds while grading this URL. Retry below.',
+          finishedAt: new Date().toISOString(),
+        };
       }
       return {
         ...item,
@@ -317,6 +406,7 @@ export function BatchAuditView({
         finishedAt: new Date().toISOString(),
       };
     } finally {
+      window.clearTimeout(timeoutId);
       abortControllersRef.current.delete(controller);
     }
   };
@@ -496,6 +586,22 @@ export function BatchAuditView({
         : [],
     [session],
   );
+
+  const needsRenderingIds = useMemo(
+    () =>
+      session
+        ? session.items
+            .filter((i) => i.status === 'needs-rendering')
+            .map((i) => i.id)
+        : [],
+    [session],
+  );
+
+  const handleGrantAndRenderIds = async (ids: string[]) => {
+    setAllowJsRender(true);
+    allowJsRenderRef.current = true;
+    await handleRetryIds(ids);
+  };
 
   const handleExportCsv = () => {
     if (!session) return;
@@ -854,9 +960,19 @@ export function BatchAuditView({
 
           {/* Primary Launch Bar */}
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-[#82776F]">
-              Each finished page is saved straight to History and can be opened in the Grader simulator.
-            </div>
+            <label className="flex items-center gap-2 text-xs text-[#3A3430] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={allowJsRender}
+                disabled={isRunning}
+                onChange={(e) => {
+                  playTick(soundEnabled);
+                  setAllowJsRender(e.target.checked);
+                }}
+                className="h-3.5 w-3.5 accent-[#5C1025] cursor-pointer"
+              />
+              <span>Grant permission to render JavaScript/React SPAs in headless browser</span>
+            </label>
             <div className="flex items-center gap-2">
               {isRunning ? (
                 <button
@@ -922,6 +1038,16 @@ export function BatchAuditView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {!isRunning && needsRenderingIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleGrantAndRenderIds(needsRenderingIds)}
+                    className="flex items-center gap-1.5 rounded-lg bg-[#5C1025] px-3 py-1.5 text-xs font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Render {needsRenderingIds.length} SPA Page{needsRenderingIds.length === 1 ? '' : 's'}</span>
+                  </button>
+                )}
                 {!isRunning && failedIds.length > 0 && (
                   <button
                     type="button"
@@ -1191,6 +1317,15 @@ export function BatchAuditView({
                             >
                               <span>Inspect</span>
                               <ArrowUpRight className="h-3 w-3" />
+                            </button>
+                          ) : item.status === 'needs-rendering' && !isRunning ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleGrantAndRenderIds([item.id])}
+                              className="inline-flex items-center gap-1 rounded-md bg-[#5C1025] px-2.5 py-1 text-[11px] font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] cursor-pointer"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              <span>Grant &amp; Render</span>
                             </button>
                           ) : (item.status === 'error' || item.status === 'cancelled') && !isRunning ? (
                             <button

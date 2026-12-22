@@ -1,7 +1,7 @@
 // server.ts
 import "dotenv/config";
 import express from "express";
-import fs from "node:fs";
+import fs2 from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer as createViteServer } from "vite";
@@ -3431,7 +3431,9 @@ function parseJsonSafely(raw) {
 async function createJsonInteraction(opts) {
   const ai = getGeminiClient();
   let lastError;
-  const timeoutMs = process.env.VERCEL === "1" ? 12e3 : 18e3;
+  const startedAt = Date.now();
+  const defaultTimeout = process.env.VERCEL === "1" ? 1e4 : 12e3;
+  const timeoutMs = Math.max(4e3, Math.min(18e3, opts.timeoutMs ?? defaultTimeout));
   for (let attempt = 0; attempt < 2; attempt++) {
     let timer;
     try {
@@ -3441,7 +3443,6 @@ async function createJsonInteraction(opts) {
         input: opts.input,
         store: false,
         generation_config: {
-          temperature: 0,
           seed: DETERMINISTIC_SEED,
           thinking_level: opts.thinkingLevel ?? "minimal"
         },
@@ -3451,8 +3452,9 @@ async function createJsonInteraction(opts) {
           schema: opts.schema
         }
       });
+      const attemptBudget = attempt === 0 ? timeoutMs : Math.max(3500, timeoutMs - (Date.now() - startedAt));
       const timeoutPromise = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error("GEMINI_TIMEOUT")), timeoutMs);
+        timer = setTimeout(() => reject(new Error("GEMINI_TIMEOUT")), attemptBudget);
       });
       const interaction = await Promise.race([interactionPromise, timeoutPromise]);
       const raw = interaction.output_text?.trim();
@@ -3464,8 +3466,9 @@ async function createJsonInteraction(opts) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err);
       const isTransient = msg.includes("503") || msg.includes("500") || msg.includes("ECONNRESET") || msg.includes("fetch failed");
-      if (attempt === 0 && isTransient) {
-        await new Promise((r) => setTimeout(r, 650));
+      const elapsed = Date.now() - startedAt;
+      if (attempt === 0 && isTransient && elapsed < Math.floor(timeoutMs * 0.45)) {
+        await new Promise((r) => setTimeout(r, 450));
         continue;
       }
       throw formatGeminiError(err);
@@ -3500,6 +3503,50 @@ function formatGeminiError(err) {
     "GEMINI_FAILURE"
   );
 }
+function extractFallbackSentences(sourceText, clicheHits, maxCount = 6, preferredSentences) {
+  const cleaned = sourceText.replace(/\s+/g, " ").trim();
+  if (!cleaned || cleaned.length < 18) {
+    return [];
+  }
+  const fromStats = (preferredSentences && preferredSentences.length > 0 ? preferredSentences : analyzeTextSignals(cleaned).sentences).map((s) => s.trim()).filter((s) => s.length >= 18);
+  const rawSamples = [];
+  for (const s of fromStats) {
+    if (s.length <= 240) {
+      rawSamples.push(s);
+    } else {
+      const words = s.split(/\s+/).filter(Boolean).slice(0, 24).join(" ");
+      if (words.length >= 18) rawSamples.push(words);
+    }
+    if (rawSamples.length >= maxCount) break;
+  }
+  if (rawSamples.length === 0) {
+    const words = cleaned.split(/\s+/).filter(Boolean);
+    if (words.length >= 4) {
+      const chunkSize = Math.min(14, Math.max(6, Math.ceil(words.length / Math.min(maxCount, 4))));
+      for (let i = 0; i < words.length && rawSamples.length < maxCount; i += chunkSize) {
+        const chunk = words.slice(i, i + chunkSize).join(" ");
+        if (chunk.length >= 18) {
+          rawSamples.push(chunk);
+        }
+      }
+    } else if (cleaned.length >= 18) {
+      rawSamples.push(cleaned.slice(0, 200));
+    }
+  }
+  return rawSamples.slice(0, maxCount).map((sentence) => {
+    const lower = sentence.toLowerCase();
+    const matchedCliche = clicheHits.find((c) => lower.includes(c));
+    const words = sentence.split(/\s+/).filter(Boolean).length;
+    const isShortUi = !matchedCliche && words <= 6;
+    return {
+      text: sentence,
+      flag: matchedCliche ? "ai-pattern" : isShortUi ? "generic" : "original",
+      certainty: matchedCliche ? "medium" : "low",
+      reason: matchedCliche ? `Contains common template phrase "${matchedCliche}".` : isShortUi ? "Short headline or navigation excerpt sampled verbatim from page copy." : "Sentence rhythm and phrasing sampled verbatim from page copy.",
+      rewrite: matchedCliche ? "Replace stock phrasing with specific, concrete product or domain details." : "Keep concrete domain details clear and specific to the subject."
+    };
+  });
+}
 function buildDeterministicFallbackAuditCommentary(scoreBundle, metrics) {
   const pillarIds = [
     "uiux",
@@ -3532,6 +3579,11 @@ function buildDeterministicFallbackAuditCommentary(scoreBundle, metrics) {
   if (quickWins.length === 0) {
     quickWins.push("All primary deterministic checks passed \u2014 maintain performance budgets over time.");
   }
+  const fallbackSentences = extractFallbackSentences(
+    metrics.extractedText,
+    metrics.clicheHits,
+    6
+  );
   return {
     verdictTitle: scoreBundle.overallScore >= 85 ? "Strong technical baseline across core checks" : scoreBundle.overallScore >= 65 ? "Solid foundation with targeted fixes available" : "High-impact technical & UX fixes recommended",
     executiveSummary: `Overall deterministic score is ${scoreBundle.overallScore}/100 (${scoreBundle.overallGrade}) across ${metrics.wordCount} words and ${metrics.domNodes} DOM nodes.`,
@@ -3539,12 +3591,18 @@ function buildDeterministicFallbackAuditCommentary(scoreBundle, metrics) {
     pillars,
     originality: {
       summary: "Originality estimated deterministically from sentence burstiness, MATTR-100 lexical diversity, and clich\xE9 patterns.",
-      sentences: []
+      sentences: fallbackSentences
     }
   };
 }
 function buildDeterministicFallbackPlagiarismCommentary(params) {
-  const { originalityScore, verdict, stats, webMatches } = params;
+  const { originalityScore, verdict, stats, webMatches, sourceText } = params;
+  const sentences = extractFallbackSentences(
+    sourceText || stats.sentences.join(" "),
+    stats.clicheHits,
+    6,
+    stats.sentences
+  );
   return {
     summary: `Deterministic originality heuristic scored ${originalityScore}% (${verdict}) across ${stats.wordCount} words.`,
     signals: [
@@ -3564,17 +3622,7 @@ function buildDeterministicFallbackPlagiarismCommentary(params) {
         interpretation: stats.clicheHits.length === 0 && webMatches.length === 0 ? "No stock AI clich\xE9s or high-overlap web passages matched." : "Review flagged clich\xE9s or external web matches in context."
       }
     ],
-    sentences: stats.sentences.slice(0, 6).map((sentence) => {
-      const lower = sentence.toLowerCase();
-      const matchedCliche = stats.clicheHits.find((c) => lower.includes(c));
-      return {
-        text: sentence,
-        flag: matchedCliche ? "ai-pattern" : "original",
-        certainty: matchedCliche ? "medium" : "low",
-        reason: matchedCliche ? `Contains common template phrase "${matchedCliche}".` : "Sentence rhythm and phrasing sampled directly from source copy.",
-        rewrite: matchedCliche ? "Replace stock phrasing with specific, concrete product or domain details." : "Keep concise and specific to the subject."
-      };
-    })
+    sentences
   };
 }
 function certaintyToDeterministicConfidence(value) {
@@ -3775,7 +3823,8 @@ async function runWebsiteAuditWithGemini(params) {
     renderedMetrics,
     webMatches = [],
     searchProvider = "none",
-    source = "web"
+    source = "web",
+    geminiTimeoutMs
   } = params;
   const maxWebSimilarityPct = webMatches.reduce(
     (max, match) => Math.max(max, match.similarityPct),
@@ -3789,13 +3838,13 @@ async function runWebsiteAuditWithGemini(params) {
     maxWebSimilarityPct
   });
   const systemInstruction = `You are PageLens, a candid senior product designer, web performance engineer, accessibility auditor, and editorial originality reviewer.
-IMPORTANT: All numeric scores have already been computed deterministically by code. Do NOT invent or output numeric scores.
+IMPORTANT: All numeric scores have already been computed deterministically by code. Do NOT invent or output numeric scores. Keep commentary crisp and concise.
 Your role is strictly to write:
 1. A crisp verdictTitle and 1-2 sentence executiveSummary grounded in the supplied measured data.
-2. Up to 5 actionable quickWins strings.
+2. 3-5 actionable quickWins strings.
 3. For each pillar (uiux, practicality, aesthetics, performance, accessibility): a 1-sentence summary and 2-3 findings (status: pass/warn/fail) citing ONLY real facts provided below.
-4. For originality: a concise cautious summary using probabilistic wording ("likely", "possible", never stating AI authorship as fact) and 3-6 representative sentences copied VERBATIM from VISIBLE TEXT EXCERPT. Never paraphrase or invent sentences \u2014 any quote not found verbatim in the source text will be automatically dropped.`;
-  const axeSummary = axeViolations?.length ? axeViolations.slice(0, 8).map(
+4. For originality: a concise cautious summary using probabilistic wording ("likely", "possible", never stating AI authorship as fact) and 3-5 representative sentences copied VERBATIM from VISIBLE TEXT EXCERPT. Never paraphrase or invent sentences \u2014 any quote not found verbatim in the source text will be automatically dropped.`;
+  const axeSummary = axeViolations?.length ? axeViolations.slice(0, 6).map(
     (v) => `- [${v.impact}] ${v.id} (${v.wcagTags.join(", ")}): ${v.help} | selector: ${v.selectors[0] || "n/a"}`
   ).join("\n") : "none detected";
   const psiSummary = pageSpeed?.source === "pagespeed" ? `Source: Google PageSpeed Insights
@@ -3805,7 +3854,7 @@ Desktop: score=${pageSpeed.desktop?.performanceScore ?? "n/a"}, LCP=${pageSpeed.
 Palette colors sampled: ${renderedMetrics.paletteHexCount}
 4px spacing grid ratio: ${renderedMetrics.spacingOnGridRatio ?? "n/a"}
 Small tap targets: ${renderedMetrics.smallTapTargets}/${renderedMetrics.totalTapTargets}
-Low contrast nodes: ${renderedMetrics.lowContrastNodes}` : "Not captured (standard HTML fetch \u2014 recommend Chrome extension for computed styles)";
+Low contrast nodes: ${renderedMetrics.lowContrastNodes}` : "Not captured (standard HTML fetch)";
   const webMatchesSummary = webMatches.length ? webMatches.slice(0, 4).map((m) => `- ${m.similarityPct}% overlap with ${m.matchedUrl}: "${m.snippet.slice(0, 120)}"`).join("\n") : searchProvider === "none" ? "Web search not configured" : "No high-overlap external web matches found";
   const userPayload = `AUDIT MODE: ${inputMode}
 TARGET: ${targetUrl || params.title || metrics.title}
@@ -3858,29 +3907,30 @@ WEB PASSAGE MATCHES:
 ${webMatchesSummary}
 
 HEADINGS SAMPLE:
-${metrics.headingsSample.length ? metrics.headingsSample.join("\n") : "(no headings found)"}
+${metrics.headingsSample.length ? metrics.headingsSample.slice(0, 8).join("\n") : "(no headings found)"}
 
-VISIBLE TEXT EXCERPT (up to 12,000 chars):
-${redactSensitiveText(metrics.extractedText).slice(0, 12e3) || "(little or no visible text)"}
+VISIBLE TEXT EXCERPT (up to 4,500 chars):
+${redactSensitiveText(metrics.extractedText).slice(0, 4500) || "(little or no visible text)"}
 
-HTML STRUCTURE EXCERPT (up to 10,000 chars):
-${redactSensitiveHtml(htmlSnippet).slice(0, 1e4)}`;
+HTML STRUCTURE EXCERPT (up to 3,500 chars):
+${redactSensitiveHtml(htmlSnippet).slice(0, 3500)}`;
+  const fallbackCommentary = buildDeterministicFallbackAuditCommentary(scoreBundle, metrics);
   let aiResult;
   try {
     aiResult = await createJsonInteraction({
       systemInstruction,
       input: userPayload,
       schema: WEBSITE_AUDIT_SCHEMA,
-      thinkingLevel: "minimal"
+      thinkingLevel: "minimal",
+      timeoutMs: geminiTimeoutMs
     });
   } catch (err) {
     console.warn(
       "[gemini] Falling back to deterministic audit commentary:",
       err instanceof Error ? scrubSensitiveErrorText(err.message) : "upstream failure"
     );
-    aiResult = buildDeterministicFallbackAuditCommentary(scoreBundle, metrics);
+    aiResult = fallbackCommentary;
   }
-  const fallbackCommentary = buildDeterministicFallbackAuditCommentary(scoreBundle, metrics);
   const metricMap = buildPillarMetricsMap(metrics, pageSpeed, axeViolations, renderedMetrics);
   const pillarIds = [
     "uiux",
@@ -3893,13 +3943,20 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 1e4)}`;
   for (const id of pillarIds) {
     const det = scoreBundle.pillars[id];
     const commentary = aiResult.pillars?.[id] ?? fallbackCommentary.pillars[id];
-    const rawFindings = Array.isArray(commentary?.findings) ? commentary.findings : fallbackCommentary.pillars[id].findings;
-    const baseFindings = rawFindings.filter((f) => Boolean(f && typeof f === "object")).slice(0, 5).map((f, idx) => ({
+    const rawFindings = Array.isArray(commentary?.findings) && commentary.findings.length > 0 ? commentary.findings : fallbackCommentary.pillars[id].findings;
+    const normalizedBaseFindings = rawFindings.filter((f) => Boolean(f && typeof f === "object")).slice(0, 5).map((f, idx) => ({
       id: `${id}-${idx}`,
-      title: typeof f.title === "string" && f.title ? f.title : det.name,
+      title: typeof f.title === "string" && f.title.trim() ? f.title.trim() : det.name,
       status: f.status === "pass" || f.status === "warn" || f.status === "fail" ? f.status : "warn",
-      detail: typeof f.detail === "string" ? f.detail : det.calculationNote,
-      fix: typeof f.fix === "string" ? f.fix : "Review pillar checks for remediation details."
+      detail: typeof f.detail === "string" && f.detail.trim() ? f.detail.trim() : det.calculationNote,
+      fix: typeof f.fix === "string" && f.fix.trim() ? f.fix.trim() : "Review pillar checks for remediation details."
+    }));
+    const baseFindings = normalizedBaseFindings.length > 0 ? normalizedBaseFindings : fallbackCommentary.pillars[id].findings.map((f, idx) => ({
+      id: `${id}-fb-${idx}`,
+      title: f.title,
+      status: f.status,
+      detail: f.detail,
+      fix: f.fix
     }));
     const axeFindings = id === "accessibility" && axeViolations?.length ? axeViolations.slice(0, 8).map((v) => ({
       id: `axe-${v.id}`,
@@ -3917,7 +3974,7 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 1e4)}`;
       shortName: det.shortName,
       score: det.score,
       grade: det.grade,
-      summary: typeof commentary?.summary === "string" && commentary.summary ? commentary.summary : det.calculationNote,
+      summary: typeof commentary?.summary === "string" && commentary.summary.trim() ? commentary.summary.trim() : fallbackCommentary.pillars[id].summary,
       checks: det.checks,
       calculationNote: det.calculationNote,
       source: det.source,
@@ -3925,19 +3982,27 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 1e4)}`;
       findings: [...axeFindings, ...baseFindings].slice(0, 10)
     };
   }
-  const rawSentences = Array.isArray(aiResult.originality?.sentences) ? aiResult.originality.sentences : [];
-  const candidateSentences = rawSentences.filter((s) => Boolean(s && typeof s === "object" && typeof s.text === "string")).slice(0, 12).map((s, idx) => ({
-    id: `orig-s-${idx}`,
+  const rawSentences = Array.isArray(aiResult.originality?.sentences) && aiResult.originality.sentences.length > 0 ? aiResult.originality.sentences : fallbackCommentary.originality.sentences;
+  const toCandidateSentences = (items, prefix) => items.filter((s) => Boolean(s && typeof s === "object" && typeof s.text === "string")).slice(0, 12).map((s, idx) => ({
+    id: `${prefix}-${idx}`,
     text: s.text,
     flag: s.flag === "original" || s.flag === "generic" || s.flag === "ai-pattern" || s.flag === "boilerplate" ? s.flag : "generic",
     confidence: certaintyToDeterministicConfidence(s.certainty),
     reason: typeof s.reason === "string" ? s.reason : "",
     rewrite: typeof s.rewrite === "string" ? s.rewrite : ""
   }));
-  const { verified: verifiedSentences, droppedCount } = verifySentencesAgainstSource(
-    candidateSentences,
+  const primaryVerification = verifySentencesAgainstSource(
+    toCandidateSentences(rawSentences, "orig-s"),
     metrics.extractedText
   );
+  let verifiedSentences = primaryVerification.verified;
+  const droppedCount = primaryVerification.droppedCount;
+  if (verifiedSentences.length === 0 && fallbackCommentary.originality.sentences.length > 0) {
+    verifiedSentences = verifySentencesAgainstSource(
+      toCandidateSentences(fallbackCommentary.originality.sentences, "orig-fb"),
+      metrics.extractedText
+    ).verified;
+  }
   const createdAt = (/* @__PURE__ */ new Date()).toISOString();
   const auditId = crypto2.randomUUID();
   const verdict = verdictFromOriginalityScore(
@@ -3990,6 +4055,8 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 1e4)}`;
   };
   const { extractedText: _omit, ...pageMetrics } = metrics;
   void _omit;
+  const aiQuickWins = Array.isArray(aiResult.quickWins) ? aiResult.quickWins.filter((q) => typeof q === "string" && Boolean(q.trim())).map((q) => q.trim()).slice(0, 5) : [];
+  const quickWins = aiQuickWins.length > 0 ? aiQuickWins : fallbackCommentary.quickWins;
   return {
     id: auditId,
     type: "full",
@@ -4001,9 +4068,9 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 1e4)}`;
     title: params.title || metrics.title || targetUrl || "Untitled Page",
     overallScore: scoreBundle.overallScore,
     overallGrade: scoreBundle.overallGrade,
-    verdictTitle: typeof aiResult.verdictTitle === "string" && aiResult.verdictTitle ? aiResult.verdictTitle : fallbackCommentary.verdictTitle,
-    executiveSummary: typeof aiResult.executiveSummary === "string" && aiResult.executiveSummary ? aiResult.executiveSummary : fallbackCommentary.executiveSummary,
-    quickWins: (Array.isArray(aiResult.quickWins) ? aiResult.quickWins : fallbackCommentary.quickWins).filter((q) => typeof q === "string" && Boolean(q.trim())).slice(0, 5),
+    verdictTitle: typeof aiResult.verdictTitle === "string" && aiResult.verdictTitle.trim() ? aiResult.verdictTitle.trim() : fallbackCommentary.verdictTitle,
+    executiveSummary: typeof aiResult.executiveSummary === "string" && aiResult.executiveSummary.trim() ? aiResult.executiveSummary.trim() : fallbackCommentary.executiveSummary,
+    quickWins,
     pillars,
     originality,
     pageMetrics,
@@ -4014,7 +4081,7 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 1e4)}`;
   };
 }
 async function runPlagiarismAuditWithGemini(params) {
-  const { text, stats, webMatches = [], searchProvider = "none" } = params;
+  const { text, stats, webMatches = [], searchProvider = "none", geminiTimeoutMs } = params;
   const maxWebSimilarityPct = webMatches.reduce(
     (max, match) => Math.max(max, match.similarityPct),
     0
@@ -4032,7 +4099,7 @@ async function runPlagiarismAuditWithGemini(params) {
 IMPORTANT: The originality heuristic score has already been computed deterministically in code. Do NOT output scores or verdicts.
 Rules:
 - Use probabilistic, hedged language ("likely", "possible", "suggests") and never claim AI authorship or plagiarism as proven fact.
-- Quote 6-14 sentences VERBATIM from TEXT TO INSPECT. Any sentence not found verbatim in the source text will be automatically dropped.
+- Quote 4-10 sentences VERBATIM from TEXT TO INSPECT. Any sentence not found verbatim in the source text will be automatically dropped.
 - For each sentence, assign flag ('original', 'generic', 'ai-pattern', or 'boilerplate'), certainty ('low', 'medium', or 'high' \u2014 never a number), a short evidence-based reason, and a human-voiced rewrite suggestion.
 - Provide 3-4 concise signal observations grounded in the supplied measurements.`;
   const userPayload = `SOURCE: ${params.sourceLabel || "Pasted Copy"}
@@ -4047,51 +4114,57 @@ MEASURED TEXT SIGNALS:
 - Web passage matches: ${webMatches.length ? webMatches.map((m) => `${m.similarityPct}% (${m.matchedUrl})`).join(", ") : searchProvider === "none" ? "web search not configured" : "none"}
 
 TEXT TO INSPECT:
-${redactSensitiveText(text).slice(0, 12e3)}`;
+${redactSensitiveText(text).slice(0, 6e3)}`;
+  const fallbackPlag = buildDeterministicFallbackPlagiarismCommentary({
+    originalityScore,
+    verdict,
+    sourceText: text,
+    stats,
+    webMatches
+  });
   let aiResult;
   try {
     aiResult = await createJsonInteraction({
       systemInstruction,
       input: userPayload,
       schema: PLAGIARISM_SCHEMA,
-      thinkingLevel: "minimal"
+      thinkingLevel: "minimal",
+      timeoutMs: geminiTimeoutMs
     });
   } catch (err) {
     console.warn(
       "[gemini] Falling back to deterministic originality commentary:",
       err instanceof Error ? scrubSensitiveErrorText(err.message) : "upstream failure"
     );
-    aiResult = buildDeterministicFallbackPlagiarismCommentary({
-      originalityScore,
-      verdict,
-      stats,
-      webMatches
-    });
+    aiResult = fallbackPlag;
   }
-  const fallbackPlag = buildDeterministicFallbackPlagiarismCommentary({
-    originalityScore,
-    verdict,
-    stats,
-    webMatches
-  });
-  const rawSentences = Array.isArray(aiResult.sentences) ? aiResult.sentences : fallbackPlag.sentences;
-  const candidateSentences = rawSentences.filter((s) => Boolean(s && typeof s === "object" && typeof s.text === "string")).slice(0, 16).map((s, idx) => ({
-    id: `plag-s-${idx}`,
+  const rawSentences = Array.isArray(aiResult.sentences) && aiResult.sentences.length > 0 ? aiResult.sentences : fallbackPlag.sentences;
+  const toCandidates = (items, prefix) => items.filter((s) => Boolean(s && typeof s === "object" && typeof s.text === "string")).slice(0, 16).map((s, idx) => ({
+    id: `${prefix}-${idx}`,
     text: s.text,
     flag: s.flag === "original" || s.flag === "generic" || s.flag === "ai-pattern" || s.flag === "boilerplate" ? s.flag : "generic",
     confidence: certaintyToDeterministicConfidence(s.certainty),
     reason: typeof s.reason === "string" ? s.reason : "",
     rewrite: typeof s.rewrite === "string" ? s.rewrite : ""
   }));
-  const { verified: verifiedSentences, droppedCount } = verifySentencesAgainstSource(
-    candidateSentences,
+  const primaryVerification = verifySentencesAgainstSource(
+    toCandidates(rawSentences, "plag-s"),
     text
   );
-  const safeSignals = (Array.isArray(aiResult.signals) ? aiResult.signals : fallbackPlag.signals).filter((sig) => Boolean(sig && typeof sig === "object")).slice(0, 5).map((sig) => ({
-    label: typeof sig.label === "string" ? sig.label : "Signal",
-    value: typeof sig.value === "string" ? sig.value : "\u2014",
+  let verifiedSentences = primaryVerification.verified;
+  const droppedCount = primaryVerification.droppedCount;
+  if (verifiedSentences.length === 0 && fallbackPlag.sentences.length > 0) {
+    verifiedSentences = verifySentencesAgainstSource(
+      toCandidates(fallbackPlag.sentences, "plag-fb"),
+      text
+    ).verified;
+  }
+  const aiSignals = Array.isArray(aiResult.signals) ? aiResult.signals.filter((sig) => Boolean(sig && typeof sig === "object")).slice(0, 5).map((sig) => ({
+    label: typeof sig.label === "string" && sig.label.trim() ? sig.label.trim() : "Signal",
+    value: typeof sig.value === "string" && sig.value.trim() ? sig.value.trim() : "\u2014",
     interpretation: typeof sig.interpretation === "string" ? sig.interpretation : ""
-  }));
+  })) : [];
+  const safeSignals = aiSignals.length > 0 ? aiSignals : fallbackPlag.signals;
   return {
     id: crypto2.randomUUID(),
     createdAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -4101,7 +4174,7 @@ ${redactSensitiveText(text).slice(0, 12e3)}`;
     originalityScore,
     aiProbability,
     verdict,
-    summary: typeof aiResult.summary === "string" && aiResult.summary ? aiResult.summary : fallbackPlag.summary,
+    summary: typeof aiResult.summary === "string" && aiResult.summary.trim() ? aiResult.summary.trim() : fallbackPlag.summary,
     burstinessScore: stats.burstinessRatio,
     lexicalDiversity: stats.lexicalDiversity,
     lexicalDiversityMethod: "MATTR-100",
@@ -4221,7 +4294,7 @@ async function fetchPageSpeedMetrics(targetUrl, opts = {}) {
       note: "Estimated from HTML size and script counts because PAGESPEED_API_KEY is not configured."
     };
   }
-  const defaultTimeoutMs = process.env.VERCEL === "1" ? 7500 : 15e3;
+  const defaultTimeoutMs = process.env.VERCEL === "1" ? 5500 : 7500;
   try {
     const [mobileResult, desktopResult] = await Promise.allSettled([
       fetchStrategy(targetUrl, "mobile", apiKey, opts.timeoutMs ?? defaultTimeoutMs),
@@ -4635,7 +4708,7 @@ function formatCookieHeader(jar) {
   if (jar.size === 0) return void 0;
   return Array.from(jar.entries()).slice(0, 12).map(([k, v]) => `${k}=${v}`).join("; ");
 }
-function buildHttpErrorMessage(statusCode) {
+function buildHttpErrorMessage(statusCode, responseHeaders = {}, bodyPreview = "") {
   if (statusCode === 400) {
     return "The target site returned HTTP 400 (Bad Request). Check that the URL path and query are valid, or paste the page HTML directly.";
   }
@@ -4643,6 +4716,10 @@ function buildHttpErrorMessage(statusCode) {
     return `The site blocked automated access (HTTP ${statusCode}). Paste the page HTML instead to inspect it immediately.`;
   }
   if (statusCode === 404 || statusCode === 410) {
+    const vercelErr = responseHeaders["x-vercel-error"] || "";
+    if (vercelErr.toUpperCase() === "DEPLOYMENT_NOT_FOUND" || /DEPLOYMENT_NOT_FOUND|deployment could not be found/i.test(bodyPreview)) {
+      return `The target URL returned Vercel HTTP ${statusCode} (DEPLOYMENT_NOT_FOUND) \u2014 this Vercel deployment is inactive or does not exist. Check the live domain or paste the page HTML directly.`;
+    }
     return `The requested page was not found on the site (HTTP ${statusCode}). Check the URL path or scan the site homepage.`;
   }
   if (statusCode === 429) {
@@ -4742,7 +4819,8 @@ async function safeFetchText(rawUrl, opts = {}) {
       continue;
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw new Error(buildHttpErrorMessage(response.statusCode));
+      const errorPreview = response.body.length ? decodeResponseBody(response.body.subarray(0, 2048), contentEncoding, contentType, 2048) : "";
+      throw new Error(buildHttpErrorMessage(response.statusCode, responseHeaders, errorPreview));
     }
     if (contentType && !allowedContentTypes.some((allowed) => contentType.includes(allowed))) {
       throw new Error(
@@ -4763,6 +4841,7 @@ async function safeFetchText(rawUrl, opts = {}) {
 }
 
 // server/validation.ts
+import net2 from "node:net";
 import { z } from "zod";
 var safeString = (max) => z.string().trim().max(max);
 var optionalHttpUrl = z.preprocess(
@@ -4808,6 +4887,34 @@ var gradeRequestSchema = z.object({
     });
   }
 });
+var renderRequestSchema = z.object({
+  url: z.preprocess(
+    (val) => {
+      if (typeof val !== "string") return val;
+      const trimmed = val.trim();
+      if (!trimmed) return "";
+      return normalizeUrlInput(trimmed, { stripHash: true, allowLocalhost: false }) ?? trimmed;
+    },
+    z.string().trim().min(3, "Enter a website URL to render.").max(2048).refine(
+      (val) => {
+        const norm = normalizeUrlInput(val, { stripHash: true, allowLocalhost: false });
+        if (!norm) return false;
+        try {
+          const bareHost = new URL(norm).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+          if (bareHost === "localhost" || bareHost.endsWith(".localhost")) return false;
+          if (net2.isIP(bareHost) !== 0 && isBlockedIp(bareHost)) return false;
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: "Must be a valid public http or https URL." }
+    )
+  ),
+  permissionGranted: z.literal(true, {
+    error: "Explicit user permission is required before running browser rendering."
+  })
+}).strict();
 var plagiarismRequestSchema = z.object({
   text: z.string().trim().min(40, "Paste at least 40 characters of text to analyze.").max(12e4),
   sourceLabel: safeString(200).optional(),
@@ -4831,6 +4938,34 @@ var sitemapRequestSchema = z.object({
     });
   }
 });
+var competitorsRequestSchema = z.object({
+  url: z.preprocess(
+    (val) => {
+      if (typeof val !== "string") return val;
+      const trimmed = val.trim();
+      if (!trimmed) return "";
+      return normalizeUrlInput(trimmed, { stripHash: true, allowLocalhost: false }) ?? trimmed;
+    },
+    z.string().trim().min(3, "Enter a website URL to find competitors.").max(2048).refine(
+      (val) => {
+        const norm = normalizeUrlInput(val, { stripHash: true, allowLocalhost: false });
+        if (!norm) return false;
+        try {
+          const bareHost = new URL(norm).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+          if (bareHost === "localhost" || bareHost.endsWith(".localhost")) return false;
+          if (net2.isIP(bareHost) !== 0 && isBlockedIp(bareHost)) return false;
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: "Must be a valid public http or https URL." }
+    )
+  ),
+  title: safeString(300).optional(),
+  description: safeString(600).optional(),
+  nicheHint: safeString(200).optional()
+}).strict();
 var historyQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   type: z.enum(["all", "full", "originality"]).default("all"),
@@ -4974,6 +5109,7 @@ function sanitizeRenderedMetrics(raw) {
   };
 }
 async function executeGradePipeline(rawBody, session) {
+  const pipelineStartedAt = Date.now();
   const body = parseOrThrow(gradeRequestSchema, rawBody);
   const mode = body.mode;
   const source = body.source ?? "web";
@@ -4996,9 +5132,12 @@ async function executeGradePipeline(rawBody, session) {
       responseHeaders = fetched.responseHeaders;
       setCookies = fetched.setCookies;
     } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unable to fetch the provided URL.";
+      const canRender = /HTTP 401|HTTP 403|HTTP 406|HTTP 429|took too long/i.test(msg);
       throw unprocessableEntity(
-        err instanceof Error ? err.message : "Unable to fetch the provided URL.",
-        "URL_FETCH_FAILED"
+        msg,
+        "URL_FETCH_FAILED",
+        canRender ? { canRender: true, url: rawUrl } : void 0
       );
     }
   } else if (mode === "html") {
@@ -5019,12 +5158,13 @@ async function executeGradePipeline(rawBody, session) {
   if (safeMetrics.isSpaShell && !renderedMetrics) {
     const payload = {
       status: "needs-rendering",
+      canRender: true,
       url: targetUrl,
       title: safeMetrics.title,
       wordCount: safeMetrics.wordCount,
       scoringVersion: SCORING_VERSION,
-      message: "This URL returned a client-rendered app shell with under 15 visible words, so PageLens did not score it.",
-      recommendation: "Install and run the PageLens Chrome Extension on the open tab to capture the rendered DOM, computed styles, contrast, and screenshot."
+      message: "This URL returned a client-rendered app shell with under 15 visible words.",
+      recommendation: "Grant permission to run a headless browser render, or use the PageLens Chrome Extension / Paste Rendered HTML."
     };
     throw unprocessableEntity(payload.message, "NEEDS_RENDERING", payload);
   }
@@ -5037,18 +5177,22 @@ async function executeGradePipeline(rawBody, session) {
     safeMetrics.wordCount >= 25 ? searchWebForMatches(safeExtractedText, targetUrl) : Promise.resolve({ provider: "none", matches: [] })
   ]);
   const axeViolations = mergeAxeViolations(serverAxeViolations, renderedMetrics?.axeViolations);
+  const totalBudgetMs = process.env.VERCEL === "1" ? 21500 : 23e3;
+  const remainingMs = totalBudgetMs - (Date.now() - pipelineStartedAt);
+  const geminiTimeoutMs = Math.max(4500, Math.min(12e3, remainingMs));
   const audit = await runWebsiteAuditWithGemini({
     inputMode: mode,
     targetUrl,
     title,
     metrics: safeMetrics,
-    htmlSnippet: redactSensitiveHtml(html.slice(0, 1e4)),
+    htmlSnippet: redactSensitiveHtml(html.slice(0, 4500)),
     pageSpeed,
     axeViolations,
     renderedMetrics,
     webMatches: webSearch.matches,
     searchProvider: webSearch.provider,
-    source
+    source,
+    geminiTimeoutMs
   });
   const diagnostics = buildTechnicalDiagnostics({
     html,
@@ -5079,6 +5223,7 @@ async function executeGradePipeline(rawBody, session) {
   return audit;
 }
 async function executePlagiarismPipeline(rawBody, session) {
+  const pipelineStartedAt = Date.now();
   const body = parseOrThrow(plagiarismRequestSchema, rawBody);
   const redactedText = redactSensitiveText(body.text);
   const sourceLabel = body.sourceLabel ? redactSensitiveText(body.sourceLabel.slice(0, 120)) : void 0;
@@ -5087,13 +5232,17 @@ async function executePlagiarismPipeline(rawBody, session) {
   const source = body.source === "extension" ? "extension" : "web";
   const stats = analyzeTextSignals(redactedText);
   const webSearch = stats.wordCount >= 20 ? await searchWebForMatches(redactedText, sourceUrl) : { provider: "none", matches: [] };
+  const totalBudgetMs = process.env.VERCEL === "1" ? 21500 : 23e3;
+  const remainingMs = totalBudgetMs - (Date.now() - pipelineStartedAt);
+  const geminiTimeoutMs = Math.max(4500, Math.min(12e3, remainingMs));
   const report = await runPlagiarismAuditWithGemini({
     text: redactedText.slice(0, 16e3),
     sourceLabel,
     sourceUrl,
     stats,
     webMatches: webSearch.matches,
-    searchProvider: webSearch.provider
+    searchProvider: webSearch.provider,
+    geminiTimeoutMs
   });
   if (session) {
     const record = {
@@ -5681,10 +5830,16 @@ function captureRedactedHtml() {
     }
   });
 
-  // Remove live value attributes and serialize safely, then restore DOM
-  let html = root.outerHTML.slice(0, 180000);
+  // Serialize redacted HTML cleanly without silently chopping off <body> behind huge inline styles/scripts
+  let html = root.outerHTML;
   // Extra defense: redact any serialized value="..." inside password inputs
   html = html.replace(/(<input[^>]*type=["']password["'][^>]*?value=["'])[^"']*(["'])/gi, '$1[REDACTED]$2');
+  if (html.length > 260000) {
+    html = html
+      .replace(/<script(?![^>]*\bsrc=)[^>]*>[sS]{1500,}?</script>/gi, '<script>/* trimmed */</script>')
+      .replace(/<style[^>]*>[sS]{12000,}?</style>/gi, '<style>/* trimmed */</style>');
+  }
+  html = html.slice(0, 360000);
 
   for (const entry of restored) {
     if (entry[2]) {
@@ -6227,6 +6382,44 @@ async function buildAuthHeaders(includeJson) {
   return headers;
 }
 
+async function fetchWithTimeout(url, options, timeoutMs) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 28000) : null;
+  try {
+    return await fetch(url, controller ? Object.assign({}, options, { signal: controller.signal }) : options);
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      throw new Error('The PageLens server timed out before finishing. Try again in a moment.');
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function safeReadJson(res) {
+  const raw = await res.text();
+  let data = null;
+  try {
+    data = raw ? JSON.parse(raw) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    if (data && typeof data.error === 'string' && data.error) {
+      throw new Error(data.error);
+    }
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      throw new Error('The PageLens server timed out while inspecting this page (HTTP ' + res.status + '). Try again.');
+    }
+    throw new Error('Request failed (HTTP ' + res.status + ').');
+  }
+  if (!data) {
+    throw new Error('Server returned an unexpected empty response (HTTP ' + res.status + ').');
+  }
+  return data;
+}
+
 async function refreshAuthStatus() {
   const statusEl = document.getElementById('auth-status');
   const signOutBtn = document.getElementById('sign-out-btn');
@@ -6310,9 +6503,14 @@ function renderAudit(data) {
 
   const winsCard = el('div', 'card');
   winsCard.appendChild(el('strong', '', 'Top Fixes'));
-  (data.quickWins || []).slice(0, 4).forEach((win) => {
-    winsCard.appendChild(el('div', 'finding muted', '\u2022 ' + win));
-  });
+  const winsList = Array.isArray(data.quickWins) ? data.quickWins.slice(0, 4) : [];
+  if (winsList.length === 0) {
+    winsCard.appendChild(el('div', 'finding muted', 'All primary checks passed \u2014 keep monitoring performance and accessibility budgets.'));
+  } else {
+    winsList.forEach((win) => {
+      winsCard.appendChild(el('div', 'finding muted', '\u2022 ' + win));
+    });
+  }
   root.appendChild(winsCard);
 }
 
@@ -6332,17 +6530,22 @@ function renderOriginality(report) {
   root.appendChild(summary);
 
   const sCard = el('div', 'card');
-  (report.sentences || []).slice(0, 8).forEach((s) => {
-    const item = el('div', 'sentence');
-    const flagCls = s.flag === 'original' ? 'emerald' : (s.flag === 'ai-pattern' ? 'crimson' : 'amber');
-    item.appendChild(el('div', 'mono ' + flagCls, s.flag.toUpperCase() + ' \xB7 ' + s.confidence + '%'));
-    item.appendChild(el('div', '', s.text));
-    item.appendChild(el('div', 'muted', s.reason));
-    if (s.rewrite && s.flag !== 'original') {
-      item.appendChild(el('div', 'muted', 'Rewrite: ' + s.rewrite));
-    }
-    sCard.appendChild(item);
-  });
+  const sentenceList = Array.isArray(report.sentences) ? report.sentences.slice(0, 8) : [];
+  if (sentenceList.length === 0) {
+    sCard.appendChild(el('div', 'muted', 'No individual sentences crossed the minimum length threshold for highlighting.'));
+  } else {
+    sentenceList.forEach((s) => {
+      const item = el('div', 'sentence');
+      const flagCls = s.flag === 'original' ? 'emerald' : (s.flag === 'ai-pattern' ? 'crimson' : 'amber');
+      item.appendChild(el('div', 'mono ' + flagCls, s.flag.toUpperCase() + ' \xB7 ' + s.confidence + '%'));
+      item.appendChild(el('div', '', s.text));
+      item.appendChild(el('div', 'muted', s.reason));
+      if (s.rewrite && s.flag !== 'original') {
+        item.appendChild(el('div', 'muted', 'Rewrite: ' + s.rewrite));
+      }
+      sCard.appendChild(item);
+    });
+  }
   root.appendChild(sCard);
 }
 
@@ -6452,13 +6655,12 @@ document.getElementById('sign-in-btn').addEventListener('click', async () => {
     const origin = await getOrigin();
     const granted = await ensureHostPermission(origin);
     if (!granted) throw new Error('Permission to contact the allow-listed server was declined.');
-    const res = await fetch(origin + '/api/auth/login', {
+    const res = await fetchWithTimeout(origin + '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Sign-in failed.');
+    }, 15000);
+    const data = await safeReadJson(res);
     await setSessionAuth(data.token, data.session && data.session.email, data.session && data.session.orgId);
     document.getElementById('auth-password').value = '';
     refreshAuthStatus();
@@ -6493,12 +6695,38 @@ if (dockBtn) {
   });
 }
 
-chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-  const tab = tabs && tabs[0];
-  if (tab && tab.url) {
-    document.getElementById('active-tab-meta').textContent = tab.title + ' \u2014 ' + tab.url;
-  }
-});
+let currentTabUrl = '';
+
+function refreshActiveTabMeta(clearOnChange) {
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    const tab = tabs && tabs[0];
+    if (tab && tab.url) {
+      if (clearOnChange && currentTabUrl && currentTabUrl !== tab.url) {
+        showError('');
+        const gradeRoot = document.getElementById('grade-results');
+        if (gradeRoot) gradeRoot.textContent = '';
+      }
+      currentTabUrl = tab.url;
+      document.getElementById('active-tab-meta').textContent = (tab.title || tab.url) + ' \u2014 ' + tab.url;
+    }
+  });
+}
+
+refreshActiveTabMeta(false);
+
+if (chrome.tabs && chrome.tabs.onActivated) {
+  chrome.tabs.onActivated.addListener(() => {
+    refreshActiveTabMeta(true);
+  });
+}
+
+if (chrome.tabs && chrome.tabs.onUpdated) {
+  chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
+    if (tab && tab.active && (changeInfo.url || changeInfo.status === 'complete')) {
+      refreshActiveTabMeta(Boolean(changeInfo.url));
+    }
+  });
+}
 
 chrome.storage.local.get(['uploadConsent'], (res) => {
   if (res.uploadConsent === true) {
@@ -6523,6 +6751,8 @@ async function ensureHostPermission(origin) {
 
 document.getElementById('scan-tab-btn').addEventListener('click', async () => {
   const btn = document.getElementById('scan-tab-btn');
+  const gradeRoot = document.getElementById('grade-results');
+  if (gradeRoot) gradeRoot.textContent = '';
   showError('');
 
   if (!document.getElementById('consent-checkbox').checked) {
@@ -6539,6 +6769,8 @@ document.getElementById('scan-tab-btn').addEventListener('click', async () => {
     if (!tab.url || !/^https?:\\/\\//i.test(tab.url)) {
       throw new Error('Open a standard http:// or https:// web page to grade it.');
     }
+    currentTabUrl = tab.url;
+    document.getElementById('active-tab-meta').textContent = (tab.title || tab.url) + ' \u2014 ' + tab.url;
 
     const origin = await getOrigin();
     const granted = await ensureHostPermission(origin);
@@ -6570,7 +6802,7 @@ document.getElementById('scan-tab-btn').addEventListener('click', async () => {
     }
 
     btn.textContent = 'Grading page...';
-    const res = await fetch(origin + '/api/grade', {
+    const res = await fetchWithTimeout(origin + '/api/grade', {
       method: 'POST',
       headers: await buildAuthHeaders(true),
       body: JSON.stringify({
@@ -6581,9 +6813,8 @@ document.getElementById('scan-tab-btn').addEventListener('click', async () => {
         html: snapshot.html,
         renderedMetrics: snapshot.renderedMetrics,
       }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Could not grade this tab.');
+    }, 29000);
+    const data = await safeReadJson(res);
 
     renderAudit(data);
     saveToHistory({
@@ -6603,6 +6834,8 @@ document.getElementById('scan-tab-btn').addEventListener('click', async () => {
 
 document.getElementById('scan-copy-btn').addEventListener('click', async () => {
   const btn = document.getElementById('scan-copy-btn');
+  const origRoot = document.getElementById('orig-results');
+  if (origRoot) origRoot.textContent = '';
   const text = document.getElementById('copy-input').value.trim();
   showError('');
   if (text.length < 40) {
@@ -6614,7 +6847,7 @@ document.getElementById('scan-copy-btn').addEventListener('click', async () => {
   try {
     const origin = await getOrigin();
     await ensureHostPermission(origin);
-    const res = await fetch(origin + '/api/plagiarism', {
+    const res = await fetchWithTimeout(origin + '/api/plagiarism', {
       method: 'POST',
       headers: await buildAuthHeaders(true),
       body: JSON.stringify({
@@ -6622,9 +6855,8 @@ document.getElementById('scan-copy-btn').addEventListener('click', async () => {
         source: 'extension',
         sourceLabel: 'Chrome Extension Snippet',
       }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Originality check failed.');
+    }, 28000);
+    const data = await safeReadJson(res);
     renderOriginality(data);
     saveToHistory({
       id: data.id,
@@ -6817,6 +7049,566 @@ PageLens checks the page you choose. Quick Check runs in your browser and sends 
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }
 
+// server/competitors.ts
+import { GoogleGenAI as GoogleGenAI2 } from "@google/genai";
+import * as cheerio5 from "cheerio";
+import net3 from "node:net";
+var TRACKING_QUERY_PARAMS = /* @__PURE__ */ new Set([
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content",
+  "utm_id",
+  "ref",
+  "fbclid",
+  "gclid",
+  "mc_cid",
+  "mc_eid"
+]);
+var DIRECTORY_AND_SOCIAL_HOSTS = /* @__PURE__ */ new Set([
+  "g2.com",
+  "capterra.com",
+  "getapp.com",
+  "softwareadvice.com",
+  "alternativeto.net",
+  "producthunt.com",
+  "trustpilot.com",
+  "slashdot.org",
+  "sourceforge.net",
+  "reddit.com",
+  "youtube.com",
+  "youtu.be",
+  "linkedin.com",
+  "facebook.com",
+  "instagram.com",
+  "x.com",
+  "twitter.com",
+  "tiktok.com",
+  "pinterest.com",
+  "wikipedia.org",
+  "medium.com",
+  "substack.com",
+  "forbes.com",
+  "techcrunch.com",
+  "zapier.com",
+  "google.com",
+  "bing.com"
+]);
+var SHARED_PLATFORM_SUFFIXES = [
+  ".vercel.app",
+  ".netlify.app",
+  ".github.io",
+  ".gitlab.io",
+  ".pages.dev",
+  ".herokuapp.com",
+  ".web.app",
+  ".firebaseapp.com",
+  ".fly.dev",
+  ".onrender.com",
+  ".railway.app",
+  ".blogspot.com",
+  ".wordpress.com",
+  ".substack.com",
+  ".webflow.io",
+  ".framer.website",
+  ".wixsite.com",
+  ".squarespace.com"
+];
+function normalizeCompetitorDomain(rawHost) {
+  return rawHost.trim().toLowerCase().replace(/^www\./, "");
+}
+function isSameSiteDomain(candidateHost, targetHost) {
+  const a = normalizeCompetitorDomain(candidateHost);
+  const b = normalizeCompetitorDomain(targetHost);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const isSharedHost = SHARED_PLATFORM_SUFFIXES.some((suffix) => a.endsWith(suffix) || b.endsWith(suffix));
+  if (isSharedHost) {
+    return a === b;
+  }
+  return a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
+}
+function isDirectoryOrAggregatorHost(hostname) {
+  const clean = normalizeCompetitorDomain(hostname);
+  if (!clean) return true;
+  if (DIRECTORY_AND_SOCIAL_HOSTS.has(clean)) return true;
+  if (/^capterra\.[a-z.]{2,}$/i.test(clean)) return true;
+  for (const dir of DIRECTORY_AND_SOCIAL_HOSTS) {
+    if (clean.endsWith(`.${dir}`)) return true;
+  }
+  return false;
+}
+function isComparisonListicleResult(urlStr, title) {
+  const lowerUrl = urlStr.toLowerCase();
+  const lowerTitle = title.toLowerCase();
+  if (/\/(alternatives|competitors|compare|vs|vs-[a-z0-9-]+)\b/.test(lowerUrl)) {
+    return true;
+  }
+  if (/^(top\s+\d+|best\s+\d*|\d+\s+best)\b.*\b(alternatives|competitors)\b/.test(lowerTitle)) {
+    return true;
+  }
+  if (/\b(alternatives to|competitors (to|of|and alternatives))\b/.test(lowerTitle)) {
+    return true;
+  }
+  return false;
+}
+function cleanCompetitorCandidateUrl(rawUrl, targetDomain) {
+  const normalized = normalizeUrlInput(rawUrl, { stripHash: true, allowLocalhost: false });
+  if (!normalized) return null;
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    const bareHost = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    if (!bareHost || bareHost === "localhost" || bareHost.endsWith(".localhost")) return null;
+    if (net3.isIP(bareHost) !== 0 && isBlockedIp(bareHost)) return null;
+    const domain = normalizeCompetitorDomain(bareHost);
+    if (isSameSiteDomain(domain, targetDomain)) return null;
+    for (const key of Array.from(parsed.searchParams.keys())) {
+      if (TRACKING_QUERY_PARAMS.has(key.toLowerCase())) {
+        parsed.searchParams.delete(key);
+      }
+    }
+    const cleanStr = parsed.toString();
+    return { url: cleanStr, domain };
+  } catch {
+    return null;
+  }
+}
+function deriveBrandAndKeywords(targetDomain) {
+  const hostWithoutSuffix = SHARED_PLATFORM_SUFFIXES.reduce((acc, sfx) => {
+    return acc.endsWith(sfx) ? acc.slice(0, -sfx.length) : acc;
+  }, targetDomain);
+  const firstLabel = hostWithoutSuffix.split(".")[0] || hostWithoutSuffix;
+  return firstLabel.replace(/[-_]+/g, " ").trim();
+}
+async function gatherTargetContext(input) {
+  const safeTarget = await assertSafeExternalUrl(input.url);
+  const targetUrl = safeTarget.url.toString();
+  const targetDomain = normalizeCompetitorDomain(safeTarget.url.hostname);
+  let title = input.title?.trim() || "";
+  let description = input.description?.trim() || "";
+  const headings = [];
+  if (!title || !description) {
+    try {
+      const fetched = await safeFetchHtml(targetUrl, 6e5, 3500);
+      const $ = cheerio5.load(fetched.html);
+      if (!title) {
+        title = $('meta[property="og:title"]').attr("content")?.trim() || $("title").first().text().trim() || "";
+      }
+      if (!description) {
+        description = $('meta[name="description"]').attr("content")?.trim() || $('meta[property="og:description"]').attr("content")?.trim() || "";
+      }
+      $("h1, h2").slice(0, 5).each((_, el) => {
+        const text = $(el).text().replace(/\s+/g, " ").trim();
+        if (text && text.length >= 3 && text.length <= 140) {
+          headings.push(text);
+        }
+      });
+    } catch {
+    }
+  }
+  return {
+    targetUrl,
+    targetDomain,
+    title: redactSensitiveText(title).slice(0, 220),
+    description: redactSensitiveText(description).slice(0, 420),
+    headings: headings.map((h) => redactSensitiveText(h).slice(0, 140)),
+    nicheHint: redactSensitiveText(input.nicheHint?.trim() || "").slice(0, 160)
+  };
+}
+function stripBrandTokens(text, brand, targetDomain) {
+  const brandWords = brand.split(/\s+/).map((w) => w.trim()).filter((w) => w.length >= 3);
+  const hostStem = targetDomain.split(".")[0] || "";
+  const tokensToStrip = Array.from(new Set([...brandWords, hostStem].filter((t) => t.length >= 3)));
+  let cleaned = text;
+  for (const tok of tokensToStrip) {
+    const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    cleaned = cleaned.replace(new RegExp(`\\b${escaped}\\b`, "gi"), " ");
+  }
+  return cleaned.replace(/\s+/g, " ").trim();
+}
+function buildSearchQueries(ctx) {
+  const brand = deriveBrandAndKeywords(ctx.targetDomain);
+  const rawTopic = [ctx.nicheHint, ctx.title, ctx.description].filter(Boolean).join(" ");
+  const sanitized = rawTopic.replace(/https?:\/\/\S+/gi, " ").replace(/[|•—–:,.;!?()[\]{}"']+/g, " ").replace(/\s+/g, " ").trim();
+  const categoryOnly = stripBrandTokens(sanitized, brand, ctx.targetDomain).split(/\s+/).slice(0, 8).join(" ");
+  const queries = [];
+  if (categoryOnly && categoryOnly.length >= 6) {
+    queries.push(`${categoryOnly} software OR platform OR website -alternatives -competitors`);
+  }
+  if (ctx.nicheHint) {
+    queries.push(`${ctx.nicheHint} websites companies -alternatives -competitors`);
+  } else {
+    queries.push(`"websites like ${ctx.targetDomain}" OR "alternatives to ${brand}"`);
+  }
+  return queries.slice(0, 2);
+}
+async function queryExternalSearchApi(queries) {
+  const apiKey = process.env.SEARCH_API_KEY?.trim();
+  if (!apiKey) return null;
+  const providerRaw = (process.env.SEARCH_PROVIDER || "tavily").trim().toLowerCase();
+  const hits = [];
+  for (const query of queries) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 7500);
+    try {
+      if (providerRaw === "serper") {
+        const res = await fetch("https://google.serper.dev/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-API-KEY": apiKey },
+          body: JSON.stringify({ q: query, num: 8 }),
+          signal: controller.signal
+        });
+        if (res.ok) {
+          const data = await res.json();
+          for (const item of data.organic ?? []) {
+            if (item.link && item.title) {
+              hits.push({ url: item.link, title: item.title, snippet: item.snippet ?? "" });
+            }
+          }
+        }
+      } else if (providerRaw === "google" || providerRaw === "google-cse") {
+        const cx = process.env.SEARCH_ENGINE_ID?.trim();
+        if (cx) {
+          const u = new URL("https://www.googleapis.com/customsearch/v1");
+          u.searchParams.set("key", apiKey);
+          u.searchParams.set("cx", cx);
+          u.searchParams.set("q", query);
+          u.searchParams.set("num", "8");
+          const res = await fetch(u.toString(), { signal: controller.signal });
+          if (res.ok) {
+            const data = await res.json();
+            for (const item of data.items ?? []) {
+              if (item.link && item.title) {
+                hits.push({ url: item.link, title: item.title, snippet: item.snippet ?? "" });
+              }
+            }
+          }
+        }
+      } else if (providerRaw === "brave") {
+        const u = new URL("https://api.search.brave.com/res/v1/web/search");
+        u.searchParams.set("q", query);
+        u.searchParams.set("count", "8");
+        const res = await fetch(u.toString(), {
+          headers: { Accept: "application/json", "X-Subscription-Token": apiKey },
+          signal: controller.signal
+        });
+        if (res.ok) {
+          const data = await res.json();
+          for (const item of data.web?.results ?? []) {
+            if (item.url && item.title) {
+              hits.push({ url: item.url, title: item.title, snippet: item.description ?? "" });
+            }
+          }
+        }
+      } else {
+        const res = await fetch("https://api.tavily.com/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            api_key: apiKey,
+            query,
+            max_results: 8,
+            search_depth: "basic",
+            include_answer: false
+          }),
+          signal: controller.signal
+        });
+        if (res.ok) {
+          const data = await res.json();
+          for (const item of data.results ?? []) {
+            if (item.url && item.title) {
+              hits.push({ url: item.url, title: item.title, snippet: item.content ?? "" });
+            }
+          }
+        }
+      }
+    } catch {
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  const normalizedProvider = providerRaw === "serper" ? "serper" : providerRaw === "google" || providerRaw === "google-cse" ? "google-cse" : providerRaw === "brave" ? "brave" : "tavily";
+  return { provider: normalizedProvider, hits };
+}
+function extractJsonObjectFromText(rawText) {
+  const trimmed = rawText.trim();
+  if (!trimmed) return null;
+  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fencedMatch?.[1]?.trim() || trimmed;
+  try {
+    const parsed = JSON.parse(candidate);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed;
+    }
+  } catch {
+    const firstBrace = candidate.indexOf("{");
+    const lastBrace = candidate.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      try {
+        const sliced = candidate.slice(firstBrace, lastBrace + 1);
+        const parsed = JSON.parse(sliced);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          return parsed;
+        }
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+function extractInteractionTextAndCitations(interaction) {
+  let text = typeof interaction.output_text === "string" ? interaction.output_text : "";
+  const citations = [];
+  const seenUrls = /* @__PURE__ */ new Set();
+  for (const step of interaction.steps ?? []) {
+    if (step.type === "model_output") {
+      for (const block of step.content ?? []) {
+        if (block.type === "text") {
+          if (!text && typeof block.text === "string") {
+            text = block.text;
+          }
+          for (const ann of block.annotations ?? []) {
+            if (ann.type === "url_citation" && typeof ann.url === "string" && ann.url.trim()) {
+              if (!seenUrls.has(ann.url)) {
+                seenUrls.add(ann.url);
+                let domain;
+                try {
+                  domain = normalizeCompetitorDomain(new URL(ann.url).hostname);
+                } catch {
+                  domain = void 0;
+                }
+                citations.push({
+                  url: ann.url,
+                  title: typeof ann.title === "string" ? ann.title : void 0,
+                  domain
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return { text, citations };
+}
+async function discoverWithGeminiGoogleSearch(ctx, externalHits) {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new AppHttpError(
+      503,
+      "Gemini API key is not configured for live grounded competitor search.",
+      "SEARCH_PROVIDER_UNCONFIGURED"
+    );
+  }
+  const ai = new GoogleGenAI2({
+    apiKey,
+    httpOptions: {
+      headers: { "User-Agent": "aistudio-build" },
+      retryOptions: { attempts: 1 }
+    }
+  });
+  const externalContextLines = externalHits.slice(0, 10).map((h, i) => `${i + 1}. ${h.title} \u2014 ${h.url} \u2014 ${h.snippet.slice(0, 160)}`).join("\n");
+  const prompt = [
+    `Use live Google Search to identify real, currently active competitor or closely similar websites for the target site below.`,
+    ``,
+    `Target URL: ${ctx.targetUrl}`,
+    `Target Domain: ${ctx.targetDomain}`,
+    ctx.title ? `Page Title: ${ctx.title}` : `Page Title: (not available \u2014 search for "${ctx.targetDomain}" to understand what this site/product/portfolio does)`,
+    ctx.description ? `Meta Description: ${ctx.description}` : "",
+    ctx.headings.length > 0 ? `Visible Headings: ${ctx.headings.join(" | ")}` : "",
+    ctx.nicheHint ? `User Niche Focus: ${ctx.nicheHint}` : "",
+    externalContextLines ? `
+Initial live search candidates:
+${externalContextLines}` : "",
+    ``,
+    `Rules:`,
+    `1. Search the live web for ${ctx.targetDomain} and its market category, products, services, or niche.`,
+    `2. Return 6 to 8 real, distinct direct competitor or similar websites (primary product/company/portfolio homepages, NOT review directories like G2/Capterra/AlternativeTo/Trustpilot/ProductHunt/Wikipedia/social profiles).`,
+    `3. Exclude ${ctx.targetDomain} and its subdomains.`,
+    `4. Only include real URLs you verified via Google Search.`,
+    `5. Respond ONLY with a valid JSON object (no extra prose outside JSON) using this exact shape:`,
+    `{`,
+    `  "nicheSummary": "1 concise sentence describing what ${ctx.targetDomain} does and its competitive category",`,
+    `  "competitors": [`,
+    `    {`,
+    `      "name": "Brand or Site Name",`,
+    `      "url": "https://example.com/",`,
+    `      "category": "Short 2-4 word niche tag",`,
+    `      "summary": "1 concise sentence describing what this competitor site offers",`,
+    `      "whySimilar": "1 concise sentence explaining why it competes with or resembles ${ctx.targetDomain}"`,
+    `    }`,
+    `  ]`,
+    `}`
+  ].filter(Boolean).join("\n");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2e4);
+  try {
+    const interaction = await ai.interactions.create(
+      {
+        model: "gemini-helium",
+        input: prompt,
+        tools: [{ type: "google_search" }],
+        store: false
+      },
+      {
+        signal: controller.signal,
+        retries: { strategy: "none" }
+      }
+    );
+    const { text, citations } = extractInteractionTextAndCitations(interaction);
+    const citationDomains = new Set(citations.map((c) => c.domain).filter(Boolean));
+    const parsed = extractJsonObjectFromText(text);
+    const rawCompetitors = Array.isArray(parsed?.competitors) ? parsed.competitors : [];
+    const seenDomains = /* @__PURE__ */ new Set();
+    const results = [];
+    for (const item of rawCompetitors) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item;
+      const rawUrl = typeof rec.url === "string" ? rec.url : "";
+      const cleaned = cleanCompetitorCandidateUrl(rawUrl, ctx.targetDomain);
+      if (!cleaned) continue;
+      if (isDirectoryOrAggregatorHost(cleaned.domain)) continue;
+      if (seenDomains.has(cleaned.domain)) continue;
+      seenDomains.add(cleaned.domain);
+      const name = typeof rec.name === "string" && rec.name.trim() ? redactSensitiveText(rec.name.trim()).slice(0, 100) : cleaned.domain;
+      const summary = typeof rec.summary === "string" && rec.summary.trim() ? redactSensitiveText(rec.summary.trim()).slice(0, 260) : "Active website in the same category.";
+      const whySimilar = typeof rec.whySimilar === "string" && rec.whySimilar.trim() ? redactSensitiveText(rec.whySimilar.trim()).slice(0, 240) : `Shares audience and positioning with ${ctx.targetDomain}.`;
+      const category = typeof rec.category === "string" && rec.category.trim() ? redactSensitiveText(rec.category.trim()).slice(0, 60) : void 0;
+      results.push({
+        name,
+        url: cleaned.url,
+        domain: cleaned.domain,
+        summary,
+        whySimilar,
+        ...category ? { category } : {},
+        source: "google-search-grounding",
+        verified: citationDomains.has(cleaned.domain) || citationDomains.size > 0
+      });
+      if (results.length >= 8) break;
+    }
+    if (results.length < 4) {
+      for (const cit of citations) {
+        const cleaned = cleanCompetitorCandidateUrl(cit.url, ctx.targetDomain);
+        if (!cleaned) continue;
+        if (isDirectoryOrAggregatorHost(cleaned.domain)) continue;
+        if (seenDomains.has(cleaned.domain)) continue;
+        seenDomains.add(cleaned.domain);
+        results.push({
+          name: redactSensitiveText(cit.title || cleaned.domain).slice(0, 100),
+          url: `https://${cleaned.domain}/`,
+          domain: cleaned.domain,
+          summary: "Grounded web match surfaced via live Google Search.",
+          whySimilar: `Related domain discovered while researching ${ctx.targetDomain}.`,
+          source: "google-search-grounding",
+          verified: true
+        });
+        if (results.length >= 6) break;
+      }
+    }
+    const nicheSummary = typeof parsed?.nicheSummary === "string" && parsed.nicheSummary.trim() ? redactSensitiveText(parsed.nicheSummary.trim()).slice(0, 280) : `Live market competitors and similar websites matched for ${ctx.targetDomain}.`;
+    return {
+      nicheSummary,
+      competitors: results
+    };
+  } catch (err) {
+    if (err instanceof AppHttpError) throw err;
+    if (err instanceof Error && err.name === "AbortError") {
+      throw badGateway("Live competitor search timed out. Please try again.", "COMPETITOR_SEARCH_TIMEOUT");
+    }
+    const causeObj = err && typeof err === "object" && "cause" in err ? err.cause : void 0;
+    const statusCode = causeObj?.statusCode ?? (err && typeof err === "object" && "statusCode" in err ? Number(err.statusCode) : void 0) ?? (err && typeof err === "object" && "status" in err ? Number(err.status) : void 0);
+    if (statusCode === 429) {
+      throw new AppHttpError(
+        429,
+        "Live Google Search quota is temporarily rate-limited. Wait ~30 seconds or configure SEARCH_API_KEY (Tavily/Serper/Brave) on the server.",
+        "COMPETITOR_QUOTA_EXCEEDED"
+      );
+    }
+    throw badGateway(
+      err instanceof Error ? err.message : "Unable to complete live competitor search.",
+      "COMPETITOR_SEARCH_FAILED"
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+async function findCompetitorsForUrl(input) {
+  if (!input.url || !input.url.trim()) {
+    throw badRequest("Enter a website URL to find real-time competitors.");
+  }
+  const ctx = await gatherTargetContext(input);
+  const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
+  const hasSearchApi = Boolean(process.env.SEARCH_API_KEY?.trim());
+  if (!hasGemini && !hasSearchApi) {
+    throw new AppHttpError(
+      503,
+      "Real-time competitor discovery requires GEMINI_API_KEY or SEARCH_API_KEY configured on the server.",
+      "SEARCH_PROVIDER_UNCONFIGURED"
+    );
+  }
+  const queries = buildSearchQueries(ctx);
+  const searchResult = hasSearchApi ? await queryExternalSearchApi(queries) : null;
+  const externalHits = searchResult?.hits ?? [];
+  if (hasGemini) {
+    try {
+      const grounded = await discoverWithGeminiGoogleSearch(ctx, externalHits);
+      if (grounded.competitors.length > 0 || externalHits.length === 0) {
+        return {
+          targetUrl: ctx.targetUrl,
+          targetDomain: ctx.targetDomain,
+          ...ctx.title ? { targetTitle: ctx.title } : {},
+          nicheSummary: grounded.nicheSummary,
+          provider: searchResult ? "hybrid" : "gemini-google-search",
+          fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          competitors: grounded.competitors
+        };
+      }
+    } catch (geminiErr) {
+      if (externalHits.length === 0) {
+        throw geminiErr;
+      }
+    }
+  }
+  const seenDomains = /* @__PURE__ */ new Set();
+  const directHits = [];
+  const listicleFallbackHits = [];
+  for (const hit of externalHits) {
+    const cleaned = cleanCompetitorCandidateUrl(hit.url, ctx.targetDomain);
+    if (!cleaned) continue;
+    if (isDirectoryOrAggregatorHost(cleaned.domain)) continue;
+    if (seenDomains.has(cleaned.domain)) continue;
+    seenDomains.add(cleaned.domain);
+    const candidate = {
+      name: redactSensitiveText(hit.title || cleaned.domain).slice(0, 100),
+      url: cleaned.url,
+      domain: cleaned.domain,
+      summary: redactSensitiveText(hit.snippet || "Active website found in live search results.").slice(0, 260),
+      whySimilar: `Matched live web search for ${ctx.nicheHint || ctx.title || ctx.targetDomain}.`,
+      source: "search-api",
+      verified: true
+    };
+    if (isComparisonListicleResult(cleaned.url, hit.title)) {
+      listicleFallbackHits.push(candidate);
+    } else {
+      directHits.push(candidate);
+    }
+    if (directHits.length >= 8) break;
+  }
+  const finalHits = directHits.length > 0 ? directHits : listicleFallbackHits.slice(0, 6);
+  return {
+    targetUrl: ctx.targetUrl,
+    targetDomain: ctx.targetDomain,
+    ...ctx.title ? { targetTitle: ctx.title } : {},
+    nicheSummary: `Live search competitor matches for ${ctx.targetDomain}.`,
+    provider: searchResult?.provider ?? "tavily",
+    fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    competitors: finalHits
+  };
+}
+
 // server/headers.ts
 function isHttpsRequest(req) {
   if (req.socket && "encrypted" in req.socket && req.socket.encrypted) {
@@ -6892,6 +7684,10 @@ function applyCorsHeaders(req, res, options = {}) {
     }
     return;
   }
+  if (/^chrome-extension:\/\/[a-z]{32}$/.test(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    return;
+  }
   if (process.env.NODE_ENV !== "production") {
     try {
       const parsed = new URL(origin);
@@ -6909,8 +7705,10 @@ import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 var LIMITS = {
   grade: { max: 12, windowMs: 6e4, windowLabel: "60 s" },
+  render: { max: 8, windowMs: 6e4, windowLabel: "60 s" },
   plagiarism: { max: 12, windowMs: 6e4, windowLabel: "60 s" },
   sitemap: { max: 20, windowMs: 6e4, windowLabel: "60 s" },
+  competitors: { max: 10, windowMs: 6e4, windowLabel: "60 s" },
   auth: { max: 15, windowMs: 6e4, windowLabel: "60 s" },
   admin: { max: 30, windowMs: 6e4, windowLabel: "60 s" }
 };
@@ -7030,8 +7828,413 @@ async function enforceRateLimit(bucket, clientIp, scopeKey) {
   };
 }
 
+// server/renderer.ts
+import fs from "node:fs";
+var DEFAULT_PACK_BASE = "https://github.com/Sparticuz/chromium/releases/download/v158.0.1";
+var SYSTEM_CHROME_CANDIDATES = [
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+];
+var cachedExecPathPromise = null;
+function getPackUrl() {
+  const custom = process.env.CHROMIUM_PACK_URL?.trim();
+  if (custom && /^https?:\/\//i.test(custom)) {
+    return custom;
+  }
+  const arch = process.arch === "arm64" ? "arm64" : "x64";
+  return `${DEFAULT_PACK_BASE}/chromium-v158.0.1-pack.${arch}.tar`;
+}
+async function resolveChromiumExecutablePath(chromiumMod) {
+  const envPath = process.env.CHROME_EXECUTABLE_PATH?.trim();
+  if (envPath && fs.existsSync(envPath)) {
+    return envPath;
+  }
+  for (const candidate of SYSTEM_CHROME_CANDIDATES) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  if (!cachedExecPathPromise) {
+    cachedExecPathPromise = chromiumMod.executablePath(getPackUrl()).catch((err) => {
+      cachedExecPathPromise = null;
+      throw err;
+    });
+  }
+  return cachedExecPathPromise;
+}
+async function launchSecureBrowser() {
+  const puppeteerMod = await import("puppeteer-core");
+  const puppeteer = puppeteerMod.default ?? puppeteerMod;
+  const wsEndpoint = process.env.BROWSER_WS_ENDPOINT?.trim();
+  if (wsEndpoint && /^wss?:\/\//i.test(wsEndpoint)) {
+    const browser2 = await puppeteer.connect({ browserWSEndpoint: wsEndpoint });
+    return { browser: browser2, remote: true };
+  }
+  const chromiumMod = await import("@sparticuz/chromium-min");
+  const chromium = chromiumMod.default ?? chromiumMod;
+  const executablePath = await resolveChromiumExecutablePath(chromium);
+  const browser = await puppeteer.launch({
+    args: [
+      ...chromium.args,
+      "--disable-dev-shm-usage",
+      "--disable-background-networking",
+      "--disable-extensions",
+      "--disable-sync",
+      "--mute-audio",
+      "--no-first-run"
+    ],
+    defaultViewport: { width: 1280, height: 800, deviceScaleFactor: 1 },
+    executablePath,
+    headless: true
+  });
+  return { browser, remote: false };
+}
+async function renderPageWithBrowser(rawUrl, opts = {}) {
+  const startedAt = Date.now();
+  const safeTarget = await assertSafeExternalUrl(rawUrl);
+  const overallTimeoutMs = opts.timeoutMs ?? (process.env.VERCEL === "1" ? 24e3 : 28e3);
+  let browser = null;
+  let remote = false;
+  try {
+    const launched = await launchSecureBrowser();
+    browser = launched.browser;
+    remote = launched.remote;
+    const context = await browser.createBrowserContext();
+    try {
+      const page = await context.newPage();
+      await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+      await page.setUserAgent(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+      );
+      page.on("dialog", (dialog) => {
+        dialog.dismiss().catch(() => {
+        });
+      });
+      const hostSafetyCache = /* @__PURE__ */ new Map();
+      const isUrlAllowed = (reqUrl) => {
+        if (reqUrl.startsWith("data:") || reqUrl.startsWith("blob:") || reqUrl === "about:blank") {
+          return Promise.resolve(true);
+        }
+        let parsed;
+        try {
+          parsed = new URL(reqUrl);
+        } catch {
+          return Promise.resolve(false);
+        }
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          return Promise.resolve(false);
+        }
+        const hostKey = `${parsed.protocol}//${parsed.host.toLowerCase()}`;
+        const existing = hostSafetyCache.get(hostKey);
+        if (existing) return existing;
+        const check = assertSafeExternalUrl(reqUrl).then(() => true).catch(() => false);
+        hostSafetyCache.set(hostKey, check);
+        return check;
+      };
+      await page.setRequestInterception(true);
+      page.on("request", (request) => {
+        const rType = request.resourceType();
+        if (rType === "media" || rType === "websocket" || rType === "eventsource") {
+          request.abort("blockedbyclient").catch(() => {
+          });
+          return;
+        }
+        isUrlAllowed(request.url()).then((allowed) => {
+          if (!allowed) {
+            return request.abort("accessdenied");
+          }
+          return request.continue();
+        }).catch(() => {
+          request.abort("failed").catch(() => {
+          });
+        });
+      });
+      const navBudget = Math.max(7e3, Math.min(14e3, overallTimeoutMs - (Date.now() - startedAt) - 3500));
+      try {
+        await page.goto(safeTarget.url.toString(), {
+          waitUntil: "domcontentloaded",
+          timeout: navBudget
+        });
+      } catch (err) {
+        if (err instanceof Error && /ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_REFUSED|ERR_ABORTED/i.test(err.message)) {
+          throw unprocessableEntity(
+            `Unable to load ${safeTarget.url.hostname} inside the browser renderer.`,
+            "RENDER_NAVIGATION_FAILED"
+          );
+        }
+      }
+      const hydrationDeadline = Date.now() + Math.min(6500, Math.max(2500, overallTimeoutMs - (Date.now() - startedAt) - 2500));
+      let lastWords = -1;
+      let stableTicks = 0;
+      while (Date.now() < hydrationDeadline) {
+        const wordCountNow = await page.evaluate(() => {
+          const text = (document.body?.innerText || "").trim();
+          return text ? text.split(/\s+/).filter(Boolean).length : 0;
+        }).catch(() => 0);
+        if (wordCountNow >= 20) {
+          if (wordCountNow === lastWords) {
+            stableTicks += 1;
+            if (stableTicks >= 2) break;
+          } else {
+            stableTicks = 0;
+          }
+        }
+        lastWords = wordCountNow;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      await page.evaluate("new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))").catch(() => {
+      });
+      const domCapture = await page.evaluate(`(() => {
+        const parseRgb = (str) => {
+          const m = /rgba?\\(\\s*(\\d+)[,\\s]+(\\d+)[,\\s]+(\\d+)(?:[,/\\s]+([\\d.]+))?\\s*\\)/i.exec(str || '');
+          if (!m) return null;
+          return {
+            r: Number(m[1]),
+            g: Number(m[2]),
+            b: Number(m[3]),
+            a: m[4] === undefined ? 1 : Number(m[4]),
+          };
+        };
+
+        const rgbToHex = (c) => {
+          const h = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+          return '#' + h(c.r) + h(c.g) + h(c.b);
+        };
+
+        const relLuminance = (c) => {
+          const lin = (v) => {
+            const s = v / 255;
+            return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+          };
+          return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+        };
+
+        const contrastRatio = (fg, bg) => {
+          const l1 = relLuminance(fg);
+          const l2 = relLuminance(bg);
+          return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        };
+
+        const getEffectiveBg = (el) => {
+          let cur = el;
+          while (cur) {
+            const bg = parseRgb(getComputedStyle(cur).backgroundColor);
+            if (bg && bg.a > 0.1) return bg;
+            cur = cur.parentElement;
+          }
+          return { r: 255, g: 255, b: 255, a: 1 };
+        };
+
+        const clone = document.documentElement.cloneNode(true);
+        clone.querySelectorAll('input[type="password"], input[type="hidden"]').forEach((el) => {
+          el.removeAttribute('value');
+        });
+        clone.querySelectorAll('script').forEach((s) => {
+          if (!s.getAttribute('src') && s.textContent && s.textContent.length > 2000) {
+            s.textContent = '/* compacted inline script */';
+          }
+        });
+        clone.querySelectorAll('style').forEach((st) => {
+          if (st.textContent && st.textContent.length > 14000) {
+            st.textContent = '/* compacted inline style */';
+          }
+        });
+
+        const serialized = clone.outerHTML;
+        const doctype = document.doctype ? '<!DOCTYPE ' + document.doctype.name + '>\\n' : '<!DOCTYPE html>\\n';
+        const html = (doctype + serialized).slice(0, 480000);
+
+        const bodyText = (document.body && document.body.innerText ? document.body.innerText : '').trim();
+        const wordCount = bodyText ? bodyText.split(/\\s+/).filter(Boolean).length : 0;
+
+        const fonts = new Set();
+        const fontSizes = new Set();
+        const palette = new Set();
+        const spacings = new Set();
+        let smallTapTargets = 0;
+        let totalTapTargets = 0;
+        let lowContrastNodes = 0;
+        let minContrast = 21;
+
+        const bodyStyle = document.body ? getComputedStyle(document.body) : null;
+        const bodyFontSizePx = bodyStyle ? Math.round(parseFloat(bodyStyle.fontSize) || 16) : 16;
+        if (bodyStyle && bodyStyle.fontFamily) {
+          fonts.add(bodyStyle.fontFamily.split(',')[0].replace(/["']/g, '').trim());
+        }
+
+        const elements = Array.from(document.querySelectorAll('h1,h2,h3,p,a,button,section,main,header,footer,nav,div')).slice(0, 260);
+        for (const el of elements) {
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+          const fam = cs.fontFamily ? cs.fontFamily.split(',')[0].replace(/["']/g, '').trim() : '';
+          if (fam) fonts.add(fam);
+          const fs = parseFloat(cs.fontSize);
+          if (fs > 0) fontSizes.add(Math.round(fs));
+          const fg = parseRgb(cs.color);
+          const bg = parseRgb(cs.backgroundColor);
+          if (fg && fg.a > 0.2) palette.add(rgbToHex(fg));
+          if (bg && bg.a > 0.2) palette.add(rgbToHex(bg));
+          for (const prop of ['paddingTop', 'paddingBottom', 'marginTop', 'marginBottom']) {
+            const val = parseFloat(cs[prop]);
+            if (val > 0 && val <= 160) spacings.add(Math.round(val));
+          }
+        }
+
+        document.querySelectorAll('a, button, [role="button"], input, select').forEach((el, idx) => {
+          if (idx > 140) return;
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) return;
+          totalTapTargets += 1;
+          if (rect.width < 44 && rect.height < 44) smallTapTargets += 1;
+        });
+
+        document.querySelectorAll('h1,h2,h3,p,a,button,li,span').forEach((el, idx) => {
+          if (idx > 140) return;
+          const direct = Array.from(el.childNodes)
+            .filter((n) => n.nodeType === 3)
+            .map((n) => n.textContent || '')
+            .join('')
+            .trim();
+          if (!direct) return;
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) return;
+          const cs = getComputedStyle(el);
+          const fg = parseRgb(cs.color);
+          if (!fg || fg.a < 0.2) return;
+          const bg = getEffectiveBg(el);
+          const ratio = contrastRatio(fg, bg);
+          if (ratio < minContrast) minContrast = ratio;
+          const fs = parseFloat(cs.fontSize) || 14;
+          const bold = Number(cs.fontWeight) >= 700;
+          const isLarge = fs >= 24 || (bold && fs >= 18.66);
+          if (ratio < (isLarge ? 3.0 : 4.5)) lowContrastNodes += 1;
+        });
+
+        const spacingArr = Array.from(spacings).slice(0, 30);
+        const onGrid = spacingArr.filter((v) => v % 4 === 0).length;
+
+        const nav = performance.getEntriesByType('navigation')[0];
+        const paints = performance.getEntriesByType('paint');
+        const fp = paints.find((p) => p.name === 'first-paint');
+        const fcp = paints.find((p) => p.name === 'first-contentful-paint');
+        const resources = performance.getEntriesByType('resource');
+        const transferBytes = resources.reduce((sum, r) => sum + (r.transferSize || 0), 0);
+
+        const runtimeTiming = {
+          ttfbMs: nav ? Math.round(Math.max(0, nav.responseStart - nav.requestStart)) : undefined,
+          domInteractiveMs: nav ? Math.round(Math.max(0, nav.domInteractive)) : undefined,
+          domContentLoadedMs: nav ? Math.round(Math.max(0, nav.domContentLoadedEventEnd)) : undefined,
+          loadEventMs: nav && nav.loadEventEnd > 0 ? Math.round(nav.loadEventEnd) : undefined,
+          firstPaintMs: fp ? Math.round(fp.startTime) : undefined,
+          fcpMs: fcp ? Math.round(fcp.startTime) : undefined,
+          transferSizeKb: Math.round(((nav ? nav.transferSize : 0) + transferBytes) / 1024),
+        };
+
+        const perfMem = performance.memory;
+        const memoryTelemetry = {
+          usedJsHeapMb: perfMem ? Number((perfMem.usedJSHeapSize / (1024 * 1024)).toFixed(1)) : undefined,
+          totalJsHeapMb: perfMem ? Number((perfMem.totalJSHeapSize / (1024 * 1024)).toFixed(1)) : undefined,
+          jsHeapLimitMb: perfMem ? Number((perfMem.jsHeapSizeLimit / (1024 * 1024)).toFixed(1)) : undefined,
+          styleRuleCount: Array.from(document.styleSheets || []).reduce((acc, sheet) => {
+            try {
+              return acc + (sheet.cssRules ? sheet.cssRules.length : 0);
+            } catch {
+              return acc;
+            }
+          }, 0),
+          decodedImageCount: document.querySelectorAll('img').length,
+          canvasCount: document.querySelectorAll('canvas').length,
+          iframeCount: document.querySelectorAll('iframe').length,
+          svgCount: document.querySelectorAll('svg').length,
+          source: perfMem ? 'chromium-performance-memory' : 'dom-only',
+        };
+
+        return {
+          title: document.title || '',
+          html,
+          wordCount,
+          renderedMetricsRaw: {
+            fontFamilies: Array.from(fonts).slice(0, 12),
+            fontSizesPx: Array.from(fontSizes).sort((a, b) => a - b).slice(0, 20),
+            bodyFontSizePx,
+            paletteHexCount: palette.size,
+            paletteSample: Array.from(palette).slice(0, 12),
+            spacingValuesPx: spacingArr,
+            spacingOnGridRatio: spacingArr.length ? Number((onGrid / spacingArr.length).toFixed(2)) : 1,
+            smallTapTargets,
+            totalTapTargets,
+            lowContrastNodes,
+            minContrastRatio: Number(minContrast.toFixed(2)),
+            viewportWidth: window.innerWidth,
+            viewportHeight: window.innerHeight,
+            runtimeTiming,
+            memoryTelemetry,
+          },
+        };
+      })()`);
+      let screenshotDataUrl;
+      try {
+        const b64 = await page.screenshot({
+          type: "jpeg",
+          quality: 58,
+          encoding: "base64"
+        });
+        if (b64 && b64.length < 12e5) {
+          screenshotDataUrl = `data:image/jpeg;base64,${b64}`;
+        }
+      } catch {
+      }
+      const finalUrl = redactUrlSecrets(page.url() || safeTarget.url.toString());
+      const cleanHtml = redactSensitiveHtml(domCapture.html);
+      const cleanTitle = redactSensitiveText(domCapture.title || finalUrl).slice(0, 140);
+      const renderedMetrics = sanitizeRenderedMetrics({
+        ...domCapture.renderedMetricsRaw,
+        ...screenshotDataUrl ? { screenshotDataUrl } : {}
+      });
+      if (!renderedMetrics || domCapture.wordCount < 5) {
+        throw unprocessableEntity(
+          "Even after executing JavaScript in a headless browser, the page rendered almost no readable content. Try pasting the HTML snapshot directly.",
+          "RENDER_EMPTY_CONTENT"
+        );
+      }
+      return {
+        html: cleanHtml,
+        finalUrl,
+        title: cleanTitle,
+        renderedMetrics,
+        wordCount: domCapture.wordCount,
+        renderTimeMs: Date.now() - startedAt
+      };
+    } finally {
+      await context.close().catch(() => {
+      });
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === "AppHttpError") {
+      throw err;
+    }
+    const msg = err instanceof Error ? err.message : "Unable to render this page.";
+    throw badGateway(
+      `Browser renderer could not complete for this page (${msg.slice(0, 160)}). Try Paste Rendered HTML or run the PageLens Chrome Extension.`,
+      "RENDER_FAILED"
+    );
+  } finally {
+    if (browser) {
+      if (remote) {
+        await browser.disconnect().catch(() => {
+        });
+      } else {
+        await browser.close().catch(() => {
+        });
+      }
+    }
+  }
+}
+
 // server/sitemap.ts
-import * as cheerio5 from "cheerio";
+import * as cheerio6 from "cheerio";
 var SKIP_EXTENSION_RE = /\.(png|jpe?g|gif|webp|svg|ico|pdf|zip|gz|tar|mp4|mp3|wav|woff2?|ttf|eot|css|js|json|xml)(\?.*)?$/i;
 var SITEMAP_ACCEPT = "application/xml,text/xml,text/plain;q=0.9,*/*;q=0.8";
 var SITEMAP_CONTENT_TYPES = [
@@ -7047,7 +8250,7 @@ function normalizeHttpUrl(raw) {
 }
 function parseSitemapXml(xml, opts = {}) {
   const maxUrls = Math.max(1, Math.min(200, opts.maxUrls ?? 100));
-  const $ = cheerio5.load(xml, { xmlMode: true });
+  const $ = cheerio6.load(xml, { xmlMode: true });
   const pageUrlSet = /* @__PURE__ */ new Set();
   const childSitemapSet = /* @__PURE__ */ new Set();
   $("sitemap > loc").each((_, el) => {
@@ -7329,6 +8532,25 @@ app.post("/api/grade", async (req, res) => {
     res.status(statusCode).json(body);
   }
 });
+app.post("/api/render", async (req, res) => {
+  try {
+    const session = await getSessionFromRequest(req);
+    const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
+    const rl = await enforceRateLimit("render", clientIp, session ? `org:${session.orgId}` : "anon");
+    res.setHeader("X-RateLimit-Limit", String(rl.limit));
+    res.setHeader("X-RateLimit-Remaining", String(rl.remaining));
+    const parsed = parseOrThrow(renderRequestSchema, req.body ?? {});
+    const rendered = await renderPageWithBrowser(parsed.url);
+    res.status(200).json(rendered);
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    if (statusCode === 429 && typeof body.retryAfterSeconds === "number") {
+      res.setHeader("Retry-After", String(body.retryAfterSeconds));
+    }
+    console.error(`[POST /api/render] ${statusCode}:`, body.error);
+    res.status(statusCode).json(body);
+  }
+});
 app.post("/api/plagiarism", async (req, res) => {
   try {
     const session = await getSessionFromRequest(req);
@@ -7371,6 +8593,25 @@ app.post("/api/sitemap", async (req, res) => {
       res.setHeader("Retry-After", String(body.retryAfterSeconds));
     }
     console.error(`[POST /api/sitemap] ${statusCode}:`, body.error);
+    res.status(statusCode).json(body);
+  }
+});
+app.post("/api/competitors", async (req, res) => {
+  try {
+    const session = await getSessionFromRequest(req);
+    const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
+    const rl = await enforceRateLimit("competitors", clientIp, session ? `org:${session.orgId}` : "anon");
+    res.setHeader("X-RateLimit-Limit", String(rl.limit));
+    res.setHeader("X-RateLimit-Remaining", String(rl.remaining));
+    const body = parseOrThrow(competitorsRequestSchema, req.body ?? {});
+    const result = await findCompetitorsForUrl(body);
+    res.status(200).json(result);
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    if (statusCode === 429 && typeof body.retryAfterSeconds === "number") {
+      res.setHeader("Retry-After", String(body.retryAfterSeconds));
+    }
+    console.error(`[POST /api/competitors] ${statusCode}:`, body.error);
     res.status(statusCode).json(body);
   }
 });
@@ -7483,7 +8724,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, "dist");
-    if (fs.existsSync(distDir)) {
+    if (fs2.existsSync(distDir)) {
       app.use(express.static(distDir));
       app.get("*", (_req, res) => {
         res.sendFile(path.join(distDir, "index.html"));

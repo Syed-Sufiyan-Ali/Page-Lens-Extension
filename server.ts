@@ -25,16 +25,20 @@ import {
 } from './server/db.ts';
 import { toHttpErrorResponse } from './server/errors.ts';
 import { buildExtensionZipBuffer } from './server/extensionZip.ts';
+import { findCompetitorsForUrl } from './server/competitors.ts';
 import { applyCorsHeaders, applySecurityHeaders, isHttpsRequest } from './server/headers.ts';
 import { enforceRateLimit, extractClientIp } from './server/ratelimit.ts';
+import { renderPageWithBrowser } from './server/renderer.ts';
 import { fetchSitemapUrls, parseSitemapXml } from './server/sitemap.ts';
 import {
   auditLogQuerySchema,
   authLoginSchema,
   authRegisterSchema,
   authSetupSchema,
+  competitorsRequestSchema,
   historyQuerySchema,
   parseOrThrow,
+  renderRequestSchema,
   retentionRequestSchema,
   sitemapRequestSchema,
   trendsQuerySchema,
@@ -194,6 +198,27 @@ app.post('/api/grade', async (req, res) => {
   }
 });
 
+app.post('/api/render', async (req, res) => {
+  try {
+    const session = await getSessionFromRequest(req);
+    const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
+    const rl = await enforceRateLimit('render', clientIp, session ? `org:${session.orgId}` : 'anon');
+    res.setHeader('X-RateLimit-Limit', String(rl.limit));
+    res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
+
+    const parsed = parseOrThrow(renderRequestSchema, (req.body ?? {}) as Record<string, unknown>);
+    const rendered = await renderPageWithBrowser(parsed.url);
+    res.status(200).json(rendered);
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    if (statusCode === 429 && typeof body.retryAfterSeconds === 'number') {
+      res.setHeader('Retry-After', String(body.retryAfterSeconds));
+    }
+    console.error(`[POST /api/render] ${statusCode}:`, body.error);
+    res.status(statusCode).json(body);
+  }
+});
+
 app.post('/api/plagiarism', async (req, res) => {
   try {
     const session = await getSessionFromRequest(req);
@@ -241,6 +266,27 @@ app.post('/api/sitemap', async (req, res) => {
       res.setHeader('Retry-After', String(body.retryAfterSeconds));
     }
     console.error(`[POST /api/sitemap] ${statusCode}:`, body.error);
+    res.status(statusCode).json(body);
+  }
+});
+
+app.post('/api/competitors', async (req, res) => {
+  try {
+    const session = await getSessionFromRequest(req);
+    const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
+    const rl = await enforceRateLimit('competitors', clientIp, session ? `org:${session.orgId}` : 'anon');
+    res.setHeader('X-RateLimit-Limit', String(rl.limit));
+    res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
+
+    const body = parseOrThrow(competitorsRequestSchema, (req.body ?? {}) as Record<string, unknown>);
+    const result = await findCompetitorsForUrl(body);
+    res.status(200).json(result);
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    if (statusCode === 429 && typeof body.retryAfterSeconds === 'number') {
+      res.setHeader('Retry-After', String(body.retryAfterSeconds));
+    }
+    console.error(`[POST /api/competitors] ${statusCode}:`, body.error);
     res.status(statusCode).json(body);
   }
 });

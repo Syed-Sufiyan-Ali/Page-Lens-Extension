@@ -12,6 +12,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import React, { useState } from 'react';
+import { CHROME_WEBSTORE_URL } from '../lib/extensionLink';
 import type { AuditRecord, PillarId } from '../types/audit';
 import { resolveAiStudioOrigin } from '../lib/aiStudioHandoff';
 import {
@@ -38,9 +39,19 @@ interface ExtensionSimulatorProps {
   onSelectPillar: (id: PillarId) => void;
   isScanning: boolean;
   scanStepLabel: string;
+  attemptedTarget?: string | null;
   errorMessage: string | null;
+  needsRenderingInfo?: {
+    message: string;
+    recommendation: string;
+    url?: string;
+  } | null;
   onFallbackToPaste: () => void;
+  onDismissNeedsRendering?: () => void;
+  onGrantRenderPermission?: (url: string) => void;
+  renderCandidateUrl?: string | null;
   onRetry?: () => void;
+  onRunSample?: () => void;
   onOpenOriginality: () => void;
   onOpenQuickFixesAiStudio: () => void;
   soundEnabled: boolean;
@@ -57,9 +68,15 @@ export function ExtensionSimulator({
   onSelectPillar,
   isScanning,
   scanStepLabel,
+  attemptedTarget,
   errorMessage,
+  needsRenderingInfo,
   onFallbackToPaste,
+  onDismissNeedsRendering,
+  onGrantRenderPermission,
+  renderCandidateUrl,
   onRetry,
+  onRunSample,
   onOpenOriginality,
   onOpenQuickFixesAiStudio,
   soundEnabled,
@@ -174,11 +191,20 @@ export function ExtensionSimulator({
               <div className="space-y-2">
                 <p className="leading-relaxed">{errorMessage}</p>
                 <div className="flex flex-wrap items-center gap-3">
+                  {onGrantRenderPermission && renderCandidateUrl && (
+                    <button
+                      type="button"
+                      onClick={() => onGrantRenderPermission(renderCandidateUrl)}
+                      className="rounded-md bg-[#5C1025] px-2.5 py-1 text-[11px] font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] cursor-pointer"
+                    >
+                      Grant Permission &amp; Render
+                    </button>
+                  )}
                   {onRetry && (
                     <button
                       type="button"
                       onClick={onRetry}
-                      className="rounded-md bg-[#5C1025] px-2.5 py-1 text-[11px] font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] cursor-pointer"
+                      className="rounded-md border border-[#5C1025]/35 bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-semibold text-[#5C1025] hover:bg-[#FBF2F4] cursor-pointer"
                     >
                       Retry URL
                     </button>
@@ -196,12 +222,65 @@ export function ExtensionSimulator({
           </motion.div>
         )}
 
+        {needsRenderingInfo && !isScanning && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="rounded-lg border border-[#9A5A13]/35 bg-[#FFF9F2] p-3 text-xs text-[#4A3828]"
+            role="alert"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#9A5A13]" />
+              <div className="space-y-2">
+                <div className="font-semibold text-[#241016]">
+                  JavaScript app shell — rendered DOM needed
+                </div>
+                <p className="leading-relaxed">{needsRenderingInfo.message}</p>
+                <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                  {onGrantRenderPermission && (needsRenderingInfo.url || attemptedTarget) && (
+                    <button
+                      type="button"
+                      onClick={() => onGrantRenderPermission((needsRenderingInfo.url || attemptedTarget)!)}
+                      className="rounded-md bg-[#5C1025] px-2.5 py-1 text-[11px] font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] cursor-pointer"
+                    >
+                      Grant Permission &amp; Render Page
+                    </button>
+                  )}
+                  <a
+                    href={CHROME_WEBSTORE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-md bg-[#241016] px-2.5 py-1 text-[11px] font-semibold text-[#FFFFFF] hover:bg-[#4A1A26] cursor-pointer"
+                  >
+                    Add Extension
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDismissNeedsRendering?.();
+                      onFallbackToPaste();
+                    }}
+                    className="font-semibold text-[#3B0A16] underline underline-offset-4 hover:text-[#5C1025] cursor-pointer"
+                  >
+                    Paste Rendered HTML
+                  </button>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+
         {isScanning ? (
           <div className="flex flex-1 flex-col items-center justify-center py-12 text-center">
             <ApertureMark size={54} spinning />
             <div className="mt-4 font-display text-lg font-semibold text-[#241016]">
               Inspecting active tab
             </div>
+            {attemptedTarget && (
+              <div className="mt-1 max-w-[300px] truncate font-mono text-[11px] text-[#5C1025]">
+                {attemptedTarget}
+              </div>
+            )}
             <p className="mt-1 text-xs text-[#5E4B50]">
               {scanStepLabel || 'Analyzing DOM structure, contrast cues, and copy rhythm...'}
             </p>
@@ -219,24 +298,71 @@ export function ExtensionSimulator({
             </div>
           </div>
         ) : !audit ? (
-          <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
-            <div className="grid grid-cols-5 gap-2">
-              {['UX', 'PR', 'AE', 'PF', 'A11Y'].map((lbl) => (
-                <div
-                  key={lbl}
-                  className="flex h-11 w-11 items-center justify-center rounded-full border border-[#DECFC2] bg-[#FFFFFF] font-mono text-[10px] font-medium text-[#82776F]"
-                >
-                  {lbl}
+          errorMessage || needsRenderingInfo ? (
+            <div className="flex flex-1 flex-col items-center justify-center py-8 text-center">
+              <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[#DECFC2] bg-[#FFFFFF] text-[#5C1025]">
+                {needsRenderingInfo ? (
+                  <AlertTriangle className="h-5 w-5 text-[#9A5A13]" />
+                ) : (
+                  <AlertCircle className="h-5 w-5 text-[#C81E3A]" />
+                )}
+              </div>
+              <h3 className="mt-4 font-display text-base font-semibold text-[#241016]">
+                {needsRenderingInfo
+                  ? 'Rendered browser DOM needed'
+                  : 'No scores generated for this target'}
+              </h3>
+              {attemptedTarget && (
+                <div className="mt-1 max-w-[300px] truncate font-mono text-[11px] text-[#7A6369]">
+                  {attemptedTarget}
                 </div>
-              ))}
+              )}
+              <p className="mt-2 max-w-[280px] text-xs leading-relaxed text-[#5E4B50]">
+                {needsRenderingInfo
+                  ? 'Previous audit results were cleared. Grant permission above to run this JavaScript app in a headless browser, or use the Chrome Extension / Paste HTML.'
+                  : 'Previous audit results were cleared so stale scores are never shown. Verify the URL above, grant browser render permission, or paste HTML directly.'}
+              </p>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {onGrantRenderPermission && (needsRenderingInfo?.url || renderCandidateUrl) && (
+                  <button
+                    type="button"
+                    onClick={() => onGrantRenderPermission((needsRenderingInfo?.url || renderCandidateUrl)!)}
+                    className="rounded-lg bg-[#5C1025] px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] cursor-pointer"
+                  >
+                    Grant Permission &amp; Render
+                  </button>
+                )}
+                {onRunSample && (
+                  <button
+                    type="button"
+                    onClick={onRunSample}
+                    className="rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-3.5 py-2 text-xs font-semibold text-[#241016] hover:border-[#5C1025] hover:text-[#5C1025] cursor-pointer"
+                  >
+                    Run Sample Tab Instead
+                  </button>
+                )}
+              </div>
             </div>
-            <h3 className="mt-5 font-display text-lg font-semibold text-[#241016]">
-              Ready to grade
-            </h3>
-            <p className="mt-1.5 max-w-[280px] text-xs leading-relaxed text-[#5E4B50]">
-              Select a sample tab on the left or paste a website URL to populate all five grade dials and the AI originality check.
-            </p>
-          </div>
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
+              <div className="grid grid-cols-5 gap-2">
+                {['UX', 'PR', 'AE', 'PF', 'A11Y'].map((lbl) => (
+                  <div
+                    key={lbl}
+                    className="flex h-11 w-11 items-center justify-center rounded-full border border-[#DECFC2] bg-[#FFFFFF] font-mono text-[10px] font-medium text-[#82776F]"
+                  >
+                    {lbl}
+                  </div>
+                ))}
+              </div>
+              <h3 className="mt-5 font-display text-lg font-semibold text-[#241016]">
+                Ready to grade
+              </h3>
+              <p className="mt-1.5 max-w-[280px] text-xs leading-relaxed text-[#5E4B50]">
+                Select a sample tab on the left or paste a website URL to populate all five grade dials and the AI originality check.
+              </p>
+            </div>
+          )
         ) : (
           <AnimatePresence mode="wait">
             {extTab === 'grades' && (

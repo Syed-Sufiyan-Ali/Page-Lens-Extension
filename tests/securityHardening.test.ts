@@ -20,7 +20,7 @@ import {
 import { AppHttpError, toHttpErrorResponse } from '../server/errors.ts';
 import { buildExtensionZipBuffer } from '../server/extensionZip.ts';
 import { PLAGIARISM_SCHEMA, WEBSITE_AUDIT_SCHEMA } from '../server/gemini.ts';
-import { applySecurityHeaders } from '../server/headers.ts';
+import { applyCorsHeaders, applySecurityHeaders } from '../server/headers.ts';
 import { _resetRateLimitMemoryForTests, enforceRateLimit, extractClientIp } from '../server/ratelimit.ts';
 import { redactSensitiveHtml, redactSensitiveText, redactUrlSecrets } from '../server/redact.ts';
 import { assertSafeExternalUrl, isBlockedIp } from '../server/security.ts';
@@ -291,6 +291,28 @@ describe('Phase 5: Chrome extension manifest & API origin allow-list', () => {
     expect(panelJs).toContain('ALLOWED_API_ORIGINS');
     expect(panelJs).toContain('https://pagelens.example.com');
     expect(panelJs).toContain('chrome.storage.session');
+    expect(panelJs).toContain('safeReadJson');
+  });
+
+  it('allows valid chrome-extension origins without credentials while blocking arbitrary HTTPS origins', () => {
+    const extHeaders: Record<string, string | number | readonly string[]> = {};
+    applyCorsHeaders(
+      { headers: { origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop' } },
+      { setHeader: (k, v) => { extHeaders[k] = v; } },
+      { allowCredentials: true },
+    );
+    expect(extHeaders['Access-Control-Allow-Origin']).toBe(
+      'chrome-extension://abcdefghijklmnopabcdefghijklmnop',
+    );
+    expect(extHeaders['Access-Control-Allow-Credentials']).toBeUndefined();
+
+    const evilHeaders: Record<string, string | number | readonly string[]> = {};
+    applyCorsHeaders(
+      { headers: { origin: 'https://evil.example.net' } },
+      { setHeader: (k, v) => { evilHeaders[k] = v; } },
+      { allowCredentials: true },
+    );
+    expect(evilHeaders['Access-Control-Allow-Origin']).toBeUndefined();
   });
 });
 

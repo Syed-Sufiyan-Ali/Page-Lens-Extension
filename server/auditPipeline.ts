@@ -172,6 +172,7 @@ export async function executeGradePipeline(
   rawBody: Record<string, unknown>,
   session?: AuthSession | null,
 ): Promise<AuditRecord> {
+  const pipelineStartedAt = Date.now();
   const body = parseOrThrow(gradeRequestSchema, rawBody);
   const mode: InputMode = body.mode;
   const source: 'web' | 'extension' | 'batch' = body.source ?? 'web';
@@ -196,9 +197,12 @@ export async function executeGradePipeline(
       responseHeaders = fetched.responseHeaders;
       setCookies = fetched.setCookies;
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to fetch the provided URL.';
+      const canRender = /HTTP 401|HTTP 403|HTTP 406|HTTP 429|took too long/i.test(msg);
       throw unprocessableEntity(
-        err instanceof Error ? err.message : 'Unable to fetch the provided URL.',
+        msg,
         'URL_FETCH_FAILED',
+        canRender ? { canRender: true, url: rawUrl } : undefined,
       );
     }
   } else if (mode === 'html') {
@@ -226,16 +230,17 @@ export async function executeGradePipeline(
   const safeMetrics = { ...metrics, extractedText: safeExtractedText };
 
   if (safeMetrics.isSpaShell && !renderedMetrics) {
-    const payload: NeedsRenderingResponse = {
+    const payload: NeedsRenderingResponse & { canRender: boolean } = {
       status: 'needs-rendering',
+      canRender: true,
       url: targetUrl,
       title: safeMetrics.title,
       wordCount: safeMetrics.wordCount,
       scoringVersion: SCORING_VERSION,
       message:
-        'This URL returned a client-rendered app shell with under 15 visible words, so PageLens did not score it.',
+        'This URL returned a client-rendered app shell with under 15 visible words.',
       recommendation:
-        'Install and run the PageLens Chrome Extension on the open tab to capture the rendered DOM, computed styles, contrast, and screenshot.',
+        'Grant permission to run a headless browser render, or use the PageLens Chrome Extension / Paste Rendered HTML.',
     };
     throw unprocessableEntity(payload.message, 'NEEDS_RENDERING', payload as unknown as Record<string, unknown>);
   }
@@ -255,18 +260,24 @@ export async function executeGradePipeline(
 
   const axeViolations = mergeAxeViolations(serverAxeViolations, renderedMetrics?.axeViolations);
 
+  // Reserve total pipeline headroom well under Vercel's 30s function timeout
+  const totalBudgetMs = process.env.VERCEL === '1' ? 21_500 : 23_000;
+  const remainingMs = totalBudgetMs - (Date.now() - pipelineStartedAt);
+  const geminiTimeoutMs = Math.max(4_500, Math.min(12_000, remainingMs));
+
   const audit = await runWebsiteAuditWithGemini({
     inputMode: mode,
     targetUrl,
     title,
     metrics: safeMetrics,
-    htmlSnippet: redactSensitiveHtml(html.slice(0, 10_000)),
+    htmlSnippet: redactSensitiveHtml(html.slice(0, 4_500)),
     pageSpeed,
     axeViolations,
     renderedMetrics,
     webMatches: webSearch.matches,
     searchProvider: webSearch.provider,
     source,
+    geminiTimeoutMs,
   });
 
   const diagnostics = buildTechnicalDiagnostics({
@@ -307,6 +318,7 @@ export async function executePlagiarismPipeline(
   rawBody: Record<string, unknown>,
   session?: AuthSession | null,
 ): Promise<OriginalityReport> {
+  const pipelineStartedAt = Date.now();
   const body = parseOrThrow(plagiarismRequestSchema, rawBody);
   const redactedText = redactSensitiveText(body.text);
   const sourceLabel = body.sourceLabel ? redactSensitiveText(body.sourceLabel.slice(0, 120)) : undefined;
@@ -320,6 +332,10 @@ export async function executePlagiarismPipeline(
       ? await searchWebForMatches(redactedText, sourceUrl)
       : { provider: 'none' as const, matches: [] };
 
+  const totalBudgetMs = process.env.VERCEL === '1' ? 21_500 : 23_000;
+  const remainingMs = totalBudgetMs - (Date.now() - pipelineStartedAt);
+  const geminiTimeoutMs = Math.max(4_500, Math.min(12_000, remainingMs));
+
   const report = await runPlagiarismAuditWithGemini({
     text: redactedText.slice(0, 16_000),
     sourceLabel,
@@ -327,6 +343,7 @@ export async function executePlagiarismPipeline(
     stats,
     webMatches: webSearch.matches,
     searchProvider: webSearch.provider,
+    geminiTimeoutMs,
   });
 
   if (session) {

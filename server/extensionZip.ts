@@ -155,10 +155,16 @@ function captureRedactedHtml() {
     }
   });
 
-  // Remove live value attributes and serialize safely, then restore DOM
-  let html = root.outerHTML.slice(0, 180000);
+  // Serialize redacted HTML cleanly without silently chopping off <body> behind huge inline styles/scripts
+  let html = root.outerHTML;
   // Extra defense: redact any serialized value="..." inside password inputs
   html = html.replace(/(<input[^>]*type=["']password["'][^>]*?value=["'])[^"']*(["'])/gi, '$1[REDACTED]$2');
+  if (html.length > 260000) {
+    html = html
+      .replace(/<script(?![^>]*\bsrc=)[^>]*>[\s\S]{1500,}?<\/script>/gi, '<script>/* trimmed */<\/script>')
+      .replace(/<style[^>]*>[\s\S]{12000,}?<\/style>/gi, '<style>/* trimmed */<\/style>');
+  }
+  html = html.slice(0, 360000);
 
   for (const entry of restored) {
     if (entry[2]) {
@@ -704,6 +710,44 @@ async function buildAuthHeaders(includeJson) {
   return headers;
 }
 
+async function fetchWithTimeout(url, options, timeoutMs) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 28000) : null;
+  try {
+    return await fetch(url, controller ? Object.assign({}, options, { signal: controller.signal }) : options);
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      throw new Error('The PageLens server timed out before finishing. Try again in a moment.');
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function safeReadJson(res) {
+  const raw = await res.text();
+  let data = null;
+  try {
+    data = raw ? JSON.parse(raw) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    if (data && typeof data.error === 'string' && data.error) {
+      throw new Error(data.error);
+    }
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      throw new Error('The PageLens server timed out while inspecting this page (HTTP ' + res.status + '). Try again.');
+    }
+    throw new Error('Request failed (HTTP ' + res.status + ').');
+  }
+  if (!data) {
+    throw new Error('Server returned an unexpected empty response (HTTP ' + res.status + ').');
+  }
+  return data;
+}
+
 async function refreshAuthStatus() {
   const statusEl = document.getElementById('auth-status');
   const signOutBtn = document.getElementById('sign-out-btn');
@@ -787,9 +831,14 @@ function renderAudit(data) {
 
   const winsCard = el('div', 'card');
   winsCard.appendChild(el('strong', '', 'Top Fixes'));
-  (data.quickWins || []).slice(0, 4).forEach((win) => {
-    winsCard.appendChild(el('div', 'finding muted', '• ' + win));
-  });
+  const winsList = Array.isArray(data.quickWins) ? data.quickWins.slice(0, 4) : [];
+  if (winsList.length === 0) {
+    winsCard.appendChild(el('div', 'finding muted', 'All primary checks passed — keep monitoring performance and accessibility budgets.'));
+  } else {
+    winsList.forEach((win) => {
+      winsCard.appendChild(el('div', 'finding muted', '• ' + win));
+    });
+  }
   root.appendChild(winsCard);
 }
 
@@ -809,17 +858,22 @@ function renderOriginality(report) {
   root.appendChild(summary);
 
   const sCard = el('div', 'card');
-  (report.sentences || []).slice(0, 8).forEach((s) => {
-    const item = el('div', 'sentence');
-    const flagCls = s.flag === 'original' ? 'emerald' : (s.flag === 'ai-pattern' ? 'crimson' : 'amber');
-    item.appendChild(el('div', 'mono ' + flagCls, s.flag.toUpperCase() + ' · ' + s.confidence + '%'));
-    item.appendChild(el('div', '', s.text));
-    item.appendChild(el('div', 'muted', s.reason));
-    if (s.rewrite && s.flag !== 'original') {
-      item.appendChild(el('div', 'muted', 'Rewrite: ' + s.rewrite));
-    }
-    sCard.appendChild(item);
-  });
+  const sentenceList = Array.isArray(report.sentences) ? report.sentences.slice(0, 8) : [];
+  if (sentenceList.length === 0) {
+    sCard.appendChild(el('div', 'muted', 'No individual sentences crossed the minimum length threshold for highlighting.'));
+  } else {
+    sentenceList.forEach((s) => {
+      const item = el('div', 'sentence');
+      const flagCls = s.flag === 'original' ? 'emerald' : (s.flag === 'ai-pattern' ? 'crimson' : 'amber');
+      item.appendChild(el('div', 'mono ' + flagCls, s.flag.toUpperCase() + ' · ' + s.confidence + '%'));
+      item.appendChild(el('div', '', s.text));
+      item.appendChild(el('div', 'muted', s.reason));
+      if (s.rewrite && s.flag !== 'original') {
+        item.appendChild(el('div', 'muted', 'Rewrite: ' + s.rewrite));
+      }
+      sCard.appendChild(item);
+    });
+  }
   root.appendChild(sCard);
 }
 
@@ -929,13 +983,12 @@ document.getElementById('sign-in-btn').addEventListener('click', async () => {
     const origin = await getOrigin();
     const granted = await ensureHostPermission(origin);
     if (!granted) throw new Error('Permission to contact the allow-listed server was declined.');
-    const res = await fetch(origin + '/api/auth/login', {
+    const res = await fetchWithTimeout(origin + '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Sign-in failed.');
+    }, 15000);
+    const data = await safeReadJson(res);
     await setSessionAuth(data.token, data.session && data.session.email, data.session && data.session.orgId);
     document.getElementById('auth-password').value = '';
     refreshAuthStatus();
@@ -970,12 +1023,38 @@ if (dockBtn) {
   });
 }
 
-chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-  const tab = tabs && tabs[0];
-  if (tab && tab.url) {
-    document.getElementById('active-tab-meta').textContent = tab.title + ' — ' + tab.url;
-  }
-});
+let currentTabUrl = '';
+
+function refreshActiveTabMeta(clearOnChange) {
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    const tab = tabs && tabs[0];
+    if (tab && tab.url) {
+      if (clearOnChange && currentTabUrl && currentTabUrl !== tab.url) {
+        showError('');
+        const gradeRoot = document.getElementById('grade-results');
+        if (gradeRoot) gradeRoot.textContent = '';
+      }
+      currentTabUrl = tab.url;
+      document.getElementById('active-tab-meta').textContent = (tab.title || tab.url) + ' — ' + tab.url;
+    }
+  });
+}
+
+refreshActiveTabMeta(false);
+
+if (chrome.tabs && chrome.tabs.onActivated) {
+  chrome.tabs.onActivated.addListener(() => {
+    refreshActiveTabMeta(true);
+  });
+}
+
+if (chrome.tabs && chrome.tabs.onUpdated) {
+  chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
+    if (tab && tab.active && (changeInfo.url || changeInfo.status === 'complete')) {
+      refreshActiveTabMeta(Boolean(changeInfo.url));
+    }
+  });
+}
 
 chrome.storage.local.get(['uploadConsent'], (res) => {
   if (res.uploadConsent === true) {
@@ -1000,6 +1079,8 @@ async function ensureHostPermission(origin) {
 
 document.getElementById('scan-tab-btn').addEventListener('click', async () => {
   const btn = document.getElementById('scan-tab-btn');
+  const gradeRoot = document.getElementById('grade-results');
+  if (gradeRoot) gradeRoot.textContent = '';
   showError('');
 
   if (!document.getElementById('consent-checkbox').checked) {
@@ -1016,6 +1097,8 @@ document.getElementById('scan-tab-btn').addEventListener('click', async () => {
     if (!tab.url || !/^https?:\\/\\//i.test(tab.url)) {
       throw new Error('Open a standard http:// or https:// web page to grade it.');
     }
+    currentTabUrl = tab.url;
+    document.getElementById('active-tab-meta').textContent = (tab.title || tab.url) + ' — ' + tab.url;
 
     const origin = await getOrigin();
     const granted = await ensureHostPermission(origin);
@@ -1047,7 +1130,7 @@ document.getElementById('scan-tab-btn').addEventListener('click', async () => {
     }
 
     btn.textContent = 'Grading page...';
-    const res = await fetch(origin + '/api/grade', {
+    const res = await fetchWithTimeout(origin + '/api/grade', {
       method: 'POST',
       headers: await buildAuthHeaders(true),
       body: JSON.stringify({
@@ -1058,9 +1141,8 @@ document.getElementById('scan-tab-btn').addEventListener('click', async () => {
         html: snapshot.html,
         renderedMetrics: snapshot.renderedMetrics,
       }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Could not grade this tab.');
+    }, 29000);
+    const data = await safeReadJson(res);
 
     renderAudit(data);
     saveToHistory({
@@ -1080,6 +1162,8 @@ document.getElementById('scan-tab-btn').addEventListener('click', async () => {
 
 document.getElementById('scan-copy-btn').addEventListener('click', async () => {
   const btn = document.getElementById('scan-copy-btn');
+  const origRoot = document.getElementById('orig-results');
+  if (origRoot) origRoot.textContent = '';
   const text = document.getElementById('copy-input').value.trim();
   showError('');
   if (text.length < 40) {
@@ -1091,7 +1175,7 @@ document.getElementById('scan-copy-btn').addEventListener('click', async () => {
   try {
     const origin = await getOrigin();
     await ensureHostPermission(origin);
-    const res = await fetch(origin + '/api/plagiarism', {
+    const res = await fetchWithTimeout(origin + '/api/plagiarism', {
       method: 'POST',
       headers: await buildAuthHeaders(true),
       body: JSON.stringify({
@@ -1099,9 +1183,8 @@ document.getElementById('scan-copy-btn').addEventListener('click', async () => {
         source: 'extension',
         sourceLabel: 'Chrome Extension Snippet',
       }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Originality check failed.');
+    }, 28000);
+    const data = await safeReadJson(res);
     renderOriginality(data);
     saveToHistory({
       id: data.id,

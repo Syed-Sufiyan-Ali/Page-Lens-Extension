@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { Code2, FileText, Globe, RotateCw, Search } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Code2, FileText, Globe, RotateCw, Search } from 'lucide-react';
 import React from 'react';
 import { SAMPLE_SITES } from '../data/samples';
 import type { InputMode, SampleSitePreset } from '../types/audit';
@@ -20,6 +20,10 @@ interface SampleBrowserStageProps {
   isScanning: boolean;
   scanStepLabel: string;
   activeDomainLabel: string;
+  statusBanner?: {
+    type: 'error' | 'spa';
+    message: string;
+  } | null;
 }
 
 export function SampleBrowserStage({
@@ -37,6 +41,7 @@ export function SampleBrowserStage({
   isScanning,
   scanStepLabel,
   activeDomainLabel,
+  statusBanner,
 }: SampleBrowserStageProps) {
   const modeTabs: Array<{ id: InputMode; label: string; icon: React.ReactNode }> = [
     { id: 'url', label: 'Live URL', icon: <Globe className="h-3.5 w-3.5" /> },
@@ -237,6 +242,24 @@ export function SampleBrowserStage({
             );
           })}
         </div>
+
+        {statusBanner && !isScanning && (
+          <div
+            role="alert"
+            className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs leading-relaxed ${
+              statusBanner.type === 'spa'
+                ? 'border-[#9A5A13]/35 bg-[#FFF9F2] text-[#4A3828]'
+                : 'border-[#C81E3A]/30 bg-[#C81E3A]/8 text-[#5C1025]'
+            }`}
+          >
+            {statusBanner.type === 'spa' ? (
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#9A5A13]" />
+            ) : (
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#C81E3A]" />
+            )}
+            <span>{statusBanner.message}</span>
+          </div>
+        )}
       </form>
 
       {/* Browser Viewport Preview */}

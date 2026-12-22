@@ -113,6 +113,13 @@ export function applyCorsHeaders(
     return;
   }
 
+  // Allow installed Chrome Extension popups/side panels (without cookies/credentials)
+  // so Chrome Web Store builds connect seamlessly even if the extension ID is not pinned in env.
+  if (/^chrome-extension:\/\/[a-z]{32}$/.test(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    return;
+  }
+
   // Only allow localhost origins during local development.
   if (process.env.NODE_ENV !== 'production') {
     try {

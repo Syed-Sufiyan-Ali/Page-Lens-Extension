@@ -3,13 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { extractPageMetrics } from '../server/analyzer.ts';
 import { buildTechnicalDiagnostics } from '../server/diagnostics.ts';
 import { toHttpErrorResponse } from '../server/errors.ts';
+import JSZip from 'jszip';
+import { buildExtensionZipBuffer } from '../server/extensionZip.ts';
 import { runPlagiarismAuditWithGemini, runWebsiteAuditWithGemini } from '../server/gemini.ts';
 import { computeAllDeterministicScores } from '../server/scoring.ts';
-import { decodeResponseBody } from '../server/security.ts';
+import { buildHttpErrorMessage, decodeResponseBody } from '../server/security.ts';
 import { parseSitemapXml } from '../server/sitemap.ts';
+import { renderPageWithBrowser } from '../server/renderer.ts';
 import {
   gradeRequestSchema,
   parseOrThrow,
+  renderRequestSchema,
   sitemapRequestSchema,
   trendsQuerySchema,
 } from '../server/validation.ts';
@@ -190,6 +194,21 @@ describe('HTML extraction & deterministic scoring accuracy', () => {
       });
       expect(audit.overallScore).toBeGreaterThan(0);
       expect(audit.pillars.performance.checks.length).toBeGreaterThan(0);
+      expect(audit.quickWins.length).toBeGreaterThan(0);
+      expect(audit.originality.sentences.length).toBeGreaterThan(0);
+      for (const pillar of Object.values(audit.pillars)) {
+        expect(pillar.findings.length).toBeGreaterThan(0);
+      }
+
+      const headlineOnlyHtml = `<!doctype html><html lang="en"><head><title>Portal</title></head><body><main><h1>Top Hacker Stories Today</h1><p>Open source PostgreSQL vacuum planner visual inspector guide</p></main></body></html>`;
+      const headlineMetrics = extractPageMetrics(headlineOnlyHtml, 60, 200, 'Portal', 'https://example.com');
+      const headlineAudit = await runWebsiteAuditWithGemini({
+        inputMode: 'html',
+        targetUrl: 'https://example.com',
+        metrics: headlineMetrics,
+        htmlSnippet: headlineOnlyHtml,
+      });
+      expect(headlineAudit.originality.sentences.length).toBeGreaterThan(0);
 
       const plag = await runPlagiarismAuditWithGemini({
         text: 'This sample paragraph explains deterministic scoring cleanly when AI commentary is unavailable. Another clear sentence demonstrates natural editorial phrasing.',
@@ -208,8 +227,106 @@ describe('HTML extraction & deterministic scoring accuracy', () => {
       });
       expect(plag.originalityScore).toBeGreaterThan(0);
       expect(plag.signals.length).toBeGreaterThan(0);
+      expect(plag.sentences.length).toBeGreaterThan(0);
     } finally {
       if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
     }
   });
+
+  it('reports clear Vercel DEPLOYMENT_NOT_FOUND diagnostics and clears stale state in extension zip', async () => {
+    const msgHeader = buildHttpErrorMessage(404, { 'x-vercel-error': 'DEPLOYMENT_NOT_FOUND' }, '');
+    expect(msgHeader).toContain('DEPLOYMENT_NOT_FOUND');
+
+    const msgBody = buildHttpErrorMessage(
+      404,
+      {},
+      '<html><body>404: NOT_FOUND Code: DEPLOYMENT_NOT_FOUND</body></html>',
+    );
+    expect(msgBody).toContain('DEPLOYMENT_NOT_FOUND');
+
+    const zipBuf = await buildExtensionZipBuffer('https://pagelens.example.com');
+    const loaded = await JSZip.loadAsync(zipBuf);
+    const panelJs = await loaded.file('panel.js')?.async('string');
+    const contentJs = await loaded.file('content.js')?.async('string');
+
+    expect(panelJs).toBeTruthy();
+    expect(panelJs).toContain("gradeRoot.textContent = ''");
+    expect(panelJs).toContain("origRoot.textContent = ''");
+    expect(panelJs).toContain('tabs.onActivated');
+
+    expect(contentJs).toBeTruthy();
+    expect(contentJs).toContain('260000');
+    expect(contentJs).toContain('captureRedactedHtml');
+  });
+
+  it('enforces explicit permission and public-host SSRF checks on browser render requests', async () => {
+    expect(() =>
+      parseOrThrow(renderRequestSchema, { url: 'https://bbs-utech.vercel.app/' }),
+    ).toThrow(/permission/i);
+
+    expect(() =>
+      parseOrThrow(renderRequestSchema, {
+        url: 'https://bbs-utech.vercel.app/',
+        permissionGranted: false,
+      }),
+    ).toThrow(/permission/i);
+
+    expect(() =>
+      parseOrThrow(renderRequestSchema, {
+        url: 'http://127.0.0.1:3000/',
+        permissionGranted: true,
+      }),
+    ).toThrow(/public http or https/i);
+
+    const parsed = parseOrThrow(renderRequestSchema, {
+      url: 'bbs-utech.vercel.app',
+      permissionGranted: true,
+    });
+    expect(parsed.url).toBe('https://bbs-utech.vercel.app/');
+    expect(parsed.permissionGranted).toBe(true);
+
+    await expect(
+      renderPageWithBrowser('http://169.254.169.254/latest/meta-data/'),
+    ).rejects.toThrow(/private/i);
+  });
+
+  it('validates competitor URLs cleanly, blocks SSRF targets, and deduplicates/excludes same-site domains', async () => {
+    const { competitorsRequestSchema } = await import('../server/validation.ts');
+    const { cleanCompetitorCandidateUrl, isDirectoryOrAggregatorHost, isSameSiteDomain } = await import(
+      '../server/competitors.ts'
+    );
+
+    expect(() => parseOrThrow(competitorsRequestSchema, { url: 'http://127.0.0.1:8080/' })).toThrow(
+      /public http or https/i,
+    );
+    expect(() => parseOrThrow(competitorsRequestSchema, { url: 'http://localhost:3000/' })).toThrow(
+      /public http or https/i,
+    );
+
+    const parsed = parseOrThrow(competitorsRequestSchema, {
+      url: 'devx-sufiyan.vercel.app',
+      nicheHint: 'developer portfolio',
+    });
+    expect(parsed.url).toBe('https://devx-sufiyan.vercel.app/');
+    expect(parsed.nicheHint).toBe('developer portfolio');
+
+    expect(isSameSiteDomain('www.linear.app', 'linear.app')).toBe(true);
+    expect(isSameSiteDomain('docs.linear.app', 'linear.app')).toBe(true);
+    expect(isSameSiteDomain('other-portfolio.vercel.app', 'devx-sufiyan.vercel.app')).toBe(false);
+
+    expect(isDirectoryOrAggregatorHost('www.g2.com')).toBe(true);
+    expect(isDirectoryOrAggregatorHost('jira.atlassian.com')).toBe(false);
+
+    expect(cleanCompetitorCandidateUrl('https://linear.app/features?utm_source=test', 'linear.app')).toBeNull();
+    const cleaned = cleanCompetitorCandidateUrl(
+      'https://shortcut.com/?utm_source=google&ref=search',
+      'linear.app',
+    );
+    expect(cleaned).toEqual({
+      url: 'https://shortcut.com/',
+      domain: 'shortcut.com',
+    });
+  });
 });
+
+

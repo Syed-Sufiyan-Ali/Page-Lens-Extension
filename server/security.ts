@@ -530,7 +530,11 @@ function formatCookieHeader(jar: Map<string, string>): string | undefined {
     .join('; ');
 }
 
-function buildHttpErrorMessage(statusCode: number): string {
+export function buildHttpErrorMessage(
+  statusCode: number,
+  responseHeaders: Record<string, string> = {},
+  bodyPreview = '',
+): string {
   if (statusCode === 400) {
     return 'The target site returned HTTP 400 (Bad Request). Check that the URL path and query are valid, or paste the page HTML directly.';
   }
@@ -538,6 +542,13 @@ function buildHttpErrorMessage(statusCode: number): string {
     return `The site blocked automated access (HTTP ${statusCode}). Paste the page HTML instead to inspect it immediately.`;
   }
   if (statusCode === 404 || statusCode === 410) {
+    const vercelErr = responseHeaders['x-vercel-error'] || '';
+    if (
+      vercelErr.toUpperCase() === 'DEPLOYMENT_NOT_FOUND' ||
+      /DEPLOYMENT_NOT_FOUND|deployment could not be found/i.test(bodyPreview)
+    ) {
+      return `The target URL returned Vercel HTTP ${statusCode} (DEPLOYMENT_NOT_FOUND) — this Vercel deployment is inactive or does not exist. Check the live domain or paste the page HTML directly.`;
+    }
     return `The requested page was not found on the site (HTTP ${statusCode}). Check the URL path or scan the site homepage.`;
   }
   if (statusCode === 429) {
@@ -674,7 +685,10 @@ export async function safeFetchText(
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw new Error(buildHttpErrorMessage(response.statusCode));
+      const errorPreview = response.body.length
+        ? decodeResponseBody(response.body.subarray(0, 2048), contentEncoding, contentType, 2048)
+        : '';
+      throw new Error(buildHttpErrorMessage(response.statusCode, responseHeaders, errorPreview));
     }
 
     if (contentType && !allowedContentTypes.some((allowed) => contentType.includes(allowed))) {

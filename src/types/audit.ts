@@ -489,6 +489,27 @@ export interface SitemapParseResult {
   childSitemaps: string[];
 }
 
+export interface CompetitorSiteItem {
+  name: string;
+  url: string;
+  domain: string;
+  summary: string;
+  whySimilar: string;
+  category?: string;
+  source: 'google-search-grounding' | 'search-api';
+  verified: boolean;
+}
+
+export interface CompetitorsResponse {
+  targetUrl: string;
+  targetDomain: string;
+  targetTitle?: string;
+  nicheSummary: string;
+  provider: 'gemini-google-search' | 'tavily' | 'serper' | 'google-cse' | 'brave' | 'hybrid';
+  fetchedAt: string;
+  competitors: CompetitorSiteItem[];
+}
+
 export type BatchItemStatus = 'queued' | 'scanning' | 'done' | 'error' | 'cancelled' | 'needs-rendering';
 
 export interface BatchJobItem {

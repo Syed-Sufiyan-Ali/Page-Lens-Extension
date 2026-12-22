@@ -1,6 +1,8 @@
+import net from 'node:net';
 import { z } from 'zod';
 import { normalizeUrlInput } from '../src/lib/urlUtils.ts';
 import { badRequest } from './errors.ts';
+import { isBlockedIp } from './security.ts';
 
 const safeString = (max: number) => z.string().trim().max(max);
 
@@ -57,6 +59,42 @@ export const gradeRequestSchema = z
     }
   });
 
+export const renderRequestSchema = z
+  .object({
+    url: z.preprocess(
+      (val) => {
+        if (typeof val !== 'string') return val;
+        const trimmed = val.trim();
+        if (!trimmed) return '';
+        return normalizeUrlInput(trimmed, { stripHash: true, allowLocalhost: false }) ?? trimmed;
+      },
+      z
+        .string()
+        .trim()
+        .min(3, 'Enter a website URL to render.')
+        .max(2048)
+        .refine(
+          (val) => {
+            const norm = normalizeUrlInput(val, { stripHash: true, allowLocalhost: false });
+            if (!norm) return false;
+            try {
+              const bareHost = new URL(norm).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+              if (bareHost === 'localhost' || bareHost.endsWith('.localhost')) return false;
+              if (net.isIP(bareHost) !== 0 && isBlockedIp(bareHost)) return false;
+              return true;
+            } catch {
+              return false;
+            }
+          },
+          { message: 'Must be a valid public http or https URL.' },
+        ),
+    ),
+    permissionGranted: z.literal(true, {
+      error: 'Explicit user permission is required before running browser rendering.',
+    }),
+  })
+  .strict();
+
 export const plagiarismRequestSchema = z
   .object({
     text: z.string().trim().min(40, 'Paste at least 40 characters of text to analyze.').max(120_000),
@@ -86,6 +124,42 @@ export const sitemapRequestSchema = z
       });
     }
   });
+
+export const competitorsRequestSchema = z
+  .object({
+    url: z.preprocess(
+      (val) => {
+        if (typeof val !== 'string') return val;
+        const trimmed = val.trim();
+        if (!trimmed) return '';
+        return normalizeUrlInput(trimmed, { stripHash: true, allowLocalhost: false }) ?? trimmed;
+      },
+      z
+        .string()
+        .trim()
+        .min(3, 'Enter a website URL to find competitors.')
+        .max(2048)
+        .refine(
+          (val) => {
+            const norm = normalizeUrlInput(val, { stripHash: true, allowLocalhost: false });
+            if (!norm) return false;
+            try {
+              const bareHost = new URL(norm).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+              if (bareHost === 'localhost' || bareHost.endsWith('.localhost')) return false;
+              if (net.isIP(bareHost) !== 0 && isBlockedIp(bareHost)) return false;
+              return true;
+            } catch {
+              return false;
+            }
+          },
+          { message: 'Must be a valid public http or https URL.' },
+        ),
+    ),
+    title: safeString(300).optional(),
+    description: safeString(600).optional(),
+    nicheHint: safeString(200).optional(),
+  })
+  .strict();
 
 export const historyQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),

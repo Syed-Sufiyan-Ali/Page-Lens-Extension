@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, Check, Copy, ExternalLink, Info, RotateCw } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SAMPLE_SITES } from '../data/samples';
 import { buildAuthHeaders } from '../lib/auth';
 import type { OriginalityReport, SentenceAnalysis, SpanFlag } from '../types/audit';
@@ -55,12 +55,27 @@ export function OriginalityView({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const checkSeqRef = useRef(0);
+
+  useEffect(() => {
+    setReport(initialReport);
+    setSelectedId(initialReport?.sentences[0]?.id || null);
+    if (initialReport?.rawTextPreview) {
+      setText(initialReport.rawTextPreview);
+    }
+    if (initialReport?.sourceLabel) {
+      setSourceLabel(initialReport.sourceLabel);
+    }
+  }, [initialReport?.id]);
 
   const selectedSentence: SentenceAnalysis | null =
     report?.sentences.find((s) => s.id === selectedId) || report?.sentences[0] || null;
 
   const runCheck = async (overrideText?: string, overrideLabel?: string) => {
+    const seq = ++checkSeqRef.current;
     const content = (overrideText ?? text).trim();
+    setReport(null);
+    setSelectedId(null);
     if (content.length < 40) {
       setError('Paste at least 40 characters of prose to run the originality check.');
       return;
@@ -68,6 +83,8 @@ export function OriginalityView({
 
     setError(null);
     setIsLoading(true);
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), 30_000) : undefined;
     try {
       const res = await fetch('/api/plagiarism', {
         method: 'POST',
@@ -76,8 +93,11 @@ export function OriginalityView({
           text: content,
           sourceLabel: (overrideLabel ?? sourceLabel).trim() || 'Pasted Copy',
         }),
+        ...(controller ? { signal: controller.signal } : {}),
       });
+      if (seq !== checkSeqRef.current) return;
       const rawText = await res.text();
+      if (seq !== checkSeqRef.current) return;
       let data: Record<string, unknown> | null = null;
       try {
         data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null;
@@ -98,9 +118,19 @@ export function OriginalityView({
       setSelectedId(reportData.sentences?.[0]?.id || null);
       onReportGenerated(reportData);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Originality check failed.');
+      if (seq !== checkSeqRef.current) return;
+      setError(
+        err instanceof Error && err.name === 'AbortError'
+          ? 'The originality check timed out. Please try again.'
+          : err instanceof Error
+            ? err.message
+            : 'Originality check failed.',
+      );
     } finally {
-      setIsLoading(false);
+      if (timer !== undefined) window.clearTimeout(timer);
+      if (seq === checkSeqRef.current) {
+        setIsLoading(false);
+      }
     }
   };
 

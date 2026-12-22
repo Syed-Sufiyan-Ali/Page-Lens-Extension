@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AdminPortalView } from './components/AdminPortalView';
 import { AiStudioQuickFixModal } from './components/AiStudioQuickFixModal';
 import { BatchAuditView } from './components/BatchAuditView';
+import { CompetitorsPanel } from './components/CompetitorsPanel';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { ExtensionSimulator } from './components/ExtensionSimulator';
 import { HistoryView } from './components/HistoryView';
@@ -18,6 +19,7 @@ import {
 import { OriginalityView } from './components/OriginalityView';
 import { PillarInspector } from './components/PillarInspector';
 import { PrivacyPolicyView } from './components/PrivacyPolicyView';
+import { RenderPermissionModal } from './components/RenderPermissionModal';
 import { SampleBrowserStage } from './components/SampleBrowserStage';
 import { SupportView } from './components/SupportView';
 import { SAMPLE_SITES } from './data/samples';
@@ -83,24 +85,31 @@ export default function App() {
   const [retentionDays, setRetentionDays] = useState<number>(90);
   const [orgSession, setOrgSession] = useState<OrgSessionInfo | null>(null);
   const [setupRequired, setSetupRequired] = useState<boolean>(false);
-  const [activeAudit, setActiveAudit] = useState<AuditRecord | null>(() => {
-    const initial = loadHistory();
-    return initial.find((i): i is AuditRecord => i.type === 'full') || null;
-  });
-  const [activeOriginality, setActiveOriginality] = useState<OriginalityReport | null>(() => {
-    const initial = loadHistory();
-    const first = initial[0];
-    return first ? first.originality : null;
-  });
+  const [activeAudit, setActiveAudit] = useState<AuditRecord | null>(null);
+  const [activeOriginality, setActiveOriginality] = useState<OriginalityReport | null>(null);
 
   const [isScanning, setIsScanning] = useState(false);
   const [scanStepLabel, setScanStepLabel] = useState('');
+  const [attemptedTarget, setAttemptedTarget] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [needsRenderingInfo, setNeedsRenderingInfo] = useState<{
     message: string;
     recommendation: string;
     url?: string;
   } | null>(null);
+  const [renderCandidateUrl, setRenderCandidateUrl] = useState<string | null>(null);
+  const [renderPermissionPrompt, setRenderPermissionPrompt] = useState<{
+    url: string;
+    reason: string;
+    isBotBlock?: boolean;
+  } | null>(null);
+  const [autoRenderSession, setAutoRenderSession] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('pagelens_auto_render_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundEnabled());
   const [toast, setToast] = useState<string | null>(null);
   const [quickFixModalOpen, setQuickFixModalOpen] = useState(false);
@@ -115,6 +124,7 @@ export default function App() {
 
   const toastTimer = useRef<number | null>(null);
   const stageTimer = useRef<number | null>(null);
+  const scanRequestIdRef = useRef(0);
   const lastScrollY = useRef(0);
 
   const showToast = (msg: string) => {
@@ -260,49 +270,208 @@ export default function App() {
     });
   };
 
-  const handleRunScan = async (overrideSample?: SampleSitePreset) => {
+  const runHeadlessRenderAndGrade = async (
+    targetUrl: string,
+    rememberSession = false,
+    existingRequestId?: number,
+  ) => {
+    const requestId = existingRequestId ?? ++scanRequestIdRef.current;
+    if (rememberSession) {
+      setAutoRenderSession(true);
+      try {
+        sessionStorage.setItem('pagelens_auto_render_v1', 'true');
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    setRenderPermissionPrompt(null);
+    setNeedsRenderingInfo(null);
+    setRenderCandidateUrl(null);
+    setErrorMessage(null);
+    setActiveAudit(null);
+    setActiveOriginality(null);
+    setAttemptedTarget(targetUrl);
+
+    if (!existingRequestId) {
+      playMechanicalReload(soundEnabled);
+    }
+    setIsScanning(true);
+
+    const renderStages = [
+      'Launching isolated headless browser...',
+      'Executing page scripts & waiting for hydration...',
+      'Capturing rendered DOM, fonts & contrast...',
+      'Grading all 5 pillars & AI originality...',
+    ];
+    let stageIdx = 0;
+    setScanStepLabel(renderStages[0]);
+    if (stageTimer.current) window.clearInterval(stageTimer.current);
+    stageTimer.current = window.setInterval(() => {
+      stageIdx = Math.min(renderStages.length - 1, stageIdx + 1);
+      setScanStepLabel(renderStages[stageIdx]);
+    }, 2400);
+
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const renderTimeout = controller
+      ? window.setTimeout(() => controller.abort(), 34_000)
+      : undefined;
+
+    try {
+      const renderRes = await fetch('/api/render', {
+        method: 'POST',
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ url: targetUrl, permissionGranted: true }),
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      if (requestId !== scanRequestIdRef.current) return;
+
+      const renderRaw = await renderRes.text();
+      if (requestId !== scanRequestIdRef.current) return;
+
+      let renderData: Record<string, unknown> | null = null;
+      try {
+        renderData = renderRaw ? (JSON.parse(renderRaw) as Record<string, unknown>) : null;
+      } catch {
+        renderData = null;
+      }
+
+      if (!renderRes.ok || !renderData || typeof renderData.html !== 'string') {
+        const errMsg =
+          (renderData && typeof renderData.error === 'string' && renderData.error) ||
+          `Headless rendering failed (HTTP ${renderRes.status}). Try pasting rendered HTML directly.`;
+        throw new Error(errMsg);
+      }
+
+      setScanStepLabel('Grading rendered DOM, styles & originality...');
+
+      const gradeController = typeof AbortController === 'function' ? new AbortController() : null;
+      const gradeTimeout = gradeController
+        ? window.setTimeout(() => gradeController.abort(), 32_000)
+        : undefined;
+
+      try {
+        const gradeRes = await fetch('/api/grade', {
+          method: 'POST',
+          headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            mode: 'html',
+            url: typeof renderData.finalUrl === 'string' ? renderData.finalUrl : targetUrl,
+            title: typeof renderData.title === 'string' ? renderData.title : undefined,
+            html: renderData.html,
+            renderedMetrics: renderData.renderedMetrics,
+            source: 'web',
+          }),
+          ...(gradeController ? { signal: gradeController.signal } : {}),
+        });
+        if (requestId !== scanRequestIdRef.current) return;
+
+        const gradeRaw = await gradeRes.text();
+        if (requestId !== scanRequestIdRef.current) return;
+        const gradeData = gradeRaw ? (JSON.parse(gradeRaw) as Record<string, unknown>) : null;
+
+        if (!gradeRes.ok || !gradeData) {
+          const msg =
+            (gradeData && typeof gradeData.error === 'string' && gradeData.error) ||
+            `Grading rendered page failed (HTTP ${gradeRes.status}).`;
+          throw new Error(msg);
+        }
+
+        const audit = gradeData as unknown as AuditRecord;
+        setActiveAudit(audit);
+        setActiveOriginality(audit.originality);
+        setSelectedPillar('uiux');
+        const nextHistory = appendAuditToHistory(audit);
+        setHistory(nextHistory);
+        playScanComplete(soundEnabled, audit.overallScore >= 72);
+        showToast(`Rendered & graded ${audit.title} — ${audit.overallScore}/100 (${audit.overallGrade})`);
+      } finally {
+        if (gradeTimeout !== undefined) window.clearTimeout(gradeTimeout);
+      }
+    } catch (err) {
+      if (requestId !== scanRequestIdRef.current) return;
+      const msg =
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Browser rendering timed out. Retry once (warm browser cache is faster) or paste rendered HTML.'
+          : err instanceof Error
+            ? err.message
+            : 'Unable to render this page in the headless browser.';
+      setErrorMessage(msg);
+    } finally {
+      if (renderTimeout !== undefined) window.clearTimeout(renderTimeout);
+      if (requestId === scanRequestIdRef.current) {
+        if (stageTimer.current) {
+          window.clearInterval(stageTimer.current);
+          stageTimer.current = null;
+        }
+        setIsScanning(false);
+        setScanStepLabel('');
+      }
+    }
+  };
+
+  const handleRunScan = async (overrideSample?: SampleSitePreset, overrideUrl?: string) => {
+    const requestId = ++scanRequestIdRef.current;
     setErrorMessage(null);
     setNeedsRenderingInfo(null);
+    setRenderCandidateUrl(null);
+    setRenderPermissionPrompt(null);
+    setActiveAudit(null);
+    setActiveOriginality(null);
     let payload: Record<string, string>;
+    let nextTargetLabel = '';
 
     if (overrideSample) {
       setSelectedSample(overrideSample);
       setUrlInput(overrideSample.url);
+      nextTargetLabel = overrideSample.url;
+      setAttemptedTarget(nextTargetLabel);
       payload = {
         mode: 'html',
         url: overrideSample.url,
         title: overrideSample.name,
         html: overrideSample.html,
       };
-    } else if (inputMode === 'url') {
-      const trimmed = urlInput.trim();
+    } else if (overrideUrl || inputMode === 'url') {
+      const trimmed = (overrideUrl ?? urlInput).trim();
+      setSelectedSample(null);
+      if (overrideUrl) {
+        setInputMode('url');
+      }
       if (!trimmed) {
+        setAttemptedTarget(null);
         setErrorMessage('Enter a website URL to scan, or click one of the sample tabs.');
         return;
       }
       const normalized = normalizeUrlInput(trimmed, { stripHash: true, allowLocalhost: false });
       if (!normalized) {
+        setAttemptedTarget(trimmed);
         setErrorMessage('Please enter a valid web address (for example, example.com or https://example.com).');
         return;
       }
       if (normalized !== urlInput) {
         setUrlInput(normalized);
       }
-      setSelectedSample(null);
+      nextTargetLabel = normalized;
+      setAttemptedTarget(nextTargetLabel);
       payload = { mode: 'url', url: normalized };
     } else if (inputMode === 'html') {
+      setSelectedSample(null);
+      nextTargetLabel = 'HTML Snapshot';
+      setAttemptedTarget(nextTargetLabel);
       if (htmlInput.trim().length < 25) {
         setErrorMessage('Paste at least a small HTML snippet to inspect.');
         return;
       }
-      setSelectedSample(null);
       payload = { mode: 'html', html: htmlInput, title: 'HTML Snapshot' };
     } else {
+      setSelectedSample(null);
+      nextTargetLabel = 'Pasted Copy Audit';
+      setAttemptedTarget(nextTargetLabel);
       if (copyInput.trim().length < 40) {
         setErrorMessage('Paste at least 40 characters of copy to evaluate.');
         return;
       }
-      setSelectedSample(null);
       payload = { mode: 'copy', text: copyInput, title: 'Pasted Copy Audit' };
     }
 
@@ -316,13 +485,22 @@ export default function App() {
       setScanStepLabel(SCAN_STAGES[stageIdx]);
     }, 1500);
 
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const fetchTimeout = controller
+      ? window.setTimeout(() => controller.abort(), 32_000)
+      : undefined;
+
     try {
       const res = await fetch('/api/grade', {
         method: 'POST',
         headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
+        ...(controller ? { signal: controller.signal } : {}),
       });
+      if (requestId !== scanRequestIdRef.current) return;
       const rawText = await res.text();
+      if (requestId !== scanRequestIdRef.current) return;
+
       let data: Record<string, unknown> | null = null;
       try {
         data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null;
@@ -331,17 +509,27 @@ export default function App() {
       }
       if (!res.ok) {
         if (res.status === 422 && data && data.status === 'needs-rendering') {
+          const renderTarget = typeof data.url === 'string' ? data.url : nextTargetLabel;
+          const reason =
+            typeof data.message === 'string'
+              ? data.message
+              : 'This page returned a client-rendered SPA shell with fewer than 15 visible words.';
+          if (autoRenderSession && renderTarget && /^https?:\/\//i.test(renderTarget)) {
+            await runHeadlessRenderAndGrade(renderTarget, false, requestId);
+            return;
+          }
           setNeedsRenderingInfo({
-            message:
-              typeof data.message === 'string'
-                ? data.message
-                : 'This page returned a client-rendered SPA shell with fewer than 15 visible words.',
+            message: reason,
             recommendation:
               typeof data.recommendation === 'string'
                 ? data.recommendation
-                : 'Use the PageLens Chrome Extension to capture the rendered DOM and computed styles.',
-            url: typeof data.url === 'string' ? data.url : undefined,
+                : 'Grant permission to render in a headless browser, or use the PageLens Chrome Extension.',
+            url: renderTarget || undefined,
           });
+          if (renderTarget && /^https?:\/\//i.test(renderTarget)) {
+            setRenderCandidateUrl(renderTarget);
+            setRenderPermissionPrompt({ url: renderTarget, reason, isBotBlock: false });
+          }
           setErrorMessage(null);
           return;
         }
@@ -349,6 +537,18 @@ export default function App() {
           ? rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140)
           : '';
         if (data && typeof data.error === 'string') {
+          if (data.canRender === true && inputMode === 'url' && /^https?:\/\//i.test(nextTargetLabel)) {
+            if (autoRenderSession) {
+              await runHeadlessRenderAndGrade(nextTargetLabel, false, requestId);
+              return;
+            }
+            setRenderCandidateUrl(nextTargetLabel);
+            setRenderPermissionPrompt({
+              url: nextTargetLabel,
+              reason: data.error,
+              isBotBlock: true,
+            });
+          }
           throw new Error(data.error);
         }
         if (res.status === 404) {
@@ -369,6 +569,11 @@ export default function App() {
             isInvocationFailure
               ? 'The live server function crashed (HTTP 500 FUNCTION_INVOCATION_FAILED). Push and redeploy the latest repo (with the bundled api/index.mjs and updated vercel.json), verify GEMINI_API_KEY in Vercel Environment Variables, and open /api/health to confirm the runtime is up.'
               : `Request failed (HTTP 500): ${snippet || 'Internal server error'}. Check /api/health and server logs for details.`,
+          );
+        }
+        if (res.status === 502 || res.status === 503 || res.status === 504) {
+          throw new Error(
+            `The server timed out while grading this page (HTTP ${res.status}). Retry in a moment or paste the page HTML directly.`,
           );
         }
         const msg = snippet
@@ -396,15 +601,24 @@ export default function App() {
       playScanComplete(soundEnabled, audit.overallScore >= 72);
       showToast(`Graded ${audit.title} — ${audit.overallScore}/100 (${audit.overallGrade})`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to grade this site.';
+      if (requestId !== scanRequestIdRef.current) return;
+      const msg =
+        err instanceof Error && err.name === 'AbortError'
+          ? 'The grading request timed out after 32 seconds. Retry or paste the page HTML directly.'
+          : err instanceof Error
+            ? err.message
+            : 'Unable to grade this site.';
       setErrorMessage(msg);
     } finally {
-      if (stageTimer.current) {
-        window.clearInterval(stageTimer.current);
-        stageTimer.current = null;
+      if (fetchTimeout !== undefined) window.clearTimeout(fetchTimeout);
+      if (requestId === scanRequestIdRef.current) {
+        if (stageTimer.current) {
+          window.clearInterval(stageTimer.current);
+          stageTimer.current = null;
+        }
+        setIsScanning(false);
+        setScanStepLabel('');
       }
-      setIsScanning(false);
-      setScanStepLabel('');
     }
   };
 
@@ -584,7 +798,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setView(item.id)}
+                  onClick={() => navigate(item.id)}
                   className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'bg-[#241016] text-[#FFFFFF]'
@@ -640,7 +854,7 @@ export default function App() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setView('install')}
+                    onClick={() => navigate('install')}
                     className="self-start text-xs font-semibold text-[#5C1025] hover:text-[#3B0A16] underline underline-offset-4 whitespace-nowrap cursor-pointer md:self-auto"
                   >
                     Chrome Web Store Extension
@@ -660,7 +874,21 @@ export default function App() {
                         {needsRenderingInfo.message} {needsRenderingInfo.recommendation}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {(needsRenderingInfo.url || renderCandidateUrl) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void runHeadlessRenderAndGrade(
+                              (needsRenderingInfo.url || renderCandidateUrl)!,
+                              false,
+                            )
+                          }
+                          className="rounded-lg bg-[#5C1025] px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] cursor-pointer"
+                        >
+                          Grant Permission &amp; Render Page
+                        </button>
+                      )}
                       <a
                         href={CHROME_WEBSTORE_URL}
                         target="_blank"
@@ -673,6 +901,7 @@ export default function App() {
                         type="button"
                         onClick={() => {
                           setNeedsRenderingInfo(null);
+                          setRenderCandidateUrl(null);
                           setInputMode('html');
                         }}
                         className="rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-3.5 py-2 text-xs font-medium text-[#241016] hover:border-[#241016] cursor-pointer"
@@ -706,6 +935,13 @@ export default function App() {
                     isScanning={isScanning}
                     scanStepLabel={scanStepLabel}
                     activeDomainLabel={activeDomainLabel}
+                    statusBanner={
+                      errorMessage
+                        ? { type: 'error', message: errorMessage }
+                        : needsRenderingInfo
+                          ? { type: 'spa', message: needsRenderingInfo.message }
+                          : null
+                    }
                   />
 
                   <ExtensionSimulator
@@ -722,13 +958,23 @@ export default function App() {
                     }}
                     isScanning={isScanning}
                     scanStepLabel={scanStepLabel}
+                    attemptedTarget={attemptedTarget}
                     errorMessage={errorMessage}
+                    needsRenderingInfo={needsRenderingInfo}
                     onFallbackToPaste={() => {
                       setErrorMessage(null);
+                      setRenderCandidateUrl(null);
                       setInputMode('html');
                     }}
+                    onDismissNeedsRendering={() => {
+                      setNeedsRenderingInfo(null);
+                      setRenderCandidateUrl(null);
+                    }}
+                    onGrantRenderPermission={(url) => void runHeadlessRenderAndGrade(url, false)}
+                    renderCandidateUrl={renderCandidateUrl}
                     onRetry={() => handleRunScan()}
-                    onOpenOriginality={() => setView('originality')}
+                    onRunSample={() => handleRunScan(selectedSample || SAMPLE_SITES[0])}
+                    onOpenOriginality={() => navigate('originality')}
                     onOpenQuickFixesAiStudio={() => {
                       playTick(soundEnabled);
                       setQuickFixModalOpen(true);
@@ -737,6 +983,23 @@ export default function App() {
                     onToggleSound={toggleSound}
                   />
                 </div>
+
+                {/* Real-Time Competitor Radar for Pasted or Audited URL (isolated from grading calculator) */}
+                {(inputMode === 'url' ? urlInput.trim() : activeAudit?.targetUrl) && (
+                  <CompetitorsPanel
+                    targetUrl={inputMode === 'url' && urlInput.trim() ? urlInput.trim() : activeAudit?.targetUrl || ''}
+                    targetTitle={
+                      activeAudit?.type === 'full' && activeAudit.targetUrl === urlInput.trim()
+                        ? activeAudit.title
+                        : undefined
+                    }
+                    isGrading={isScanning}
+                    onGradeCompetitor={(competitorUrl) => {
+                      void handleRunScan(undefined, competitorUrl);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  />
+                )}
 
                 {/* Detailed Five-Pillar Breakdown & Technical Diagnostics below the fold */}
                 {activeAudit && activeAudit.type === 'full' && (
@@ -837,7 +1100,7 @@ export default function App() {
                     setActiveAudit(null);
                     setActiveOriginality(null);
                   }}
-                  onGoToSimulator={() => setView('simulator')}
+                  onGoToSimulator={() => navigate('simulator')}
                   onNotify={showToast}
                 />
               </motion.div>
@@ -987,6 +1250,17 @@ export default function App() {
             onNotify={showToast}
           />
         )}
+
+        <RenderPermissionModal
+          prompt={renderPermissionPrompt}
+          onGrant={(url, remember) => void runHeadlessRenderAndGrade(url, remember)}
+          onFallbackToPaste={() => {
+            setNeedsRenderingInfo(null);
+            setErrorMessage(null);
+            setInputMode('html');
+          }}
+          onClose={() => setRenderPermissionPrompt(null)}
+        />
 
         {/* Tactile Feedback Toast */}
         <AnimatePresence>

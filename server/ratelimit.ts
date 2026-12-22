@@ -3,12 +3,14 @@ import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 import { tooManyRequests } from './errors.ts';
 
-type LimitBucket = 'grade' | 'plagiarism' | 'sitemap' | 'auth' | 'admin';
+type LimitBucket = 'grade' | 'render' | 'plagiarism' | 'sitemap' | 'competitors' | 'auth' | 'admin';
 
 const LIMITS: Record<LimitBucket, { max: number; windowMs: number; windowLabel: '60 s' }> = {
   grade: { max: 12, windowMs: 60_000, windowLabel: '60 s' },
+  render: { max: 8, windowMs: 60_000, windowLabel: '60 s' },
   plagiarism: { max: 12, windowMs: 60_000, windowLabel: '60 s' },
   sitemap: { max: 20, windowMs: 60_000, windowLabel: '60 s' },
+  competitors: { max: 10, windowMs: 60_000, windowLabel: '60 s' },
   auth: { max: 15, windowMs: 60_000, windowLabel: '60 s' },
   admin: { max: 30, windowMs: 60_000, windowLabel: '60 s' },
 };

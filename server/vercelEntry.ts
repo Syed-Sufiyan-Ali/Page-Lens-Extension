@@ -20,16 +20,20 @@ import {
 } from './db.ts';
 import { badRequest, toHttpErrorResponse } from './errors.ts';
 import { buildExtensionZipBuffer } from './extensionZip.ts';
+import { findCompetitorsForUrl } from './competitors.ts';
 import { applyCorsHeaders, applySecurityHeaders, isHttpsRequest } from './headers.ts';
 import { enforceRateLimit, extractClientIp } from './ratelimit.ts';
+import { renderPageWithBrowser } from './renderer.ts';
 import { fetchSitemapUrls, parseSitemapXml } from './sitemap.ts';
 import {
   auditLogQuerySchema,
   authLoginSchema,
   authRegisterSchema,
   authSetupSchema,
+  competitorsRequestSchema,
   historyQuerySchema,
   parseOrThrow,
+  renderRequestSchema,
   retentionRequestSchema,
   sitemapRequestSchema,
   trendsQuerySchema,
@@ -315,6 +319,24 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       return;
     }
 
+    if (pathname === '/api/render') {
+      if (method !== 'POST') {
+        sendJson(res, 405, { error: 'Method not allowed. Use POST /api/render.', code: 'METHOD_NOT_ALLOWED' });
+        return;
+      }
+      const session = await getSessionFromRequest(req);
+      const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+      const rl = await enforceRateLimit('render', clientIp, session ? `org:${session.orgId}` : 'anon');
+      res.setHeader('X-RateLimit-Limit', String(rl.limit));
+      res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
+
+      const rawBody = await readJsonBody(req);
+      const parsed = parseOrThrow(renderRequestSchema, rawBody);
+      const rendered = await renderPageWithBrowser(parsed.url);
+      sendJson(res, 200, rendered);
+      return;
+    }
+
     if (pathname === '/api/plagiarism') {
       if (method !== 'POST') {
         sendJson(res, 405, { error: 'Method not allowed. Use POST /api/plagiarism.', code: 'METHOD_NOT_ALLOWED' });
@@ -356,6 +378,27 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       }
 
       const result = await fetchSitemapUrls(body.url || '', maxUrls);
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (pathname === '/api/competitors') {
+      if (method !== 'POST') {
+        sendJson(res, 405, {
+          error: 'Method not allowed. Use POST /api/competitors.',
+          code: 'METHOD_NOT_ALLOWED',
+        });
+        return;
+      }
+      const session = await getSessionFromRequest(req);
+      const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+      const rl = await enforceRateLimit('competitors', clientIp, session ? `org:${session.orgId}` : 'anon');
+      res.setHeader('X-RateLimit-Limit', String(rl.limit));
+      res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
+
+      const rawBody = await readJsonBody(req);
+      const body = parseOrThrow(competitorsRequestSchema, rawBody);
+      const result = await findCompetitorsForUrl(body);
       sendJson(res, 200, result);
       return;
     }
