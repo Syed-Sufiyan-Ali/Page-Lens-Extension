@@ -301,10 +301,10 @@ export function DiagnosticsPanel({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`rounded-xl border p-4 text-left transition-colors cursor-pointer ${
+              className={`rounded-xl p-4 text-left transition-all duration-200 cursor-pointer ${
                 active
-                  ? 'border-[#241016] bg-[#FFFFFF]'
-                  : 'border-[#E5D8CE] bg-[#F3ECE2]/60 hover:bg-[#FFFFFF]'
+                  ? 'surface-plate border-[#5C1025] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_14px_30px_-16px_rgba(92,16,37,0.3)]'
+                  : 'surface-recessed hover:border-[#C7B0A5] hover:bg-[#FFFFFF]'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -326,7 +326,7 @@ export function DiagnosticsPanel({
 
       {/* Optional Live Browser Tab Probe readout (clearly labeled as current tab) */}
       {liveSample && (
-        <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+        <div className="rounded-xl surface-plate p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <span className="text-sm font-semibold text-[#241016]">
@@ -390,7 +390,7 @@ export function DiagnosticsPanel({
             className="grid gap-6 lg:grid-cols-12"
           >
             <div className="space-y-4 lg:col-span-5">
-              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+              <div className="rounded-xl surface-plate p-5">
                 <div className="flex items-baseline justify-between gap-2">
                   <h3 className="font-display text-lg font-semibold text-[#241016]">
                     Rendering Timeline
@@ -404,7 +404,7 @@ export function DiagnosticsPanel({
                 </p>
 
                 <div className="mt-5 space-y-3.5">
-                  {diag.renderingSpeed.timeline.map((stage) => {
+                  {diag.renderingSpeed.timeline.map((stage, idx) => {
                     const maxMs = Math.max(
                       1000,
                       ...diag.renderingSpeed.timeline.map((s) => s.ms),
@@ -422,10 +422,12 @@ export function DiagnosticsPanel({
                           </span>
                         </div>
                         <div className="h-2 w-full overflow-hidden rounded-full bg-[#EFECE6]">
-                          <div
-                            className="h-full rounded-full"
+                          <motion.div
+                            initial={{ scaleX: 0 }}
+                            animate={{ scaleX: pct / 100 }}
+                            transition={{ duration: 0.45, delay: idx * 0.05, ease: [0.16, 1, 0.3, 1] }}
+                            className="h-full w-full origin-left rounded-full will-change-transform"
                             style={{
-                              width: `${pct}%`,
                               backgroundColor:
                                 stage.ms <= 1800
                                   ? '#059669'
@@ -442,7 +444,7 @@ export function DiagnosticsPanel({
               </div>
 
               {diag.renderingSpeed.frameSamplesMs.length > 1 && (
-                <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+                <div className="rounded-xl surface-plate p-5">
                   <div className="text-xs font-semibold text-[#241016]">
                     Extension Frame Time Sample ({diag.renderingSpeed.fpsEstimate ?? '—'} fps)
                   </div>
@@ -454,15 +456,15 @@ export function DiagnosticsPanel({
             </div>
 
             <div className="space-y-5 lg:col-span-7">
-              <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-                <div className="border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+              <div className="overflow-hidden rounded-xl surface-plate">
+                <div className="border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                   Speed Benchmarks &amp; Blocking Checks
                 </div>
                 <div className="divide-y divide-[#EFECE6]">
                   {diag.renderingSpeed.checks.map((c) => (
                     <div
                       key={c.id}
-                      className="flex flex-wrap items-start justify-between gap-3 px-5 py-3.5 text-sm"
+                      className="flex flex-wrap items-start justify-between gap-3 px-5 py-3.5 text-sm transition-colors hover:bg-[#FBF7F2]"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="font-medium text-[#241016]">{c.label}</div>
@@ -481,7 +483,7 @@ export function DiagnosticsPanel({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+              <div className="rounded-xl surface-plate p-5">
                 <h4 className="text-xs font-semibold text-[#241016]">
                   Detected Rendering Bottlenecks
                 </h4>
@@ -508,7 +510,7 @@ export function DiagnosticsPanel({
             className="grid gap-6 lg:grid-cols-12"
           >
             <div className="space-y-4 lg:col-span-4">
-              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+              <div className="rounded-xl surface-plate p-5">
                 <h3 className="font-display text-lg font-semibold text-[#241016]">
                   Visual Quality Index
                 </h3>
@@ -520,8 +522,8 @@ export function DiagnosticsPanel({
                 </p>
               </div>
 
-              <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-                <div className="border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+              <div className="overflow-hidden rounded-xl surface-plate">
+                <div className="border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                   Asset &amp; Style Geometry
                 </div>
                 <dl className="divide-y divide-[#EFECE6] text-xs">
@@ -563,15 +565,15 @@ export function DiagnosticsPanel({
               </div>
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] lg:col-span-8">
-              <div className="border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+            <div className="overflow-hidden rounded-xl surface-plate lg:col-span-8">
+              <div className="border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                 Rendering Quality Checks
               </div>
               <div className="divide-y divide-[#EFECE6]">
                 {diag.renderingQuality.checks.map((c) => (
                   <div
                     key={c.id}
-                    className="flex flex-wrap items-start gap-3 px-5 py-4 text-sm"
+                    className="flex flex-wrap items-start gap-3 px-5 py-4 text-sm transition-colors hover:bg-[#FBF7F2]"
                   >
                     {c.status === 'pass' ? (
                       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
@@ -608,7 +610,7 @@ export function DiagnosticsPanel({
             className="grid gap-6 lg:grid-cols-12"
           >
             <div className="space-y-4 lg:col-span-5">
-              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+              <div className="rounded-xl surface-plate p-5">
                 <div className="flex items-baseline justify-between gap-2">
                   <h3 className="font-display text-lg font-semibold text-[#241016]">
                     RAM Pressure Profile
@@ -657,7 +659,7 @@ export function DiagnosticsPanel({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+              <div className="rounded-xl surface-plate p-5">
                 <h4 className="text-xs font-semibold text-[#241016]">
                   Recommendations to Lower RAM
                 </h4>
@@ -673,15 +675,15 @@ export function DiagnosticsPanel({
             </div>
 
             <div className="space-y-5 lg:col-span-7">
-              <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-                <div className="border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+              <div className="overflow-hidden rounded-xl surface-plate">
+                <div className="border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                   Estimated Memory Breakdown by Subsystem
                 </div>
                 <div className="divide-y divide-[#EFECE6]">
                   {diag.memory.breakdown.map((seg) => (
                     <div
                       key={seg.id}
-                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-sm"
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-sm transition-colors hover:bg-[#FBF7F2]"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="font-medium text-[#241016]">{seg.label}</div>
@@ -698,7 +700,7 @@ export function DiagnosticsPanel({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+              <div className="rounded-xl surface-plate p-5">
                 <h4 className="text-xs font-semibold text-[#241016]">Primary Memory Drivers</h4>
                 <ul className="mt-2.5 space-y-2 text-xs leading-relaxed text-[#5E4B50]">
                   {diag.memory.heavyDrivers.map((d) => (
@@ -723,7 +725,7 @@ export function DiagnosticsPanel({
             className="grid gap-6 lg:grid-cols-12"
           >
             <div className="space-y-4 lg:col-span-5">
-              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+              <div className="rounded-xl surface-plate p-5">
                 <div className="flex items-baseline justify-between gap-2">
                   <h3 className="font-display text-lg font-semibold text-[#241016]">
                     Security Posture
@@ -749,8 +751,8 @@ export function DiagnosticsPanel({
                 </div>
               </div>
 
-              <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-                <div className="border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+              <div className="overflow-hidden rounded-xl surface-plate">
+                <div className="border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                   HTTP Security Headers ({diag.security.source})
                 </div>
                 <ul className="divide-y divide-[#EFECE6] text-xs">
@@ -771,8 +773,8 @@ export function DiagnosticsPanel({
               </div>
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] lg:col-span-7">
-              <div className="flex items-center justify-between border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+            <div className="overflow-hidden rounded-xl surface-plate lg:col-span-7">
+              <div className="flex items-center justify-between border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                 <span>Passive Vulnerability &amp; Risk Signals</span>
                 <span className="font-mono tabular-nums">
                   {diag.security.vulnerabilities.length} finding(s)

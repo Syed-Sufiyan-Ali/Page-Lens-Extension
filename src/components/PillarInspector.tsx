@@ -26,9 +26,9 @@ const PILLAR_LIST: Array<{ id: PillarId; label: string }> = [
 ];
 
 const SOURCE_LABELS: Record<'measured' | 'estimated' | 'mixed', { text: string; cls: string }> = {
-  measured: { text: 'Measured', cls: 'text-[#059669] border-[#059669]/25 bg-[#059669]/6' },
-  mixed: { text: 'Measured + DOM', cls: 'text-[#9A5A13] border-[#9A5A13]/25 bg-[#9A5A13]/6' },
-  estimated: { text: 'Estimated fallback', cls: 'text-[#3B0A16] border-[#3B0A16]/25 bg-[#3B0A16]/6' },
+  measured: { text: 'Measured', cls: 'text-[#059669]' },
+  mixed: { text: 'Measured + DOM', cls: 'text-[#9A5A13]' },
+  estimated: { text: 'Estimated fallback', cls: 'text-[#5C1025]' },
 };
 
 interface PillarInspectorProps {
@@ -161,23 +161,23 @@ export function PillarInspector({
         >
           {/* Left: Summary, Calculation Note & Measured Signals */}
           <div className="space-y-4 lg:col-span-4">
-            <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="rounded-xl surface-plate p-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="font-display text-lg font-semibold text-[#241016]">
                   {pillar.name}
                 </h3>
-                <span className={`rounded border px-2 py-0.5 text-[11px] font-medium ${sourceBadge.cls}`}>
+                <span className={`text-xs font-medium ${sourceBadge.cls}`}>
                   {sourceBadge.text}
                 </span>
               </div>
               <div className={`mt-1 font-mono text-sm font-semibold tabular-nums ${toneTextClass(pillar.score)}`}>
                 {pillar.score}/100 · Grade {pillar.grade}
               </div>
-              <p className="mt-2 text-sm leading-relaxed text-[#5E4B50]">{pillar.summary}</p>
+              <p className="mt-2.5 text-sm leading-relaxed text-[#5E4B50]">{pillar.summary}</p>
             </div>
 
             {pillar.calculationNote && (
-              <div className="rounded-xl border border-[#E5D8CE] bg-[#F3ECE2] p-4">
+              <div className="rounded-xl surface-recessed p-4">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-[#241016]">
                   <Calculator className="h-3.5 w-3.5 text-[#5E4B50]" />
                   <span>How this score was calculated</span>
@@ -189,13 +189,13 @@ export function PillarInspector({
             )}
 
             {pillar.metrics.length > 0 && (
-              <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-                <div className="border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+              <div className="overflow-hidden rounded-xl surface-plate">
+                <div className="border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                   Measured Signals
                 </div>
                 <dl className="divide-y divide-[#EFECE6]">
                   {pillar.metrics.map((m) => (
-                    <div key={m.label} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
+                    <div key={m.label} className="flex items-center justify-between gap-3 px-5 py-3 text-sm transition-colors hover:bg-[#FBF7F2]">
                       <dt className="text-[#5E4B50]">{m.label}</dt>
                       <dd className="text-right font-mono font-medium tabular-nums text-[#241016]">
                         {m.value}
@@ -213,8 +213,8 @@ export function PillarInspector({
 
             {/* Live PageSpeed Core Web Vitals card on Performance pillar */}
             {selectedPillar === 'performance' && audit.pageSpeed && (
-              <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-                <div className="flex items-center gap-2 border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+              <div className="overflow-hidden rounded-xl surface-plate">
+                <div className="flex items-center gap-2 border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                   <Gauge className="h-3.5 w-3.5" />
                   <span>
                     PageSpeed Insights ({audit.pageSpeed.source === 'pagespeed' ? 'Live' : 'Estimated Fallback'})
@@ -256,8 +256,8 @@ export function PillarInspector({
 
             {/* Extension viewport screenshot preview on Aesthetics */}
             {selectedPillar === 'aesthetics' && audit.renderedMetrics?.screenshotDataUrl && (
-              <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-                <div className="border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+              <div className="overflow-hidden rounded-xl surface-plate">
+                <div className="border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                   Captured Viewport Screenshot
                 </div>
                 <img
@@ -272,14 +272,14 @@ export function PillarInspector({
           {/* Right: Weighted Rubric Checks + axe-core violations + Commentary Findings */}
           <div className="space-y-5 lg:col-span-8">
             {pillar.checks && pillar.checks.length > 0 && (
-              <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-                <div className="flex items-center justify-between border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+              <div className="overflow-hidden rounded-xl surface-plate">
+                <div className="flex items-center justify-between border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                   <span>Deterministic Rubric Checks</span>
                   <span className="font-mono tabular-nums">{pillar.checks.length} weighted checks</span>
                 </div>
                 <ul className="divide-y divide-[#EFECE6]">
                   {pillar.checks.map((check) => (
-                    <li key={check.id} className="flex items-start gap-3 px-5 py-3.5 text-sm">
+                    <li key={check.id} className="flex items-start gap-3 px-5 py-3.5 text-sm transition-colors hover:bg-[#FBF7F2]">
                       {check.passed ? (
                         <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
                       ) : check.status === 'warn' ? (
@@ -306,8 +306,8 @@ export function PillarInspector({
             {selectedPillar === 'accessibility' &&
               audit.axeViolations &&
               audit.axeViolations.length > 0 && (
-                <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-                  <div className="flex items-center justify-between border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+                <div className="overflow-hidden rounded-xl surface-plate">
+                  <div className="flex items-center justify-between border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                     <span className="flex items-center gap-1.5">
                       <ShieldAlert className="h-3.5 w-3.5 text-[#B42318]" />
                       <span>axe-core WCAG Violations</span>
@@ -318,7 +318,7 @@ export function PillarInspector({
                   </div>
                   <ul className="divide-y divide-[#EFECE6]">
                     {audit.axeViolations.map((v) => (
-                      <li key={v.id} className="space-y-1.5 px-5 py-4 text-xs">
+                      <li key={v.id} className="space-y-1.5 px-5 py-4 text-xs transition-colors hover:bg-[#FBF7F2]">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-semibold text-[#241016]">
                             {v.help}{' '}
@@ -340,8 +340,8 @@ export function PillarInspector({
                 </div>
               )}
 
-            <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-              <div className="flex items-center justify-between border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+            <div className="overflow-hidden rounded-xl surface-plate">
+              <div className="flex items-center justify-between border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
                 <span>Findings & Recommended Fixes</span>
                 <span className="font-mono tabular-nums">{pillar.findings.length} notes</span>
               </div>

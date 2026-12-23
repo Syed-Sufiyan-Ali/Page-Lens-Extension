@@ -55,22 +55,22 @@ export function SampleBrowserStage({
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#E5D8CE] bg-[#FFFFFF] shadow-[0_12px_36px_-22px_rgba(92,16,37,0.18)]">
+    <div className="flex h-full flex-col overflow-hidden rounded-2xl surface-plate">
       {/* Browser Address Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5D8CE] bg-[#F3ECE5] px-4 py-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 pr-2" aria-hidden="true">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#C81E3A]/45" />
-            <span className="h-2.5 w-2.5 rounded-full bg-[#3B0A16]/40" />
-            <span className="h-2.5 w-2.5 rounded-full bg-[#059669]/40" />
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2D4C9] bg-[#F4ECE3] px-4 py-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-1.5 pr-1" aria-hidden="true">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#C81E3A]/50" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#3B0A16]/45" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#059669]/45" />
           </div>
-          <span className="truncate font-mono text-xs text-[#5E4B50] max-w-[260px]">
+          <span className="truncate rounded-md border border-[#E2D3C8] bg-[#FFFFFF]/80 px-2.5 py-1 font-mono text-xs text-[#5E4B50] max-w-[260px]">
             {activeDomainLabel || 'newtab://pagelens-stage'}
           </span>
         </div>
 
         {/* Input Mode Segmented Switcher */}
-        <div className="flex items-center gap-1 rounded-lg border border-[#E5D8CE] bg-[#FAF7F4] p-0.5">
+        <div className="flex items-center gap-1 rounded-lg surface-recessed bg-[#EDE3D8] p-0.5">
           {modeTabs.map((tab) => {
             const active = inputMode === tab.id;
             return (
@@ -78,7 +78,7 @@ export function SampleBrowserStage({
                 key={tab.id}
                 type="button"
                 onClick={() => onInputModeChange(tab.id)}
-                className={`relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`relative flex min-h-[32px] items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active ? 'text-[#FAF7F4]' : 'text-[#5E4B50] hover:text-[#241016]'
                 }`}
               >
@@ -86,7 +86,7 @@ export function SampleBrowserStage({
                   <motion.span
                     layoutId="inputModePill"
                     transition={SPRING_CRISP}
-                    className="absolute inset-0 rounded-md bg-[#5C1025]"
+                    className="absolute inset-0 rounded-md bg-[#5C1025] shadow-sm"
                   />
                 )}
                 <span className="relative z-10 flex items-center gap-1.5">
@@ -102,7 +102,7 @@ export function SampleBrowserStage({
       {/* Input Bar */}
       <form
         onSubmit={handleSubmit}
-        className="border-b border-[#E5D8CE] bg-[#FAF7F4] p-4"
+        className="border-b border-[#E2D4C9] bg-[#FBF8F4] p-4 sm:p-5"
       >
         <AnimatePresence mode="wait">
           {inputMode === 'url' && (
@@ -272,7 +272,7 @@ export function SampleBrowserStage({
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.985 }}
               transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-              className="flex h-full flex-col overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]"
+              className="flex h-full flex-col overflow-hidden rounded-xl surface-plate"
             >
               {selectedSample.heroImage ? (
                 <div className="relative h-56 w-full shrink-0 overflow-hidden bg-[#241016] sm:h-64">

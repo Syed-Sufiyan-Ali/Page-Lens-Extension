@@ -131,9 +131,9 @@ export function AdminPortalView({
           <span className="font-mono text-[11px] text-[#7A6369]">/admin/sufiyan</span>
         </div>
 
-        <div className="rounded-2xl border border-[#E5D8CE] bg-[#FFFFFF] p-6 shadow-[0_24px_60px_-24px_rgba(59,10,22,0.22)] sm:p-8">
+        <div className="rounded-2xl surface-plate p-6 sm:p-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#3B0A16] text-[#FBF7F2]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#3B0A16] text-[#FBF7F2] shadow-sm">
               <Lock className="h-4.5 w-4.5" />
             </div>
             <div>
@@ -258,12 +258,12 @@ export function AdminPortalView({
       </div>
 
       {/* Session Overview */}
-      <section className="rounded-2xl border border-[#4A0C1C] bg-[#3B0A16] p-6 text-[#FBF7F2]">
+      <section className="rounded-2xl surface-burgundy p-6 text-[#FBF7F2]">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <ShieldCheck className="h-6 w-6 text-[#6EE7B7]" />
             <div>
-              <div className="font-mono text-[11px] uppercase tracking-wider text-[#F3C4CE]">
+              <div className="font-mono text-xs text-[#F3C4CE]">
                 Admin Session Active · /admin/sufiyan
               </div>
               <h1 className="font-display text-2xl font-semibold">
@@ -272,16 +272,12 @@ export function AdminPortalView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="rounded-md border border-[#FBF7F2]/20 bg-[#2A0710] px-3 py-1.5 font-mono">
-              org: {session.orgId}
-            </span>
-            <span className="rounded-md border border-[#FBF7F2]/20 bg-[#2A0710] px-3 py-1.5 font-mono">
-              db: {storageBackend}
-            </span>
-            <span className="rounded-md border border-[#FBF7F2]/20 bg-[#2A0710] px-3 py-1.5 font-mono">
-              retention: {retentionDays}d
-            </span>
+          <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-[#EEDEE2]">
+            <span>org: {session.orgId}</span>
+            <span className="text-[#EEDEE2]/40">·</span>
+            <span>db: {storageBackend}</span>
+            <span className="text-[#EEDEE2]/40">·</span>
+            <span>retention: {retentionDays}d</span>
           </div>
         </div>
 
@@ -308,8 +304,8 @@ export function AdminPortalView({
       </section>
 
       {/* Organization Audit Log */}
-      <section className="overflow-x-auto rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-        <div className="flex items-center justify-between border-b border-[#E5D8CE] px-5 py-3.5">
+      <section className="overflow-x-auto rounded-2xl surface-plate">
+        <div className="flex items-center justify-between border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3.5">
           <div className="flex items-center gap-2 text-sm font-semibold text-[#241016]">
             <ShieldCheck className="h-4 w-4 text-[#059669]" />
             <span>Organization Audit Log ({session.orgId})</span>

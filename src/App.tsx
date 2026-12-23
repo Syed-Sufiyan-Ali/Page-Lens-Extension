@@ -688,43 +688,45 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen bg-[#FBF7F2] text-[#241016] flex flex-col">
-        {/* Compact floating reopen tab shown whenever header is collapsed or scrolled away */}
-        <AnimatePresence>
-          {isHeaderHidden && (
-            <motion.button
-              type="button"
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.18, ease: EASE_EDITORIAL }}
-              onClick={() => {
-                playTick(soundEnabled);
-                setScrollHidden(false);
-                if (headerCollapsed) {
-                  setHeaderCollapsed(false);
-                  try {
-                    localStorage.setItem('pagelens_header_collapsed_v1', 'false');
-                  } catch {
-                    // ignore
-                  }
-                }
-              }}
-              aria-label="Show navigation header"
-              title="Show navigation header"
-              className="fixed top-3 right-4 z-40 flex items-center gap-1.5 rounded-lg border border-[#D6C2B8] bg-[#FFFFFF]/95 px-3 py-2 text-xs font-medium text-[#241016] shadow-[0_6px_18px_-8px_rgba(59,10,22,0.18)] hover:border-[#241016] whitespace-nowrap cursor-pointer transform-gpu"
-            >
-              <Menu className="h-3.5 w-3.5" />
-              <span>Menu</span>
-            </motion.button>
-          )}
-        </AnimatePresence>
+        {/* Compact floating reopen tab + collapsible 3-zone top bar hidden on minimalist Entry Gateway */}
+        {view !== 'home' && (
+          <>
+            <AnimatePresence>
+              {isHeaderHidden && (
+                <motion.button
+                  type="button"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 10 }}
+                  transition={{ duration: 0.18, ease: EASE_EDITORIAL }}
+                  onClick={() => {
+                    playTick(soundEnabled);
+                    setScrollHidden(false);
+                    if (headerCollapsed) {
+                      setHeaderCollapsed(false);
+                      try {
+                        localStorage.setItem('pagelens_header_collapsed_v1', 'false');
+                      } catch {
+                        // ignore
+                      }
+                    }
+                  }}
+                  aria-label="Show navigation header"
+                  title="Show navigation header"
+                  className="fixed bottom-5 right-5 z-40 flex min-h-[38px] items-center gap-1.5 rounded-lg surface-plate px-3.5 py-2 text-xs font-medium text-[#241016] hover:border-[#5C1025] whitespace-nowrap cursor-pointer transform-gpu"
+                >
+                  <Menu className="h-3.5 w-3.5" />
+                  <span>Menu</span>
+                </motion.button>
+              )}
+            </AnimatePresence>
 
-        {/* Collapsible 3-Zone Top Bar — translates smoothly on GPU transform */}
-        <header
-          className={`sticky top-0 z-30 border-b border-[#E5D8CE] bg-[#FBF7F2] transition-transform duration-200 ease-out will-change-transform transform-gpu ${
-            isHeaderHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
-          }`}
-        >
+            {/* Collapsible 3-Zone Top Bar — translates smoothly on GPU transform */}
+            <header
+              className={`sticky top-0 z-30 border-b border-[#E2D4C9] bg-[#FBF7F2]/92 backdrop-blur-md shadow-[0_8px_28px_-24px_rgba(36,16,22,0.18)] transition-transform duration-200 ease-out will-change-transform transform-gpu ${
+                isHeaderHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
+              }`}
+            >
           <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-8 px-5 sm:px-8">
             {/* Zone 1: Brand mark & wordmark */}
             <button
@@ -812,6 +814,8 @@ export default function App() {
           </nav>
           <ScrollProgressRule />
         </header>
+          </>
+        )}
 
         {/* Main Workspace Viewport — Home renders full-bleed, tool views sit inside 1380px workbench */}
         <main className="flex-1 w-full">
@@ -819,14 +823,28 @@ export default function App() {
             {view === 'home' && (
               <motion.div
                 key="view-home"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.28, ease: EASE_EDITORIAL }}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                className="will-change-transform"
               >
                 <LandingPage
                   onStartGrading={() => navigate('simulator')}
                   onOpenOriginality={() => navigate('originality')}
+                  onLaunchFromSurvey={({ url, targetView = 'simulator', autoRun }) => {
+                    if (url) {
+                      setInputMode('url');
+                      setSelectedSample(null);
+                      setUrlInput(url);
+                    }
+                    navigate(targetView);
+                    if (autoRun && url && targetView === 'simulator') {
+                      window.setTimeout(() => {
+                        void handleRunScan(undefined, url);
+                      }, 120);
+                    }
+                  }}
                   soundEnabled={soundEnabled}
                   onToggleSound={toggleSound}
                 />
@@ -836,35 +854,36 @@ export default function App() {
             {view === 'simulator' && (
               <motion.div
                 key="view-simulator"
-                initial={{ opacity: 0, y: 14 }}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.28, ease: EASE_EDITORIAL }}
-                className="mx-auto w-full max-w-[1380px] space-y-10 px-5 py-8 sm:px-8 will-change-transform"
+                transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                className="mx-auto w-full max-w-[1380px] space-y-8 sm:space-y-10 px-4 py-6 sm:px-8 sm:py-9 will-change-transform"
               >
                 {/* Refined Editorial Intro */}
-                <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-                  <div className="max-w-2xl">
-                    <h1 className="font-display text-3xl font-semibold tracking-tight text-[#241016] sm:text-4xl">
+                <div className="flex flex-col gap-4 border-b border-[#E2D4C9] pb-6 md:flex-row md:items-end md:justify-between">
+                  <div className="max-w-2xl space-y-1.5">
+                    <h1 className="font-display text-2xl font-semibold leading-[1.12] tracking-tight text-[#241016] sm:text-3xl lg:text-[2.2rem]">
                       Grade any website before you ship it
                     </h1>
-                    <p className="mt-2 text-sm leading-relaxed text-[#5E4B50]">
+                    <p className="text-sm leading-relaxed text-[#5E4B50]">
                       Preview the PageLens Chrome extension docked beside a live tab—scoring UI/UX, practicality, aesthetics, performance, accessibility, and AI-generated copy originality.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => navigate('install')}
-                    className="self-start text-xs font-semibold text-[#5C1025] hover:text-[#3B0A16] underline underline-offset-4 whitespace-nowrap cursor-pointer md:self-auto"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 self-start rounded-lg border border-[#E2D4C9] bg-[#FFFFFF]/80 px-3.5 py-2 text-xs font-semibold text-[#5C1025] transition-colors hover:border-[#5C1025] hover:bg-[#FFFFFF] whitespace-nowrap cursor-pointer md:self-auto"
                   >
-                    Chrome Web Store Extension
+                    <span>Chrome Web Store Extension</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
                 {needsRenderingInfo && (
                   <div
                     role="alert"
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#9A5A13]/35 bg-[#FFF9F2] px-5 py-4 text-sm text-[#4A3828]"
+                    className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#B45309]/35 bg-[#FFF9F2] px-5 py-4 text-sm text-[#4A3828] shadow-[0_12px_28px_-20px_rgba(59,10,22,0.16)]"
                   >
                     <div className="space-y-1 max-w-3xl">
                       <div className="font-semibold text-[#241016]">
@@ -1036,8 +1055,8 @@ export default function App() {
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.24, ease: EASE_EDITORIAL }}
-                className="mx-auto w-full max-w-[1380px] px-5 py-8 sm:px-8"
+                transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                className="mx-auto w-full max-w-[1380px] px-5 py-8 sm:px-8 will-change-transform"
               >
                 <BatchAuditView
                   soundEnabled={soundEnabled}
@@ -1056,11 +1075,11 @@ export default function App() {
             {view === 'originality' && (
               <motion.div
                 key="view-originality"
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.22 }}
-                className="mx-auto w-full max-w-[1380px] px-5 py-8 sm:px-8"
+                transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                className="mx-auto w-full max-w-[1380px] px-5 py-8 sm:px-8 will-change-transform"
               >
                 <OriginalityView
                   initialReport={activeOriginality}
@@ -1073,11 +1092,11 @@ export default function App() {
             {view === 'history' && (
               <motion.div
                 key="view-history"
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.22 }}
-                className="mx-auto w-full max-w-[1380px] px-5 py-8 sm:px-8"
+                transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                className="mx-auto w-full max-w-[1380px] px-5 py-8 sm:px-8 will-change-transform"
               >
                 <HistoryView
                   items={history}
@@ -1109,11 +1128,11 @@ export default function App() {
             {view === 'install' && (
               <motion.div
                 key="view-install"
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.22 }}
-                className="mx-auto w-full max-w-[1380px] px-5 py-8 sm:px-8"
+                transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                className="mx-auto w-full max-w-[1380px] px-5 py-8 sm:px-8 will-change-transform"
               >
                 <InstallGuideView
                   onOpenPrivacy={() => navigate('privacy')}
@@ -1125,11 +1144,11 @@ export default function App() {
             {view === 'privacy' && (
               <motion.div
                 key="view-privacy"
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.22 }}
-                className="mx-auto w-full max-w-[1380px] px-5 py-10 sm:px-8"
+                transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                className="mx-auto w-full max-w-[1380px] px-5 py-10 sm:px-8 will-change-transform"
               >
                 <PrivacyPolicyView
                   onBackHome={() => navigate('home')}
@@ -1141,11 +1160,11 @@ export default function App() {
             {view === 'support' && (
               <motion.div
                 key="view-support"
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.22 }}
-                className="mx-auto w-full max-w-[1380px] px-5 py-10 sm:px-8"
+                transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                className="mx-auto w-full max-w-[1380px] px-5 py-10 sm:px-8 will-change-transform"
               >
                 <SupportView
                   onBackHome={() => navigate('home')}
@@ -1158,11 +1177,11 @@ export default function App() {
             {view === 'admin' && (
               <motion.div
                 key="view-admin"
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.22 }}
-                className="mx-auto w-full max-w-[1380px] px-5 py-10 sm:px-8"
+                transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                className="mx-auto w-full max-w-[1380px] px-5 py-10 sm:px-8 will-change-transform"
               >
                 <AdminPortalView
                   session={orgSession}
@@ -1189,56 +1208,77 @@ export default function App() {
           </AnimatePresence>
         </main>
 
-        {/* Quiet Editorial Footer */}
-        <footer className={`border-t border-[#E5D8CE] bg-[#FBF7F2] py-6 ${view === 'home' ? '' : 'mt-8'}`}>
-          <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-4 px-5 text-xs text-[#7A6369] sm:px-8">
-            <span>PageLens · Website grader, batch sitemap audit &amp; Chrome extension</span>
-            <div className="flex items-center gap-5">
-              <button
-                type="button"
-                onClick={() => navigate('batch')}
-                className="hover:text-[#241016] cursor-pointer"
-              >
-                Batch Audit
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('history')}
-                className="hover:text-[#241016] cursor-pointer"
-              >
-                History ({history.length})
-              </button>
-              <a
-                href={CHROME_WEBSTORE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-[#241016] cursor-pointer"
-              >
-                Add Extension
-              </a>
-              <a
-                href="/privacy"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigate('privacy');
-                }}
-                className="hover:text-[#241016] cursor-pointer"
-              >
-                Privacy Policy
-              </a>
-              <a
-                href="/support"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigate('support');
-                }}
-                className="hover:text-[#241016] cursor-pointer"
-              >
-                Support
-              </a>
+        {/* Quiet Editorial Footer — stepped down in background depth, hidden on minimalist Entry Gateway */}
+        {view !== 'home' && (
+        <footer className="mt-10 border-t border-[#E2D4C9] bg-[#F4ECE3]/75 py-8">
+          <div className="mx-auto max-w-[1380px] px-5 text-xs text-[#7A6369] sm:px-8 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <span>PageLens · Website grader, batch sitemap audit &amp; Chrome extension</span>
+              <div className="flex flex-wrap items-center gap-5">
+                <button
+                  type="button"
+                  onClick={() => navigate('batch')}
+                  className="hover:text-[#241016] cursor-pointer"
+                >
+                  Batch Audit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('history')}
+                  className="hover:text-[#241016] cursor-pointer"
+                >
+                  History ({history.length})
+                </button>
+                <a
+                  href={CHROME_WEBSTORE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-[#241016] cursor-pointer"
+                >
+                  Add Extension
+                </a>
+                <a
+                  href="/privacy"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('privacy');
+                  }}
+                  className="hover:text-[#241016] cursor-pointer"
+                >
+                  Privacy Policy
+                </a>
+                <a
+                  href="/support"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('support');
+                  }}
+                  className="hover:text-[#241016] cursor-pointer"
+                >
+                  Support
+                </a>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2.5 border-t border-[#EADFD7] pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] text-[#5E464D]">
+                <span>
+                  <span className="font-semibold text-[#241016]">Lead Developers:</span>{' '}
+                  Syed Sufiyan Ali &amp; Atif Ubed Soomro
+                </span>
+                <span className="hidden sm:inline text-[#D6C2B8]">|</span>
+                <span>
+                  <span className="font-semibold text-[#241016]">Co-Developers:</span>{' '}
+                  Arham Qureshi &amp; Bilal Abbasi
+                </span>
+              </div>
+              <p className="text-[11px] text-[#5C1025] font-medium">
+                Special thanks to Atif Ubed Soomro for his work on the Chrome Extension.
+              </p>
             </div>
           </div>
         </footer>
+        )}
 
         {/* Google AI Studio Quick Fix Text Handoff & Permission Modal */}
         {activeAudit && activeAudit.type === 'full' && (

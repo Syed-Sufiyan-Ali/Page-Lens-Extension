@@ -146,8 +146,8 @@ export function PrivacyPolicyView({ onBackHome, onOpenInstall }: PrivacyPolicyVi
       </header>
 
       {/* Verbatim Chrome Web Store Summary */}
-      <section className="rounded-xl border border-[#E5C2CB] bg-[#FBF2F4] p-5 space-y-1.5">
-        <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#5C1025]">
+      <section className="rounded-2xl border border-[#E5C2CB] bg-[#FBF2F4] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_12px_28px_-22px_rgba(92,16,37,0.2)] space-y-1.5">
+        <div className="font-mono text-xs font-semibold text-[#5C1025]">
           Summary
         </div>
         <p className="text-sm leading-relaxed text-[#241016]">
@@ -157,21 +157,21 @@ export function PrivacyPolicyView({ onBackHome, onOpenInstall }: PrivacyPolicyVi
 
       {/* Highlights strip */}
       <section className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5 space-y-1.5">
+        <div className="rounded-xl surface-plate-interactive p-5 space-y-1.5">
           <Lock className="h-4 w-4 text-[#059669]" />
           <h2 className="text-sm font-semibold text-[#241016]">Quick Check stays local</h2>
           <p className="text-xs leading-relaxed text-[#5E4B50]">
             Runs entirely inside your own Chrome browser. Nothing leaves your computer.
           </p>
         </div>
-        <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5 space-y-1.5">
+        <div className="rounded-xl surface-plate-interactive p-5 space-y-1.5">
           <Globe className="h-4 w-4 text-[#5C1025]" />
           <h2 className="text-sm font-semibold text-[#241016]">No ads, no account</h2>
           <p className="text-xs leading-relaxed text-[#5E4B50]">
             No sign-in is required for the extension, and data is never sold or used for ads.
           </p>
         </div>
-        <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5 space-y-1.5">
+        <div className="rounded-xl surface-plate-interactive p-5 space-y-1.5">
           <ShieldCheck className="h-4 w-4 text-[#241016]" />
           <h2 className="text-sm font-semibold text-[#241016]">No remote code</h2>
           <p className="text-xs leading-relaxed text-[#5E4B50]">
@@ -199,9 +199,9 @@ export function PrivacyPolicyView({ onBackHome, onOpenInstall }: PrivacyPolicyVi
           </p>
         </div>
 
-        <div className="divide-y divide-[#E5D8CE] rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
+        <div className="divide-y divide-[#E2D4C9] rounded-2xl surface-plate overflow-hidden">
           {FEATURE_DATA_FLOW.map((item) => (
-            <div key={item.feature} className="grid gap-3 p-5 sm:grid-cols-[200px_1fr]">
+            <div key={item.feature} className="grid gap-3 p-5 transition-colors hover:bg-[#FAF7F3] sm:grid-cols-[200px_1fr]">
               <div className="space-y-1">
                 <div className="text-sm font-semibold text-[#241016]">{item.feature}</div>
                 <div className="text-xs text-[#7A6369]">{item.where}</div>
@@ -226,16 +226,16 @@ export function PrivacyPolicyView({ onBackHome, onOpenInstall }: PrivacyPolicyVi
           </p>
         </div>
 
-        <div className="divide-y divide-[#E5D8CE] rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
+        <div className="divide-y divide-[#E2D4C9] rounded-2xl surface-plate overflow-hidden">
           {PERMISSIONS.map((perm) => (
-            <div key={perm.name} className="grid gap-2 p-5 sm:grid-cols-[260px_1fr] sm:items-baseline">
+            <div key={perm.name} className="grid gap-2 p-5 transition-colors hover:bg-[#FAF7F3] sm:grid-cols-[260px_1fr] sm:items-baseline">
               <code className="font-mono text-xs font-semibold text-[#241016]">{perm.name}</code>
               <p className="text-sm leading-relaxed text-[#3F2930]">{perm.reason}</p>
             </div>
           ))}
         </div>
 
-        <div className="rounded-xl border border-[#E5D8CE] bg-[#F3ECE2] p-4 text-xs leading-relaxed text-[#3F2930]">
+        <div className="rounded-xl surface-recessed p-4 text-xs leading-relaxed text-[#3F2930]">
           <span className="font-semibold text-[#241016]">Remote code:</span> No remote code is loaded or executed.{' '}
           <span className="font-mono">axe-core 4.14.1</span> (MPL-2.0, Deque Systems) is bundled directly inside the extension ZIP.
         </div>
@@ -248,7 +248,7 @@ export function PrivacyPolicyView({ onBackHome, onOpenInstall }: PrivacyPolicyVi
         </h2>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5 space-y-3">
+          <div className="rounded-2xl surface-plate p-5 space-y-3">
             <h3 className="text-sm font-semibold text-[#241016]">Data processed on request</h3>
             <ul className="space-y-2.5 text-sm text-[#3F2930]">
               <li className="flex items-start gap-2">
@@ -266,7 +266,7 @@ export function PrivacyPolicyView({ onBackHome, onOpenInstall }: PrivacyPolicyVi
             </ul>
           </div>
 
-          <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5 space-y-3">
+          <div className="rounded-2xl surface-plate p-5 space-y-3">
             <h3 className="text-sm font-semibold text-[#241016]">Data never collected</h3>
             <ul className="space-y-2 text-sm text-[#3F2930]">
               {NOT_COLLECTED.map((item) => (
@@ -285,7 +285,7 @@ export function PrivacyPolicyView({ onBackHome, onOpenInstall }: PrivacyPolicyVi
         <h2 className="font-display text-2xl font-semibold text-[#241016]">
           Our commitments (Limited Use)
         </h2>
-        <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5">
+        <div className="rounded-2xl surface-plate p-5">
           <ul className="space-y-2.5 text-sm text-[#3F2930]">
             {CERTIFICATIONS.map((line) => (
               <li key={line} className="flex items-start gap-2">

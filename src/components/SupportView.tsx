@@ -114,7 +114,7 @@ export function SupportView({
         <button
           type="button"
           onClick={onOpenInstall}
-          className="flex flex-col items-start gap-2 rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5 text-left transition-colors hover:border-[#5C1025] cursor-pointer"
+          className="flex flex-col items-start gap-2 rounded-xl surface-plate-interactive p-5 text-left hover:border-[#5C1025] cursor-pointer"
         >
           <Download className="h-4 w-4 text-[#5C1025]" />
           <div className="text-sm font-semibold text-[#241016]">Install Guide</div>
@@ -126,7 +126,7 @@ export function SupportView({
         <button
           type="button"
           onClick={onOpenPrivacy}
-          className="flex flex-col items-start gap-2 rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5 text-left transition-colors hover:border-[#5C1025] cursor-pointer"
+          className="flex flex-col items-start gap-2 rounded-xl surface-plate-interactive p-5 text-left hover:border-[#5C1025] cursor-pointer"
         >
           <ShieldCheck className="h-4 w-4 text-[#059669]" />
           <div className="text-sm font-semibold text-[#241016]">Privacy Policy</div>
@@ -139,7 +139,7 @@ export function SupportView({
           href={CHROME_WEBSTORE_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex flex-col items-start gap-2 rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5 text-left transition-colors hover:border-[#5C1025] cursor-pointer"
+          className="flex flex-col items-start gap-2 rounded-xl surface-plate-interactive p-5 text-left hover:border-[#5C1025] cursor-pointer"
         >
           <div className="flex w-full items-center justify-between">
             <Puzzle className="h-4 w-4 text-[#3B0A16]" />
@@ -161,9 +161,9 @@ export function SupportView({
           </h2>
         </div>
 
-        <div className="divide-y divide-[#E5D8CE] rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
+        <div className="divide-y divide-[#E2D4C9] rounded-2xl surface-plate overflow-hidden">
           {TROUBLESHOOTING.map((item) => (
-            <div key={item.title} className="p-5 space-y-1.5">
+            <div key={item.title} className="p-5 space-y-1.5 transition-colors hover:bg-[#FAF7F3]">
               <div className="text-sm font-semibold text-[#241016]">{item.title}</div>
               <p className="text-sm leading-relaxed text-[#3F2930]">{item.fix}</p>
             </div>
@@ -180,9 +180,9 @@ export function SupportView({
           </h2>
         </div>
 
-        <div className="divide-y divide-[#E5D8CE] rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
+        <div className="divide-y divide-[#E2D4C9] rounded-2xl surface-plate overflow-hidden">
           {FAQS.map((item) => (
-            <div key={item.q} className="p-5 space-y-1.5">
+            <div key={item.q} className="p-5 space-y-1.5 transition-colors hover:bg-[#FAF7F3]">
               <h3 className="text-sm font-semibold text-[#241016]">{item.q}</h3>
               <p className="text-sm leading-relaxed text-[#3F2930]">{item.a}</p>
             </div>
@@ -191,10 +191,13 @@ export function SupportView({
       </section>
 
       {/* Contact / Reporting Issues */}
-      <section className="rounded-xl border border-[#4A0C1C] bg-[#3B0A16] p-6 text-[#FBF7F2] space-y-3">
+      <section className="rounded-2xl surface-burgundy p-6 text-[#FBF7F2] space-y-3">
         <h2 className="font-display text-xl font-semibold">Need more help?</h2>
         <p className="text-sm leading-relaxed text-[#EBD8DD]">
-          When reporting a bug with PageLens 2.2.0, please include your Chrome version, the feature you ran (Quick Check, Google Test, Similar Sites, Rivals, AI Review, or AI Check), and whether the page is public or localhost. You can also use the Chrome Web Store Support tab on the PageLens listing page to message the developer, Atif Ubed.
+          When reporting a bug with PageLens 2.2.0, please include your Chrome version, the feature you ran (Quick Check, Google Test, Similar Sites, Rivals, AI Review, or AI Check), and whether the page is public or localhost. You can also use the Chrome Web Store Support tab on the PageLens listing page to reach the team.
+        </p>
+        <p className="text-xs leading-relaxed text-[#DFC5CC]">
+          <span className="font-semibold text-[#FBF7F2]">Built by:</span> Lead Developers Syed Sufiyan Ali &amp; Atif Ubed Soomro · Co-Developers Arham Qureshi &amp; Bilal Abbasi · Special thanks to Atif Ubed Soomro for his work on the Chrome Extension.
         </p>
         <div className="pt-1 flex flex-wrap items-center gap-3 text-xs">
           <a

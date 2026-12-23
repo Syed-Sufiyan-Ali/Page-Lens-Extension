@@ -1,8 +1,10 @@
-import { ArrowUpRight, Compass, Globe2, Loader2, RefreshCw, Search, ShieldCheck, Sparkles } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { ArrowUpRight, Compass, Globe2, Loader2, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { buildAuthHeaders } from '../lib/auth';
 import { normalizeUrlInput } from '../lib/urlUtils';
 import type { CompetitorsResponse } from '../types/audit';
+import { EASE_EDITORIAL, MagneticButton } from './LensMotion';
 
 interface CompetitorsPanelProps {
   targetUrl: string;
@@ -111,66 +113,67 @@ export const CompetitorsPanel: React.FC<CompetitorsPanelProps> = ({
           : 'Real-Time Search';
 
   return (
-    <section className="rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] shadow-[0_14px_34px_-22px_rgba(59,10,22,0.16)] overflow-hidden">
-      <div className="border-b border-[#EADFD7] bg-[#FBF7F2] px-5 py-4 sm:px-6 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-[#F6ECE7] border border-[#E7D8CF] px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#5C1025]">
+    <section className="overflow-hidden rounded-2xl surface-plate">
+      <div className="flex flex-col gap-4 border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[#5E4B50]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-[#5C1025]">
               <Compass className="h-3.5 w-3.5" />
-              Real-Time Competitor Radar
+              <span>Real-Time Competitor Radar</span>
             </span>
-            <span className="text-xs font-mono text-[#7C636B]">{displayHost}</span>
+            <span aria-hidden="true" className="text-[#C7B0A5]">·</span>
+            <span className="font-mono text-[#7A6369]">{displayHost}</span>
           </div>
-          <h2 className="font-serif text-lg sm:text-xl font-semibold text-[#241016]">
+          <h2 className="font-display text-xl font-semibold tracking-tight text-[#241016] sm:text-2xl">
             Competitors &amp; Similar Websites
           </h2>
-          <p className="text-xs sm:text-sm text-[#5E464D] max-w-2xl">
-            Searches live web results for active competitors and similar sites in the same space — completely separate from your page grade.
+          <p className="max-w-2xl text-xs leading-relaxed text-[#5E464D] sm:text-sm">
+            Searches live web results for active competitors and similar sites in the same space — separate from your page grade.
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+        <div className="flex flex-col items-stretch gap-2.5 sm:flex-row sm:items-center">
           <input
             type="text"
             value={nicheHint}
             onChange={(e) => setNicheHint(e.target.value)}
-            placeholder="Optional niche focus (e.g. SaaS analytics, dev portfolio)"
+            placeholder="Optional niche focus (e.g. SaaS analytics)"
             aria-label="Optional niche focus"
-            className="w-full sm:w-64 rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-3 py-2 text-xs text-[#241016] placeholder-[#9D858D] focus:border-[#5C1025] focus:outline-none"
+            className="w-full rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-3.5 py-2.5 text-xs text-[#241016] placeholder-[#9D858D] transition-colors focus:border-[#5C1025] focus:outline-none sm:w-64"
           />
-          <button
+          <MagneticButton
             type="button"
             onClick={() => void handleFindCompetitors()}
             disabled={loading}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#5C1025] px-4 py-2 text-xs font-semibold text-[#FFFDFB] shadow-sm transition hover:bg-[#440B1B] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+            className="inline-flex min-h-[38px] items-center justify-center gap-2 rounded-lg bg-[#5C1025] px-4 py-2.5 text-xs font-semibold text-[#FFFDFB] shadow-[0_10px_22px_-12px_rgba(92,16,37,0.5)] hover:bg-[#3B0A16] disabled:opacity-60 cursor-pointer whitespace-nowrap"
           >
             {loading ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Searching Live Web...
+                <span>Searching Live Web...</span>
               </>
             ) : report ? (
               <>
                 <RefreshCw className="h-3.5 w-3.5" />
-                Refresh Competitors
+                <span>Refresh Competitors</span>
               </>
             ) : (
               <>
                 <Search className="h-3.5 w-3.5" />
-                Find Real-Time Competitors
+                <span>Find Real-Time Competitors</span>
               </>
             )}
-          </button>
+          </MagneticButton>
         </div>
       </div>
 
-      <div className="p-5 sm:p-6">
+      <div className="bg-[#FAF7F3] p-5 sm:p-6">
         {loading && (
-          <div className="rounded-lg border border-[#EADFD7] bg-[#FBF7F2] px-4 py-5 flex items-center gap-3 text-sm text-[#5E464D]">
+          <div className="flex items-center gap-3 rounded-xl surface-recessed px-4 py-5 text-sm text-[#5E464D]">
             <Loader2 className="h-4 w-4 animate-spin text-[#5C1025] shrink-0" />
             <div>
               <p className="font-medium text-[#241016]">Querying live search results for {displayHost}…</p>
-              <p className="text-xs text-[#7C636B] mt-0.5">
+              <p className="mt-0.5 text-xs text-[#7C636B]">
                 Discovering verified competitor domains, matching niche overlap, and excluding directories.
               </p>
             </div>
@@ -178,12 +181,12 @@ export const CompetitorsPanel: React.FC<CompetitorsPanelProps> = ({
         )}
 
         {!loading && error && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3.5 text-sm text-rose-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex flex-col gap-3 rounded-xl border border-[#C81E3A]/30 bg-[#FFF5F6] px-4 py-3.5 text-sm text-[#5C1025] sm:flex-row sm:items-center sm:justify-between">
             <span>{error}</span>
             <button
               type="button"
               onClick={() => void handleFindCompetitors()}
-              className="self-start sm:self-auto rounded-md border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-100 cursor-pointer"
+              className="self-start rounded-lg border border-[#C81E3A]/35 bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#5C1025] transition-colors hover:bg-[#FBF2F4] cursor-pointer sm:self-auto"
             >
               Retry Search
             </button>
@@ -191,15 +194,15 @@ export const CompetitorsPanel: React.FC<CompetitorsPanelProps> = ({
         )}
 
         {!loading && !error && !report && (
-          <div className="rounded-lg border border-dashed border-[#D6C2B8] bg-[#FBF7F2]/60 px-4 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex flex-col gap-3 rounded-xl border border-dashed border-[#D6C2B8] bg-[#FFFFFF]/70 px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
-              <Globe2 className="h-5 w-5 text-[#5C1025] mt-0.5 shrink-0" />
+              <Globe2 className="mt-0.5 h-5 w-5 shrink-0 text-[#5C1025]" />
               <div className="text-xs sm:text-sm text-[#5E464D]">
                 <p className="font-medium text-[#241016]">
                   Ready to discover real-time competitors for <span className="font-mono">{displayHost}</span>
                 </p>
-                <p className="text-xs text-[#7C636B] mt-0.5">
-                  Click &ldquo;Find Real-Time Competitors&rdquo; to inspect similar live websites and benchmark any of them with one click.
+                <p className="mt-0.5 text-xs text-[#7C636B]">
+                  Click “Find Real-Time Competitors” to inspect similar live websites and benchmark any of them with one click.
                 </p>
               </div>
             </div>
@@ -207,79 +210,85 @@ export const CompetitorsPanel: React.FC<CompetitorsPanelProps> = ({
         )}
 
         {!loading && !error && report && (
-          <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-lg border border-[#EADFD7] bg-[#FBF7F2] px-4 py-3">
-              <p className="text-xs sm:text-sm text-[#3E272E] leading-relaxed">
-                <span className="font-semibold text-[#241016]">Detected Niche: </span>
+          <div className="space-y-5">
+            <div className="flex flex-col gap-2 rounded-xl surface-recessed px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs sm:text-sm leading-relaxed text-[#3E272E]">
+                <span className="font-semibold text-[#241016]">Detected niche: </span>
                 {report.nicheSummary}
               </p>
-              <span className="inline-flex items-center gap-1 self-start sm:self-auto rounded-md border border-[#D6C2B8] bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-medium text-[#5C1025] whitespace-nowrap">
-                <Sparkles className="h-3 w-3" />
+              <span className="font-mono text-xs text-[#5C1025] whitespace-nowrap">
                 {providerLabel} · {report.competitors.length} found
               </span>
             </div>
 
             {report.competitors.length === 0 ? (
-              <div className="rounded-lg border border-[#EADFD7] bg-[#FBF7F2] px-4 py-5 text-sm text-[#5E464D]">
-                No direct competitor websites matched cleanly for <span className="font-mono">{report.targetDomain}</span>. Try adding a short niche hint above (for example, your industry or product type) and click Refresh Competitors.
+              <div className="rounded-xl surface-recessed px-5 py-5 text-sm text-[#5E464D]">
+                No direct competitor websites matched cleanly for <span className="font-mono">{report.targetDomain}</span>. Try adding a short niche hint above and click Refresh Competitors.
               </div>
             ) : (
-              <div className="grid gap-3.5 md:grid-cols-2">
-                {report.competitors.map((item) => (
-                  <article
+              <div className="grid gap-4 md:grid-cols-2">
+                {report.competitors.map((item, idx) => (
+                  <motion.article
                     key={item.url}
-                    className="rounded-xl border border-[#EADFD7] bg-[#FFFDFB] p-4 flex flex-col justify-between gap-3 transition hover:border-[#C2A496]"
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.3, delay: idx * 0.04, ease: EASE_EDITORIAL }}
+                    className="flex flex-col justify-between gap-3 rounded-xl surface-plate-interactive p-5"
                   >
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <h3 className="font-semibold text-sm text-[#241016] truncate">{item.name}</h3>
-                          <p className="text-xs font-mono text-[#7C636B] truncate">{item.domain}</p>
+                          <h3 className="truncate font-display text-base font-semibold text-[#241016]">
+                            {item.name}
+                          </h3>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[#7C636B]">
+                            <span className="truncate font-mono">{item.domain}</span>
+                            {item.category && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-[#5E464D]">{item.category}</span>
+                              </>
+                            )}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {item.category && (
-                            <span className="rounded-md bg-[#F6ECE7] border border-[#E7D8CF] px-2 py-0.5 text-[10px] font-semibold text-[#5C1025]">
-                              {item.category}
-                            </span>
-                          )}
-                          {item.verified && (
-                            <span
-                              title="Verified via live search results"
-                              className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800"
-                            >
-                              <ShieldCheck className="h-3 w-3" />
-                              Live
-                            </span>
-                          )}
-                        </div>
+
+                        {item.verified && (
+                          <span
+                            title="Verified via live search results"
+                            className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[#059669]"
+                          >
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            <span>Live</span>
+                          </span>
+                        )}
                       </div>
 
-                      <p className="text-xs text-[#4A333A] leading-relaxed">{item.summary}</p>
-                      <p className="text-[11px] text-[#7C636B] leading-relaxed">
+                      <p className="text-xs leading-relaxed text-[#4A333A]">{item.summary}</p>
+                      <p className="text-[11px] leading-relaxed text-[#7C636B]">
                         <span className="font-semibold text-[#5C1025]">Why similar:</span> {item.whySimilar}
                       </p>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#F0E6DF]">
+                    <div className="flex items-center justify-between gap-2 border-t border-[#EFE6DD] pt-3">
                       <a
                         href={item.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-medium text-[#5C1025] hover:underline"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[#5C1025] hover:underline underline-offset-4"
                       >
-                        Visit Site
+                        <span>Visit Site</span>
                         <ArrowUpRight className="h-3.5 w-3.5" />
                       </a>
                       <button
                         type="button"
                         disabled={isGrading}
                         onClick={() => onGradeCompetitor(item.url)}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-[#D6C2B8] bg-[#FBF7F2] px-2.5 py-1.5 text-xs font-semibold text-[#241016] hover:border-[#5C1025] hover:bg-[#F6ECE7] disabled:opacity-50 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6C2B8] bg-[#FBF7F2] px-3 py-1.5 text-xs font-semibold text-[#241016] transition-colors hover:border-[#5C1025] hover:bg-[#FBF2F4] disabled:opacity-50 cursor-pointer"
                       >
                         Grade Competitor
                       </button>
                     </div>
-                  </article>
+                  </motion.article>
                 ))}
               </div>
             )}
@@ -289,3 +298,4 @@ export const CompetitorsPanel: React.FC<CompetitorsPanelProps> = ({
     </section>
   );
 };
+

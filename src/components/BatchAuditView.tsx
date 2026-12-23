@@ -634,7 +634,7 @@ export function BatchAuditView({
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+      <div className="flex flex-col gap-3 border-b border-[#E2D4C9] pb-5 md:flex-row md:items-end md:justify-between">
         <div className="max-w-2xl">
           <h1 className="font-display text-3xl font-semibold tracking-tight text-[#241016] sm:text-4xl">
             Batch Site Audit
@@ -643,15 +643,15 @@ export function BatchAuditView({
             Paste multiple URLs or upload a <span className="font-mono text-xs text-[#241016]">sitemap.xml</span> to grade an entire website in one pass—tracking live pillar averages, weakest pages, and AI originality across every route.
           </p>
         </div>
-        <div className="text-xs text-[#82776F]">
+        <div className="text-xs text-[#7A6369]">
           Up to <span className="font-mono font-semibold text-[#241016]">{MAX_BATCH_URLS}</span> pages per run · Saved locally
         </div>
       </div>
 
       {/* Input Workbench Bento Card */}
-      <div className="rounded-2xl border border-[#DECFC2] bg-[#FFFFFF] p-5 shadow-[0_14px_38px_-24px_rgba(92,16,37,0.2)] sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFE6DD] pb-4">
-          <div className="inline-flex rounded-lg border border-[#E5D8CE] bg-[#F3ECE5] p-0.5">
+      <div className="rounded-2xl surface-plate p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2D4C9] pb-4">
+          <div className="inline-flex rounded-lg surface-recessed p-0.5">
             {(
               [
                 { id: 'urls', label: 'Multiple URLs', icon: Link2 },
@@ -766,7 +766,7 @@ export function BatchAuditView({
                 className="grid gap-4 lg:grid-cols-2"
               >
                 {/* Live Sitemap URL */}
-                <div className="flex flex-col justify-between rounded-xl border border-[#E5D8CE] bg-[#FAF7F4] p-4">
+                <div className="flex flex-col justify-between rounded-xl surface-recessed p-4">
                   <div>
                     <div className="flex items-center gap-2 text-xs font-semibold text-[#241016]">
                       <Globe className="h-4 w-4 text-[#5C1025]" />
@@ -870,7 +870,7 @@ export function BatchAuditView({
 
           {/* Discovered URL Selection List */}
           {discoveredUrls.length > 0 && (
-            <div className="mt-5 rounded-xl border border-[#E5D8CE] bg-[#FAF7F4] p-4">
+            <div className="mt-5 rounded-xl surface-recessed p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="text-xs text-[#3A3430]">
                   <span className="font-semibold text-[#241016]">
@@ -1018,15 +1018,15 @@ export function BatchAuditView({
           className="space-y-5"
         >
           {/* Progress Bar */}
-          <div className="rounded-2xl border border-[#DECFC2] bg-[#FFFFFF] p-5">
+          <div className="rounded-2xl surface-plate p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <h2 className="font-display text-lg font-semibold text-[#241016]">
                     {session.label}
                   </h2>
                   {isRunning && (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-[#FBF2F4] px-2 py-0.5 text-[11px] font-semibold text-[#3B0A16]">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#5C1025]">
                       <Loader2 className="h-3 w-3 animate-spin" />
                       Scanning {summary.scanning} active
                     </span>
@@ -1101,13 +1101,13 @@ export function BatchAuditView({
                 animate={{ scaleX: Math.max(0.02, Math.min(1, progressRatio)) }}
                 transition={{ duration: 0.28, ease: 'easeOut' }}
                 style={{ transformOrigin: '0% 50%' }}
-                className="h-full w-full rounded-full bg-gradient-to-r from-[#B4340A] via-[#5C1025] to-[#F59E0B] will-change-transform transform-gpu"
+                className="h-full w-full rounded-full bg-gradient-to-r from-[#8A1C3A] via-[#5C1025] to-[#B45309] will-change-transform transform-gpu"
               />
             </div>
 
             {/* Site-Wide Bento Averages */}
             <div className="mt-5 grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
-              <div className="flex items-center gap-4 rounded-xl border border-[#EFE6DD] bg-[#FAF7F4] p-4">
+              <div className="flex items-center gap-4 rounded-xl surface-recessed p-4">
                 <LuminousDial
                   score={summary.avgOverallScore}
                   grade={summary.done > 0 ? summary.avgOverallGrade : '—'}
@@ -1132,10 +1132,10 @@ export function BatchAuditView({
                   return (
                     <div
                       key={p.id}
-                      className={`rounded-xl border p-3.5 ${
+                      className={`rounded-xl border p-3.5 transition-colors ${
                         isWeakest
-                          ? 'border-[#C81E3A]/35 bg-[#C81E3A]/5'
-                          : 'border-[#EFE6DD] bg-[#FAF7F4]'
+                          ? 'border-[#BE123C]/35 bg-[#FBF2F4]'
+                          : 'border-[#E2D3C8] bg-[#FAF7F4]'
                       }`}
                     >
                       <div className="flex items-baseline justify-between gap-2">
@@ -1168,13 +1168,13 @@ export function BatchAuditView({
           </div>
 
           {/* Per-Page Results Table */}
-          <div className="overflow-hidden rounded-2xl border border-[#DECFC2] bg-[#FFFFFF]">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFE6DD] px-5 py-3.5">
+          <div className="overflow-hidden rounded-2xl surface-plate">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3.5">
               <div className="text-xs font-semibold text-[#241016]">
                 Page-by-Page Breakdown
               </div>
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="text-[#82776F] mr-1">Sort:</span>
+                <span className="text-[#7A6369] mr-1">Sort:</span>
                 {(
                   [
                     { id: 'order', label: 'Order' },
@@ -1190,8 +1190,8 @@ export function BatchAuditView({
                     onClick={() => setSortMode(opt.id)}
                     className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
                       sortMode === opt.id
-                        ? 'bg-[#5C1025] text-[#FAF7F4]'
-                        : 'bg-[#FAF7F4] text-[#5E4B50] hover:text-[#241016]'
+                        ? 'bg-[#5C1025] text-[#FAF7F4] shadow-xs'
+                        : 'bg-[#FFFFFF]/80 text-[#5E4B50] hover:bg-[#FFFFFF] hover:text-[#241016]'
                     }`}
                   >
                     {opt.label}
@@ -1203,7 +1203,7 @@ export function BatchAuditView({
             <div className="overflow-x-auto">
               <table className="w-full min-w-[780px] border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-[#EFE6DD] bg-[#FAF7F4] text-[11px] font-semibold uppercase tracking-wider text-[#82776F]">
+                  <tr className="border-b border-[#E2D4C9] bg-[#FAF7F4] text-xs font-medium text-[#5E4B50]">
                     <th className="px-4 py-2.5">Status</th>
                     <th className="px-4 py-2.5">Page</th>
                     <th className="px-3 py-2.5 text-right">Overall</th>

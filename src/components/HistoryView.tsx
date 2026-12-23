@@ -185,7 +185,7 @@ export function HistoryView({
 
         <div className="flex flex-wrap items-center gap-2">
           {session && (
-            <div className="flex items-center gap-1 rounded-lg border border-[#E5D8CE] bg-[#F3ECE2] p-0.5">
+            <div className="flex items-center gap-1 rounded-lg surface-recessed p-0.5">
               <button
                 type="button"
                 onClick={() => setActiveTab('history')}
@@ -259,10 +259,10 @@ export function HistoryView({
       </div>
 
       {activeTab === 'audit-log' && session ? (
-        <section className="overflow-x-auto rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-          <div className="flex items-center justify-between border-b border-[#E5D8CE] px-5 py-3.5">
+        <section className="overflow-x-auto rounded-2xl surface-plate">
+          <div className="flex items-center justify-between border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3.5">
             <div className="flex items-center gap-2 text-sm font-semibold text-[#241016]">
-              <ShieldCheck className="h-4 w-4 text-[#1A6A4A]" />
+              <ShieldCheck className="h-4 w-4 text-[#059669]" />
               <span>Organization Audit Log ({session.orgId})</span>
             </div>
             <button
@@ -313,7 +313,7 @@ export function HistoryView({
 
       {/* Trends panel scoped to scoringVersion */}
       {trendUrls.length > 0 && (
-        <section className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5 space-y-4">
+        <section className="rounded-2xl surface-plate p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <TrendingUp className="h-4 w-4 text-[#5C1025]" />
@@ -347,7 +347,7 @@ export function HistoryView({
                     Delta: {formatDelta(trends.deltas.overall)}
                   </span>
                 </div>
-                <div className="flex h-24 items-end gap-2 rounded-lg border border-[#E5D8CE] bg-[#FBF7F2] p-3">
+                <div className="flex h-24 items-end gap-2 rounded-xl surface-recessed p-3">
                   {trends.scans.slice(-12).map((pt) => (
                     <div key={pt.auditId} className="flex flex-1 flex-col items-center gap-1">
                       <span className="font-mono text-[10px] text-[#5E4B50]">
@@ -370,7 +370,7 @@ export function HistoryView({
                   return (
                     <div
                       key={p.id}
-                      className="rounded-lg border border-[#E5D8CE] bg-[#FBF7F2] px-3 py-2.5"
+                      className="rounded-lg border border-[#E2D3C8] bg-[#FAF7F4] px-3 py-2.5"
                     >
                       <div className="text-[11px] text-[#7A6369]">{p.label}</div>
                       <div
@@ -389,7 +389,7 @@ export function HistoryView({
                     </div>
                   );
                 })}
-                <div className="rounded-lg border border-[#E5D8CE] bg-[#FBF7F2] px-3 py-2.5">
+                <div className="rounded-lg border border-[#E2D3C8] bg-[#FAF7F4] px-3 py-2.5">
                   <div className="text-[11px] text-[#7A6369]">Originality</div>
                   <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-[#241016]">
                     {formatDelta(trends.deltas.originality)}%
@@ -398,7 +398,7 @@ export function HistoryView({
               </div>
 
               {/* Top recurring failing checks */}
-              <div className="rounded-lg border border-[#E5D8CE] bg-[#FBF7F2] p-3 lg:col-span-3">
+              <div className="rounded-xl surface-recessed p-3.5 lg:col-span-3">
                 <div className="text-xs font-semibold text-[#241016]">Top Recurring Failures</div>
                 {trends.topRecurringFailures.length === 0 ? (
                   <p className="mt-2 text-xs text-[#7A6369]">No failing checks recorded yet.</p>
@@ -425,7 +425,7 @@ export function HistoryView({
       )}
 
       {items.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#D6C2B8] bg-[#FFFFFF] px-6 py-16 text-center">
+        <div className="flex flex-col items-center justify-center rounded-2xl surface-plate border-dashed px-6 py-16 text-center">
           <h2 className="font-display text-xl font-semibold text-[#241016]">
             No saved scans yet
           </h2>
@@ -455,7 +455,7 @@ export function HistoryView({
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[#E5D8CE] bg-[#F3ECE2] p-0.5">
+            <div className="flex flex-wrap items-center gap-1 rounded-lg surface-recessed p-0.5">
               {filters.map((f) => {
                 const active = filter === f.id;
                 return (
@@ -481,10 +481,10 @@ export function HistoryView({
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
+          <div className="overflow-x-auto rounded-2xl surface-plate">
             <table className="w-full min-w-[720px] border-collapse text-left text-sm">
-              <thead className="bg-[#F3ECE2]">
-                <tr className="border-b border-[#E5D8CE] text-xs font-medium text-[#5E4B50]">
+              <thead className="bg-[#F4ECE3]">
+                <tr className="border-b border-[#E2D4C9] text-xs font-medium text-[#5E4B50]">
                   <th className="px-5 py-3">Target</th>
                   <th className="px-4 py-3">Type / Source</th>
                   <th className="px-4 py-3 text-right">Site Score</th>

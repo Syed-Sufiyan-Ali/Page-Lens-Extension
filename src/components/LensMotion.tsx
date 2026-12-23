@@ -11,10 +11,27 @@ import {
 import React, { useEffect, useRef } from 'react';
 import { scoreTone } from '../types/audit';
 
-export const SPRING_CRISP = { type: 'spring' as const, stiffness: 360, damping: 30, mass: 0.65, restDelta: 0.005 };
-export const SPRING_MAGNET = { stiffness: 300, damping: 22, mass: 0.35, restDelta: 0.01 };
-export const SPRING_DIAL = { type: 'spring' as const, stiffness: 135, damping: 22, mass: 0.9, restDelta: 0.2 };
-export const EASE_EDITORIAL: [number, number, number, number] = [0.22, 1, 0.36, 1];
+export const SPRING_CRISP = { type: 'spring' as const, stiffness: 420, damping: 32, mass: 0.6, restDelta: 0.004 };
+export const SPRING_MAGNET = { stiffness: 320, damping: 24, mass: 0.32, restDelta: 0.01 };
+export const SPRING_DIAL = { type: 'spring' as const, stiffness: 145, damping: 22, mass: 0.85, restDelta: 0.15 };
+export const EASE_EDITORIAL: [number, number, number, number] = [0.16, 1, 0.3, 1];
+
+export const SURVEY_STEP_VARIANTS = {
+  enter: (direction: number) => ({
+    opacity: 0,
+    x: direction >= 0 ? 22 : -22,
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+    transition: { duration: 0.24, ease: EASE_EDITORIAL },
+  },
+  exit: (direction: number) => ({
+    opacity: 0,
+    x: direction >= 0 ? -22 : 22,
+    transition: { duration: 0.18, ease: EASE_EDITORIAL },
+  }),
+};
 
 export function toneHex(score: number): string {
   const tone = scoreTone(score);
@@ -428,10 +445,10 @@ export function TiltCard({
       }}
       whileHover={prefersReduced ? undefined : { y: -3 }}
       whileTap={onClick ? { scale: 0.985 } : undefined}
-      className={`relative overflow-hidden rounded-xl border will-change-transform transform-gpu transition-colors ${
+      className={`relative overflow-hidden rounded-xl border will-change-transform transform-gpu transition-[border-color,box-shadow,background-color] duration-200 ${
         selected
-          ? 'border-[#5C1025] bg-[#FFFBF7] shadow-[0_12px_30px_-14px_rgba(92,16,37,0.28)]'
-          : 'border-[#E5D8CE] bg-[#FFFFFF] hover:border-[#D6C2B8]'
+          ? 'border-[#5C1025] bg-[#FFFBF7] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_14px_32px_-16px_rgba(92,16,37,0.34)]'
+          : 'border-[#E2D4C9] bg-[#FFFFFF] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_10px_26px_-20px_rgba(36,16,22,0.18)] hover:border-[#C7B0A5] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_18px_36px_-20px_rgba(59,10,22,0.22)]'
       } ${onClick ? 'cursor-pointer' : ''} ${className}`}
     >
       <motion.div
@@ -564,3 +581,95 @@ export const LuminousDial = React.memo(function LuminousDial({
     </div>
   );
 });
+
+/**
+ * Lightweight GPU-composited scroll entrance for landing sections (transform + opacity only).
+ */
+export function RevealBlock({
+  children,
+  className = '',
+  delay = 0,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  delay?: number;
+}) {
+  const prefersReduced = useReducedMotion();
+
+  if (prefersReduced) {
+    return <div className={className}>{children}</div>;
+  }
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 18 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: '-48px' }}
+      transition={{ duration: 0.42, delay, ease: EASE_EDITORIAL }}
+      className={`will-change-transform transform-gpu ${className}`}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+/**
+ * Subtle GPU-only ambient lighting drift & fine architectural crosshairs.
+ * Strictly stays inside existing cream/burgundy/amber tones at 4-6% opacity.
+ */
+export const AmbientField = React.memo(function AmbientField() {
+  const prefersReduced = useReducedMotion();
+
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+      {/* Subtle architectural frame datum lines */}
+      <div className="absolute inset-x-6 top-20 bottom-20 hidden sm:block border-y border-[#E5D8CE]/55" />
+      <div className="absolute inset-y-8 left-1/2 hidden md:block w-px -translate-x-1/2 bg-gradient-to-b from-transparent via-[#E5D8CE]/60 to-transparent" />
+
+      {/* Warm optical ambient wash — GPU transform only */}
+      <motion.div
+        initial={false}
+        animate={
+          prefersReduced
+            ? undefined
+            : {
+                x: [-18, 22, -18],
+                y: [-10, 14, -10],
+              }
+        }
+        transition={
+          prefersReduced
+            ? undefined
+            : { duration: 22, repeat: Infinity, ease: 'easeInOut' }
+        }
+        className="absolute -left-24 -top-24 h-[480px] w-[480px] rounded-full will-change-transform transform-gpu"
+        style={{
+          background:
+            'radial-gradient(circle, rgba(92, 16, 37, 0.06) 0%, rgba(92, 16, 37, 0.02) 45%, transparent 72%)',
+        }}
+      />
+      <motion.div
+        initial={false}
+        animate={
+          prefersReduced
+            ? undefined
+            : {
+                x: [16, -20, 16],
+                y: [12, -14, 12],
+              }
+        }
+        transition={
+          prefersReduced
+            ? undefined
+            : { duration: 26, repeat: Infinity, ease: 'easeInOut' }
+        }
+        className="absolute -bottom-28 -right-20 h-[520px] w-[520px] rounded-full will-change-transform transform-gpu"
+        style={{
+          background:
+            'radial-gradient(circle, rgba(180, 83, 9, 0.055) 0%, rgba(92, 16, 37, 0.025) 48%, transparent 74%)',
+        }}
+      />
+    </div>
+  );
+});
+

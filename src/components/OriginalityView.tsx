@@ -193,7 +193,7 @@ export function OriginalityView({
           e.preventDefault();
           runCheck();
         }}
-        className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5 space-y-4"
+        className="rounded-2xl surface-plate p-5 sm:p-6 space-y-4"
       >
         <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
           <div>
@@ -269,7 +269,7 @@ export function OriginalityView({
             className="space-y-6"
           >
             {/* False-positive disclaimer */}
-            <div className="flex items-start gap-2.5 rounded-xl border border-[#D6C2B8] bg-[#F3ECE2] px-4 py-3 text-xs text-[#5E4B50]">
+            <div className="flex items-start gap-2.5 rounded-xl surface-recessed px-4 py-3 text-xs text-[#5E4B50]">
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#5E4B50]" />
               <span>
                 {report.disclaimer ||
@@ -278,7 +278,7 @@ export function OriginalityView({
             </div>
 
             {/* Score Summary Strip */}
-            <div className="grid gap-6 rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-6 md:grid-cols-[auto_1fr_auto] md:items-center">
+            <div className="grid gap-6 rounded-2xl surface-plate p-6 md:grid-cols-[auto_1fr_auto] md:items-center">
               <LuminousDial
                 score={report.originalityScore}
                 label="Heuristic"
@@ -333,9 +333,9 @@ export function OriginalityView({
             </div>
 
             {/* Live Web Passage Overlap Matches */}
-            <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs">
-                <span className="font-medium text-[#4A1A26]">Web Passage Overlap Search</span>
+            <div className="overflow-hidden rounded-2xl surface-plate">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs">
+                <span className="font-semibold text-[#241016]">Web Passage Overlap Search</span>
                 <span className="font-mono text-[#7A6369]">
                   {report.searchProvider === 'tavily'
                     ? 'Tavily Search'
@@ -351,7 +351,7 @@ export function OriginalityView({
               {report.webMatches && report.webMatches.length > 0 ? (
                 <ul className="divide-y divide-[#EFECE6]">
                   {report.webMatches.map((m) => (
-                    <li key={m.matchedUrl} className="space-y-1 px-5 py-3.5 text-sm">
+                    <li key={m.matchedUrl} className="space-y-1 px-5 py-3.5 text-sm transition-colors hover:bg-[#FAF7F3]">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <a
                           href={m.matchedUrl}
@@ -384,9 +384,9 @@ export function OriginalityView({
 
             {/* Sentence Highlighter + Inspector Split */}
             <div className="grid gap-6 lg:grid-cols-12 items-stretch">
-              <div className="flex flex-col overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] lg:col-span-7">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs">
-                  <span className="font-medium text-[#4A1A26]">Verified Verbatim Sentences</span>
+              <div className="flex flex-col overflow-hidden rounded-2xl surface-plate lg:col-span-7">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs">
+                  <span className="font-semibold text-[#241016]">Verified Verbatim Sentences</span>
                   <span className="text-[#7A6369]">
                     Click a sentence to inspect reasoning & rewrite
                   </span>
@@ -423,8 +423,8 @@ export function OriginalityView({
                 </div>
               </div>
 
-              <div className="flex flex-col rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5 lg:col-span-5">
-                <div className="text-xs font-medium text-[#7A6369]">Sentence Inspector</div>
+              <div className="flex flex-col rounded-2xl surface-plate p-5 sm:p-6 lg:col-span-5">
+                <div className="text-xs font-semibold text-[#5E4B50]">Sentence Inspector</div>
                 {selectedSentence ? (
                   <div className="mt-4 flex flex-1 flex-col justify-between gap-5">
                     <div className="space-y-4">
@@ -433,7 +433,7 @@ export function OriginalityView({
                           {FLAG_META[selectedSentence.flag].label} ·{' '}
                           <span className="font-mono tabular-nums">{selectedSentence.confidence}%</span> heuristic confidence
                         </div>
-                        <p className="mt-2 rounded-lg border border-[#E5D8CE] bg-[#FBF7F2] p-3 text-sm leading-relaxed text-[#241016]">
+                        <p className="mt-2 rounded-lg border border-[#E2D4C9] bg-[#FBF7F2] p-3 text-sm leading-relaxed text-[#241016]">
                           {selectedSentence.text}
                         </p>
                       </div>
@@ -449,7 +449,7 @@ export function OriginalityView({
                         <div className="text-xs font-semibold text-[#5C1025]">
                           Suggested rewrite
                         </div>
-                        <p className="mt-1.5 rounded-lg border border-[#D6C2B8] bg-[#F3ECE2] p-3 text-sm leading-relaxed text-[#241016]">
+                        <p className="mt-1.5 rounded-lg surface-recessed p-3 text-sm leading-relaxed text-[#241016]">
                           {selectedSentence.rewrite}
                         </p>
                       </div>
@@ -483,15 +483,15 @@ export function OriginalityView({
 
             {/* Signal Diagnostics Table */}
             {report.signals.length > 0 && (
-              <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-                <div className="border-b border-[#E5D8CE] bg-[#F3ECE2] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+              <div className="overflow-hidden rounded-2xl surface-plate">
+                <div className="border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-semibold text-[#241016]">
                   Linguistic Signals Breakdown
                 </div>
                 <div className="divide-y divide-[#EFECE6]">
                   {report.signals.map((sig) => (
                     <div
                       key={sig.label}
-                      className="grid gap-2 px-5 py-3 text-sm sm:grid-cols-[220px_120px_1fr] sm:items-center"
+                      className="grid gap-2 px-5 py-3 text-sm transition-colors hover:bg-[#FAF7F3] sm:grid-cols-[220px_120px_1fr] sm:items-center"
                     >
                       <span className="font-medium text-[#241016]">{sig.label}</span>
                       <span className="font-mono font-semibold tabular-nums text-[#5C1025]">

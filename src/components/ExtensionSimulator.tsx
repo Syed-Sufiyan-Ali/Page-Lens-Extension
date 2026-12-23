@@ -90,15 +90,15 @@ export function ExtensionSimulator({
       initial={{ opacity: 0.94, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={SPRING_CRISP}
-      className={`flex flex-col overflow-hidden rounded-2xl border border-[#DECFC2] bg-[#FFFFFF] transform-gpu ${
+      className={`flex flex-col overflow-hidden rounded-2xl surface-plate transform-gpu ${
         mode === 'popup'
-          ? 'mx-auto w-full max-w-[400px] shadow-[0_24px_54px_-22px_rgba(92,16,37,0.34)]'
-          : 'w-full h-full shadow-[0_14px_38px_-22px_rgba(92,16,37,0.22)]'
+          ? 'mx-auto w-full max-w-[400px] shadow-[0_26px_58px_-22px_rgba(92,16,37,0.38)]'
+          : 'w-full h-full'
       }`}
       aria-label="PageLens Chrome Extension Simulator"
     >
       {/* Signature Warm Sunset Gradient Extension Header */}
-      <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-[#B4340A] via-[#5C1025] to-[#8A1C3A] px-4 py-3 text-[#FAF7F4]">
+      <div className="flex items-center justify-between gap-2 border-b border-[#4A0C1C] bg-gradient-to-r from-[#B4340A] via-[#5C1025] to-[#8A1C3A] px-4 py-3 text-[#FAF7F4] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]">
         <div className="flex items-center gap-2.5 min-w-0">
           <ApertureMark size={24} spinning={isScanning} variant="inverted" />
           <div className="min-w-0">
@@ -144,8 +144,8 @@ export function ExtensionSimulator({
       </div>
 
       {/* Extension Inner Tabs */}
-      <div className="border-b border-[#E5D8CE] bg-[#F3ECE5] px-3 pt-2.5 pb-2">
-        <div className="grid grid-cols-3 gap-1 rounded-lg border border-[#E5D8CE] bg-[#FAF7F4] p-0.5">
+      <div className="border-b border-[#E2D4C9] bg-[#F4ECE3] px-3 pt-2.5 pb-2.5">
+        <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#EAE0D5] border border-[#E2D3C8] p-0.5 shadow-[inset_0_1px_3px_rgba(36,16,22,0.06)]">
           {(
             [
               { id: 'grades', label: 'Grades' },
@@ -167,7 +167,7 @@ export function ExtensionSimulator({
                   <motion.span
                     layoutId="extInnerTab"
                     transition={SPRING_CRISP}
-                    className="absolute inset-0 rounded-md bg-[#5C1025]"
+                    className="absolute inset-0 rounded-md bg-[#5C1025] shadow-sm"
                   />
                 )}
                 <span className="relative z-10">{tab.label}</span>
@@ -177,8 +177,8 @@ export function ExtensionSimulator({
         </div>
       </div>
 
-      {/* Extension Body */}
-      <div className="flex flex-1 flex-col gap-4 overflow-y-auto bg-[#FAF7F4] p-4">
+      {/* Extension Body — subtle recessed background so grade dials and summary plates stand forward */}
+      <div className="flex flex-1 flex-col gap-4 overflow-y-auto bg-[#F7F1E9]/70 p-4">
         {errorMessage && (
           <motion.div
             initial={{ opacity: 0, y: -6 }}
@@ -374,8 +374,8 @@ export function ExtensionSimulator({
                 transition={{ duration: 0.2 }}
                 className="flex flex-col gap-4"
               >
-                {/* Overall Composite */}
-                <div className="flex items-center gap-4 border-b border-[#E5D8CE] pb-4">
+                {/* Overall Composite Pedestal */}
+                <div className="flex items-center gap-4 rounded-xl surface-plate p-3.5">
                   <LuminousDial
                     score={audit.overallScore}
                     grade={audit.overallGrade}
@@ -407,10 +407,10 @@ export function ExtensionSimulator({
                           key={id}
                           type="button"
                           onClick={() => onSelectPillar(id)}
-                          className={`flex flex-col items-center rounded-xl border px-1.5 py-2.5 transition-colors cursor-pointer ${
+                          className={`flex flex-col items-center rounded-xl border px-1.5 py-2.5 transition-all duration-150 cursor-pointer ${
                             active
-                              ? 'border-[#5C1025] bg-[#FFFFFF] shadow-[0_6px_18px_-12px_rgba(92,16,37,0.3)]'
-                              : 'border-[#E5D8CE]/80 bg-[#FFFFFF]/70 hover:border-[#D6C7B9] hover:bg-[#FFFFFF]'
+                              ? 'border-[#5C1025] bg-[#FFFFFF] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_10px_22px_-14px_rgba(92,16,37,0.34)]'
+                              : 'border-[#E2D4C9] bg-[#FFFFFF]/80 hover:border-[#C7B0A5] hover:bg-[#FFFFFF]'
                           }`}
                         >
                           <LuminousDial
@@ -435,10 +435,10 @@ export function ExtensionSimulator({
                           key={id}
                           type="button"
                           onClick={() => onSelectPillar(id)}
-                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all duration-150 cursor-pointer ${
                             active
-                              ? 'border-[#5C1025] bg-[#FFFFFF] shadow-[0_6px_18px_-12px_rgba(92,16,37,0.3)]'
-                              : 'border-[#E5D8CE]/80 bg-[#FFFFFF]/70 hover:border-[#D6C7B9] hover:bg-[#FFFFFF]'
+                              ? 'border-[#5C1025] bg-[#FFFFFF] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_10px_22px_-14px_rgba(92,16,37,0.34)]'
+                              : 'border-[#E2D4C9] bg-[#FFFFFF]/80 hover:border-[#C7B0A5] hover:bg-[#FFFFFF]'
                           }`}
                         >
                           <div className="min-w-0">
@@ -459,7 +459,7 @@ export function ExtensionSimulator({
                 </div>
 
                 {/* Selected Pillar Quick Summary */}
-                <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-3.5">
+                <div className="rounded-xl border border-[#E2D4C9] bg-[#FFFFFF] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-xs font-semibold text-[#241016]">
                       {audit.pillars[selectedPillar].name}
@@ -481,7 +481,7 @@ export function ExtensionSimulator({
                 <button
                   type="button"
                   onClick={onOpenOriginality}
-                  className="group flex items-center justify-between gap-3 rounded-xl border border-[#DECFC2] bg-[#3B0A16] p-3.5 text-left text-[#FAF7F4] transition-colors hover:bg-[#D9480F] cursor-pointer"
+                  className="group relative flex items-center justify-between gap-3 overflow-hidden rounded-xl surface-burgundy p-3.5 text-left text-[#FAF7F4] transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer"
                 >
                   <div className="min-w-0">
                     <div className="text-[11px] text-[#F7E6EA]">AI Originality Checker</div>

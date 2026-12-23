@@ -50,7 +50,7 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
   return (
     <div className="space-y-10">
       {/* Hero Banner */}
-      <div className="grid gap-6 overflow-hidden rounded-2xl border border-[#3B0A16] bg-[#3B0A16] p-6 text-[#FAF7F4] sm:p-8 lg:grid-cols-[1fr_auto] lg:items-center">
+      <div className="grid gap-6 overflow-hidden rounded-2xl surface-burgundy p-6 text-[#FAF7F4] sm:p-8 lg:grid-cols-[1fr_auto] lg:items-center">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
           <img
             src="/assets/aistudio/promo-small-440x280_c3c8ddd0.png"
@@ -117,7 +117,7 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
           {steps.map((step) => (
             <div
               key={step.num}
-              className="flex flex-col gap-3 rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5"
+              className="flex flex-col gap-3 rounded-xl surface-plate-interactive p-5"
             >
               <div className="flex items-center justify-between">
                 <span className="font-mono text-xs font-semibold text-[#5C1025] tabular-nums">
@@ -135,8 +135,8 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
       </div>
 
       {/* What's Inside */}
-      <div className="overflow-hidden rounded-2xl border border-[#E5D8CE] bg-[#FFFFFF]">
-        <div className="flex items-center justify-between border-b border-[#E5D8CE] bg-[#F3ECE5] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+      <div className="overflow-hidden rounded-2xl surface-plate">
+        <div className="flex items-center justify-between border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-semibold text-[#241016]">
           <span>What’s inside PageLens 2.2.0</span>
           <span className="font-mono font-semibold text-[#059669]">Live on Chrome Web Store</span>
         </div>
@@ -144,7 +144,7 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
           {INCLUDED_FEATURES.map((item) => (
             <div
               key={item.name}
-              className="grid gap-2 px-5 py-3.5 text-sm sm:grid-cols-[200px_1fr] sm:items-center"
+              className="grid gap-2 px-5 py-3.5 text-sm transition-colors hover:bg-[#FAF7F3] sm:grid-cols-[200px_1fr] sm:items-center"
             >
               <span className="flex items-center gap-2 font-mono text-xs font-medium text-[#241016]">
                 <Check className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
@@ -154,6 +154,39 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
             </div>
           ))}
         </div>
+      </div>
+
+      {/* Team & Extension Credits */}
+      <div className="rounded-2xl surface-recessed px-6 py-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-lg font-semibold text-[#241016]">
+            Team &amp; Extension Credits
+          </h2>
+          <span className="text-xs font-medium text-[#5C1025]">
+            Special thanks to Atif Ubed Soomro for the Chrome Extension
+          </span>
+        </div>
+        <div className="grid gap-3 text-sm sm:grid-cols-2">
+          <div className="rounded-xl surface-plate px-4 py-3">
+            <p className="text-xs font-medium text-[#7A6369]">
+              Lead Developers
+            </p>
+            <p className="mt-1 font-medium text-[#241016]">
+              Syed Sufiyan Ali &amp; Atif Ubed Soomro
+            </p>
+          </div>
+          <div className="rounded-xl surface-plate px-4 py-3">
+            <p className="text-xs font-medium text-[#7A6369]">
+              Co-Developers
+            </p>
+            <p className="mt-1 font-medium text-[#241016]">
+              Arham Qureshi &amp; Bilal Abbasi
+            </p>
+          </div>
+        </div>
+        <p className="text-xs leading-relaxed text-[#5E4B50]">
+          Special thanks to <span className="font-semibold text-[#241016]">Atif Ubed Soomro</span> for his dedicated work engineering and shipping the PageLens Chrome Extension experience.
+        </p>
       </div>
     </div>
   );

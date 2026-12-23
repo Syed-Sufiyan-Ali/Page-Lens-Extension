@@ -1,872 +1,1250 @@
 import {
   AnimatePresence,
   motion,
-  useAnimationControls,
   useReducedMotion,
 } from 'framer-motion';
 import {
-  AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  CheckCircle2,
-  PanelRight,
-  Puzzle,
-  RotateCcw,
-  Square,
+  Check,
+  ChevronDown,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import React, { useState } from 'react';
-import { SAMPLE_SITES } from '../data/samples';
-import { CHROME_WEBSTORE_URL } from '../lib/extensionLink';
 import { playMechanicalReload, playTick } from '../lib/sound';
+import { normalizeUrlInput } from '../lib/urlUtils';
 import {
-  CoverageScoreGauge,
-  MetricBar,
-  ScoreTrendChart,
-  type HistoryPoint,
-} from './DashboardCharts';
-import {
+  AmbientField,
   EASE_EDITORIAL,
   MagneticButton,
   MaskedHeadline,
   SPRING_CRISP,
-  toneHex,
-  toneTextClass,
+  SURVEY_STEP_VARIANTS,
 } from './LensMotion';
+import Logo from './Logo';
+
+export interface SurveyLaunchOptions {
+  url?: string;
+  targetView?: 'simulator' | 'batch' | 'originality';
+  autoRun?: boolean;
+}
 
 interface LandingPageProps {
   onStartGrading: () => void;
   onOpenOriginality: () => void;
+  onLaunchFromSurvey?: (opts: SurveyLaunchOptions) => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
 }
 
-interface PillarSummary {
-  id: string;
-  label: string;
-  score: number;
-  grade: string;
-  status: string;
-  detail: string;
+interface SurveyAnswers {
+  heardFrom: string;
+  heardFromOther: string;
+  discoveryStory: string;
+  ageGroup: string;
+  industry: string;
+  organization: string;
+  role: string;
+  bringsYouHere: string[];
+  goals: string[];
+  goalNote: string;
+  priorInteraction: string;
+  openFeedback: string;
+  targetUrl: string;
 }
 
-interface SampleDashboard {
-  id: string;
-  name: string;
-  domain: string;
-  overall: number;
-  grade: string;
-  potentialGain: number;
-  verdict: string;
-  originality: number;
-  aiVerdict: string;
-  clicheCount: number;
-  summary: string;
-  gaps: Array<{ title: string; gain: string; pillar: string; severe?: boolean }>;
-  pillars: PillarSummary[];
-  history: HistoryPoint[];
-}
+const INITIAL_ANSWERS: SurveyAnswers = {
+  heardFrom: '',
+  heardFromOther: '',
+  discoveryStory: '',
+  ageGroup: '',
+  industry: '',
+  organization: '',
+  role: '',
+  bringsYouHere: [],
+  goals: [],
+  goalNote: '',
+  priorInteraction: '',
+  openFeedback: '',
+  targetUrl: '',
+};
 
-const DASHBOARDS: SampleDashboard[] = [
-  {
-    id: 'roast-and-grain',
-    name: 'Roast & Grain',
-    domain: 'roastandgrain.coffee',
-    overall: 88,
-    grade: 'A−',
-    potentialGain: 9,
-    verdict: 'Launch ready',
-    originality: 92,
-    aiVerdict: 'Likely Human',
-    clicheCount: 0,
-    summary: 'Clear hierarchy, specific copy, and complete alt tags across every image.',
-    gaps: [
-      { title: 'Compress hero JPEG for faster mobile paint', gain: '+4 pts', pillar: 'Performance' },
-      { title: 'Add explicit shipping window below fold CTA', gain: '+3 pts', pillar: 'Practicality' },
-      { title: 'Tighten footer contrast on muted links', gain: '+2 pts', pillar: 'Accessibility' },
-    ],
-    pillars: [
-      { id: 'uiux', label: 'UI / UX', score: 91, grade: 'A', status: 'Strong', detail: 'Clear primary CTA and balanced visual rhythm.' },
-      { id: 'practicality', label: 'Practicality', score: 86, grade: 'A−', status: 'Strong', detail: 'Roast schedule and pricing easy to scan.' },
-      { id: 'aesthetics', label: 'Aesthetics', score: 89, grade: 'A−', status: 'Strong', detail: 'Cohesive editorial typography and contrast.' },
-      { id: 'performance', label: 'Performance', score: 82, grade: 'B+', status: 'Minor gap', detail: 'Hero asset can shed ~180 KB.' },
-      { id: 'accessibility', label: 'Accessibility', score: 94, grade: 'A', status: 'Strong', detail: 'Labels, landmarks, and alt text pass.' },
-    ],
-    history: [
-      { step: 'Draft', score: 68, aiRisk: 34, note: 'Initial mockup with unoptimized hero imagery' },
-      { step: 'Copy', score: 75, aiRisk: 18, note: 'Replaced generic coffee taglines with roast notes' },
-      { step: 'Layout', score: 81, aiRisk: 12, note: 'Balanced section spacing and CTA clarity' },
-      { step: 'A11y', score: 85, aiRisk: 9, note: 'Added form labels and focus outlines' },
-      { step: 'Current', score: 88, aiRisk: 8, note: '92% human originality and clean semantics' },
-    ],
-  },
-  {
-    id: 'kestrel-dev',
-    name: 'Kestrel Docs',
-    domain: 'kestreldev.tools',
-    overall: 74,
-    grade: 'B−',
-    potentialGain: 18,
-    verdict: 'Needs polish',
-    originality: 84,
-    aiVerdict: 'Possible Light Assistance',
-    clicheCount: 1,
-    summary: 'Sharp technical docs, but missing diagram alt text and skipped headings hurt reach.',
-    gaps: [
-      { title: 'Add descriptive alt text to 3 diagram images', gain: '+8 pts', pillar: 'Accessibility', severe: true },
-      { title: 'Fix heading jump from H1 directly to H4', gain: '+5 pts', pillar: 'Accessibility' },
-      { title: 'Defer non-critical docs search bundle', gain: '+5 pts', pillar: 'Performance' },
-    ],
-    pillars: [
-      { id: 'uiux', label: 'UI / UX', score: 79, grade: 'B', status: 'Solid', detail: 'Clean sidebar docs flow; denser hero intro.' },
-      { id: 'practicality', label: 'Practicality', score: 81, grade: 'B+', status: 'Strong', detail: 'API snippets copy in one click.' },
-      { id: 'aesthetics', label: 'Aesthetics', score: 77, grade: 'B', status: 'Solid', detail: 'Crisp layout; slightly flat visual contrast.' },
-      { id: 'performance', label: 'Performance', score: 69, grade: 'C+', status: 'Needs fix', detail: 'Extra blocking script in document head.' },
-      { id: 'accessibility', label: 'Accessibility', score: 62, grade: 'C−', status: 'Gap found', detail: 'Missing alt text and heading skip detected.' },
-    ],
-    history: [
-      { step: 'Draft', score: 54, aiRisk: 42, note: 'Raw API dump with auto-generated intro copy' },
-      { step: 'Docs', score: 61, aiRisk: 31, note: 'Added quickstart examples and code tabs' },
-      { step: 'Nav', score: 67, aiRisk: 22, note: 'Rebuilt navigation hierarchy' },
-      { step: 'Voice', score: 71, aiRisk: 17, note: 'Tightened developer release descriptions' },
-      { step: 'Current', score: 74, aiRisk: 16, note: 'Ready for alt-text & heading pass' },
-    ],
-  },
-  {
-    id: 'synergyflow-ai',
-    name: 'SynergyFlow AI',
-    domain: 'synergyflow-demo.example',
-    overall: 46,
-    grade: 'F',
-    potentialGain: 42,
-    verdict: 'Major gaps',
-    originality: 28,
-    aiVerdict: 'Likely AI-Generated',
-    clicheCount: 6,
-    summary: 'Heavy stock buzzwords, duplicate H1 tags, unlabeled inputs, and bloated script tags.',
-    gaps: [
-      { title: 'Rewrite 4 boilerplate AI buzzword paragraphs', gain: '+18 pts', pillar: 'Originality', severe: true },
-      { title: 'Label signup inputs & remove duplicate H1', gain: '+14 pts', pillar: 'Accessibility', severe: true },
-      { title: 'Trim 7 render-blocking script payloads', gain: '+10 pts', pillar: 'Performance', severe: true },
-    ],
-    pillars: [
-      { id: 'uiux', label: 'UI / UX', score: 48, grade: 'F', status: 'Critical', detail: 'Competing CTAs confuse first-time visitors.' },
-      { id: 'practicality', label: 'Practicality', score: 51, grade: 'D', status: 'Weak', detail: 'Vague value prop with no concrete proof.' },
-      { id: 'aesthetics', label: 'Aesthetics', score: 53, grade: 'D', status: 'Weak', detail: 'Generic template spacing and clashing contrast.' },
-      { id: 'performance', label: 'Performance', score: 42, grade: 'F', status: 'Critical', detail: 'Bloated inline scripts slow initial load.' },
-      { id: 'accessibility', label: 'Accessibility', score: 34, grade: 'F', status: 'Critical', detail: 'Unlabeled inputs, no viewport meta, dup H1.' },
-    ],
-    history: [
-      { step: 'Draft', score: 38, aiRisk: 86, note: 'Unedited AI landing copy with empty meta tags' },
-      { step: 'Hero', score: 41, aiRisk: 81, note: 'Adjusted hero headline wrapping only' },
-      { step: 'Colors', score: 43, aiRisk: 78, note: 'Swapped accent palette without fixing contrast' },
-      { step: 'Scripts', score: 44, aiRisk: 75, note: 'Removed one tracking snippet' },
-      { step: 'Current', score: 46, aiRisk: 72, note: 'Needs human copy rewrite and A11y overhaul' },
-    ],
-  },
+const HEARD_FROM_OPTIONS = [
+  'Search engine (Google / Bing)',
+  'Chrome Web Store',
+  'Colleague or friend',
+  'Developer community or social post',
+  'GitHub or portfolio link',
+  'Somewhere else',
 ];
 
-const REDLINE_COMPARE = [
-  {
-    label: 'Flagged draft',
-    tone: 'crimson' as const,
-    text: 'In today’s fast-paced digital landscape, SynergyFlow AI seamlessly unlocks the power of next-generation synergy to elevate your workflow.',
-    note: '4 stock buzzwords · Low burstiness · Likely AI',
-  },
-  {
-    label: 'Suggested rewrite',
-    tone: 'emerald' as const,
-    text: 'We roast small batches every Tuesday behind the old timber warehouse and ship bags within forty-eight hours—no warehouse stock, no fake countdowns.',
-    note: 'Concrete specifics · Varied rhythm · 94% Original',
-  },
+const DISCOVERY_STARTERS = [
+  'Looking for a fast website grader',
+  'Found the Chrome extension',
+  'Shared by a teammate',
+  'Checking a portfolio or launch link',
 ];
 
-const EXTENSION_SCREENSHOTS = [
-  {
-    id: 'quick-check',
-    tab: 'Quick Check',
-    title: 'Check any page in one click',
-    caption: 'Speed, memory, Google listing, SEO, safety, and accessibility in plain English—no sign-in.',
-    src: '/assets/aistudio/screenshot-1-1280x800_17cdc0b7.png',
-    alt: 'PageLens Chrome extension Quick Check showing Speed 95, Listing 80, SEO 94, Access 77, Safety 46, and Fix these first priorities',
-  },
-  {
-    id: 'google-test',
-    tab: 'Google Test',
-    title: 'A real Google speed test',
-    caption: 'Lighthouse scores for phone or computer, paired with Google’s ranked "fix these first" advice.',
-    src: '/assets/aistudio/screenshot-2-1280x800_cf655f44.png',
-    alt: 'PageLens Chrome extension Google Test showing Lighthouse Speed, Accessibility, Best Practice, and SEO scores',
-  },
-  {
-    id: 'similar-sites',
-    tab: 'Similar Sites',
-    title: 'Find websites like yours',
-    caption: 'Discover related sites and take a quick look at their title, copy, and share tags.',
-    src: '/assets/aistudio/screenshot-3-1280x800_8daeeedb.png',
-    alt: 'PageLens Chrome extension Similar Sites tab listing related websites with Open and Quick look buttons',
-  },
-  {
-    id: 'rivals',
-    tab: 'Rivals',
-    title: 'Compare with your rivals',
-    caption: 'Pick up to 4 rivals and compare speed, page size, SEO, words, and structured data side by side.',
-    src: '/assets/aistudio/screenshot-4-1280x800_3e5f3080.png',
-    alt: 'PageLens Chrome extension Rivals tab comparing up to 4 websites with green best-in-row highlights',
-  },
-  {
-    id: 'report',
-    tab: 'Full Report',
-    title: 'Download one full report',
-    caption: 'Save everything as a PDF or standalone web page to share with your team or client.',
-    src: '/assets/aistudio/screenshot-5-1280x800_1b94f39f.png',
-    alt: 'PageLens downloadable PDF and HTML full report showing scores, Fix these first list, and loading timings',
-  },
+const AGE_GROUPS = [
+  'Under 18',
+  '18 – 24',
+  '25 – 34',
+  '35 – 44',
+  '45 – 54',
+  '55 or above',
+  'Prefer not to say',
 ];
+
+const INDUSTRIES = [
+  'Software & Web Engineering',
+  'Design & Creative Agency',
+  'University / Student Research',
+  'SaaS / Tech Startup',
+  'E-commerce & Retail',
+  'Independent / Freelance',
+];
+
+const ROLES = [
+  'Frontend / Full-Stack Developer',
+  'UI / UX Designer',
+  'Founder / Solo Builder',
+  'Product Manager',
+  'Student / Researcher',
+  'SEO / Growth Specialist',
+  'QA / Accessibility Engineer',
+  'Other',
+];
+
+const BRINGS_OPTIONS = [
+  'Auditing speed, UX & accessibility',
+  'Checking if copy sounds AI-generated',
+  'Finding real-time competitors',
+  'Batch-scanning a full sitemap',
+  'Trying the Chrome extension',
+  'Just exploring the tool',
+];
+
+const ACHIEVE_GOALS = [
+  'Ship a cleaner site before launch',
+  'Boost Lighthouse & load speed',
+  'Outrank competitors in my niche',
+  'Fix accessibility & contrast gaps',
+  'Export a client-ready audit report',
+];
+
+const PRIOR_INTERACTION_OPTIONS = [
+  'First time here',
+  'Used the PageLens Chrome extension',
+  'Graded a site here before',
+  'Followed the developers’ projects',
+];
+
+// Step 0 = Welcome, Steps 1..8 = Questions, Step 9 = Completion
+const TOTAL_QUESTIONS = 8;
 
 export function LandingPage({
   onStartGrading,
   onOpenOriginality,
+  onLaunchFromSurvey,
   soundEnabled,
   onToggleSound,
 }: LandingPageProps) {
-  const [siteIdx, setSiteIdx] = useState(0);
-  const [selectedPillarId, setSelectedPillarId] = useState('uiux');
-  const [isReloading, setIsReloading] = useState(false);
-  const [extViewMode, setExtViewMode] = useState<'sidepanel' | 'popup'>('sidepanel');
-  const [activeShotIdx, setActiveShotIdx] = useState(0);
+  const [mode, setMode] = useState<'gateway' | 'survey'>('gateway');
+  const [step, setStep] = useState<number>(0);
+  const [direction, setDirection] = useState<number>(1);
+  const [answers, setAnswers] = useState<SurveyAnswers>(INITIAL_ANSWERS);
+  const [urlError, setUrlError] = useState<string | null>(null);
+
   const prefersReduced = useReducedMotion();
-  const deckControls = useAnimationControls();
-  const activeShot = EXTENSION_SCREENSHOTS[activeShotIdx];
 
-  const active = DASHBOARDS[siteIdx];
-  const selectedPillar = active.pillars.find((p) => p.id === selectedPillarId) || active.pillars[0];
-
-  const switchSite = (targetIdx?: number) => {
-    playMechanicalReload(soundEnabled);
-    setIsReloading(true);
-    if (!prefersReduced) {
-      deckControls.start({
-        y: [0, 5, 0],
-        scale: [1, 0.996, 1],
-        transition: { duration: 0.28, ease: EASE_EDITORIAL },
-      });
-    }
-    const next = targetIdx !== undefined ? targetIdx : (siteIdx + 1) % DASHBOARDS.length;
-    window.setTimeout(() => {
-      setSiteIdx(next);
-    }, 80);
-    window.setTimeout(() => {
-      setIsReloading(false);
-    }, 300);
+  const goToStep = (nextStep: number) => {
+    setDirection(nextStep >= step ? 1 : -1);
+    setUrlError(null);
+    setStep(nextStep);
   };
 
+  const toggleMulti = (field: 'bringsYouHere' | 'goals', value: string) => {
+    playTick(soundEnabled);
+    setAnswers((prev) => {
+      const exists = prev[field].includes(value);
+      return {
+        ...prev,
+        [field]: exists ? prev[field].filter((v) => v !== value) : [...prev[field], value],
+      };
+    });
+  };
+
+  const handleGoStraightToWork = (overrideUrl?: string) => {
+    const trimmed = (overrideUrl ?? answers.targetUrl).trim();
+    let normalizedUrl: string | undefined;
+
+    if (trimmed) {
+      const norm = normalizeUrlInput(trimmed, { stripHash: true, allowLocalhost: false });
+      if (!norm) {
+        setUrlError('Enter a valid public website URL (e.g. example.com) or leave it blank.');
+        return;
+      }
+      normalizedUrl = norm;
+    }
+
+    playMechanicalReload(soundEnabled);
+
+    if (onLaunchFromSurvey) {
+      let targetView: 'simulator' | 'batch' | 'originality' = 'simulator';
+      if (
+        answers.bringsYouHere.length === 1 &&
+        answers.bringsYouHere[0] === 'Batch-scanning a full sitemap'
+      ) {
+        targetView = 'batch';
+      } else if (
+        answers.bringsYouHere.length === 1 &&
+        answers.bringsYouHere[0] === 'Checking if copy sounds AI-generated'
+      ) {
+        targetView = 'originality';
+      }
+
+      onLaunchFromSurvey({
+        url: normalizedUrl,
+        targetView,
+        autoRun: Boolean(normalizedUrl && targetView === 'simulator'),
+      });
+      return;
+    }
+
+    if (
+      answers.bringsYouHere.length === 1 &&
+      answers.bringsYouHere[0] === 'Checking if copy sounds AI-generated'
+    ) {
+      onOpenOriginality();
+    } else {
+      onStartGrading();
+    }
+  };
+
+  const progressRatio =
+    step === 0 ? 0.06 : step > TOTAL_QUESTIONS ? 1 : step / TOTAL_QUESTIONS;
+
   return (
-    <div className="w-full bg-[#FBF7F2]">
-      {/* Editorial Hero Header */}
-      <section className="mx-auto max-w-[1380px] px-5 pt-10 pb-6 sm:px-8 lg:pt-14">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between border-b border-[#E5D8CE] pb-8">
-          <div className="max-w-2xl">
-            <p className="text-xs font-medium text-[#5E4B50]">
-              Page Insights &amp; Website Analytics · Easy English · No sign-in · Made by Atif Ubed
-            </p>
-            <MaskedHeadline
-              text="Know what’s broken before you ship."
-              className="mt-2.5 font-display font-semibold leading-[1.06] tracking-[-0.025em] text-[#241016]"
-              style={{ fontSize: 'clamp(2.25rem, 4.3vw, 3.65rem)' }}
-              delay={0.02}
-            />
-            <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-[#5E4B50] sm:text-base">
-              See in plain English how fast any site loads, how much memory it uses, whether Google can list it, and what to fix first—plus Google Lighthouse tests, similar sites, rivals, and AI originality checks.
-            </p>
-          </div>
+    <div className="relative min-h-screen w-full overflow-x-clip bg-[#FBF7F2] text-[#241016]">
+      <AmbientField />
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <MagneticButton
-              type="button"
-              onClick={() => {
-                playMechanicalReload(soundEnabled);
-                onStartGrading();
-              }}
-              className="rounded-lg bg-[#5C1025] px-5 py-3 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#3B0A16] whitespace-nowrap cursor-pointer"
-            >
-              <span>Grade a Website</span>
-              <ArrowRight className="h-4 w-4" />
-            </MagneticButton>
-
-            <a
-              href={CHROME_WEBSTORE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => playTick(soundEnabled)}
-              className="flex items-center gap-2 rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-4 py-3 text-sm font-medium text-[#241016] transition-colors hover:border-[#241016] whitespace-nowrap cursor-pointer"
-            >
-              <Puzzle className="h-4 w-4 text-[#5C1025]" />
-              <span>Add Extension</span>
-              <ArrowUpRight className="h-3.5 w-3.5 text-[#7A6369]" />
-            </a>
-
-            <button
-              type="button"
-              onClick={onToggleSound}
-              title="Toggle mechanical reload sound effects"
-              className="flex items-center gap-1.5 rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-3 py-3 text-xs font-medium text-[#5E4B50] transition-colors hover:border-[#241016] hover:text-[#241016] whitespace-nowrap cursor-pointer"
-            >
-              {soundEnabled ? <Volume2 className="h-4 w-4 text-[#5C1025]" /> : <VolumeX className="h-4 w-4" />}
-              <span>{soundEnabled ? 'SFX On' : 'SFX Off'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Interactive Sample Audit Switcher */}
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[#E5D8CE] bg-[#F3ECE2] p-0.5">
-            {DASHBOARDS.map((d, idx) => {
-              const selected = idx === siteIdx;
-              return (
-                <button
-                  key={d.id}
-                  type="button"
-                  onClick={() => switchSite(idx)}
-                  className={`relative rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                    selected ? 'text-[#FFFFFF]' : 'text-[#5E4B50] hover:text-[#241016]'
-                  }`}
-                >
-                  {selected && (
-                    <motion.span
-                      layoutId="dashboardSiteTab"
-                      transition={SPRING_CRISP}
-                      className="absolute inset-0 rounded-md bg-[#241016]"
-                    />
-                  )}
-                  <span className="relative z-10">{d.name}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-3">
-            <span className="hidden sm:inline font-mono text-xs text-[#7A6369]">
-              {active.domain}
-            </span>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.95 }}
-              onClick={() => switchSite()}
-              className="flex items-center gap-1.5 rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#241016] transition-colors hover:border-[#241016] whitespace-nowrap cursor-pointer"
-            >
-              <motion.span
-                animate={isReloading ? { rotate: -360 } : { rotate: 0 }}
-                transition={{ duration: 0.3, ease: EASE_EDITORIAL }}
-                className="flex items-center"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-              </motion.span>
-              <span>Next sample</span>
-            </motion.button>
-          </div>
-        </div>
-      </section>
-
-      {/* Primary Audit Preview Workbench */}
-      <section className="mx-auto max-w-[1380px] px-5 pb-16 sm:px-8">
-        <motion.div
-          animate={deckControls}
-          className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-stretch will-change-transform transform-gpu"
-        >
-          {/* Left Column: Deep Burgundy Score Instrument Panel matching the extension */}
-          <div className="flex flex-col justify-between rounded-xl border border-[#61182B] bg-gradient-to-b from-[#4A0C1C] to-[#2B0610] p-6 text-[#FBF7F2]">
-            <div>
-              <div className="flex items-baseline justify-between gap-2 border-b border-[#FFFFFF]/15 pb-3">
-                <span className="text-xs font-medium text-[#EBD8DD]">Composite score</span>
-                <span className="font-mono text-[11px] text-[#C5A8B0]">{active.domain}</span>
+      <AnimatePresence mode="wait">
+        {mode === 'gateway' ? (
+          /* ===================== ENTRY GATEWAY ===================== */
+          <motion.div
+            key="entry-gateway"
+            initial={prefersReduced ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={prefersReduced ? undefined : { opacity: 0, y: -12 }}
+            transition={{ duration: 0.28, ease: EASE_EDITORIAL }}
+            className="relative z-10 mx-auto flex min-h-screen w-full max-w-[1320px] flex-col justify-between px-6 py-7 sm:px-10 sm:py-9 will-change-transform"
+          >
+            {/* Whisper-quiet top corner bar: wordmark + SFX toggle only */}
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Logo size={26} className="rounded-md shadow-[0_4px_12px_-4px_rgba(59,10,22,0.35)]" />
+                <span className="font-display text-lg font-semibold tracking-tight text-[#241016]">
+                  PageLens
+                </span>
               </div>
 
-              <div className="mt-6">
-                <CoverageScoreGauge
-                  score={active.overall}
-                  grade={active.grade}
-                  potentialGain={active.potentialGain}
-                  verdict={active.verdict}
+              <button
+                type="button"
+                onClick={onToggleSound}
+                title="Toggle subtle interface sound"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-medium text-[#7A6369] transition-colors hover:border-[#E5D8CE] hover:bg-[#FFFFFF]/70 hover:text-[#241016] cursor-pointer"
+              >
+                {soundEnabled ? (
+                  <Volume2 className="h-3.5 w-3.5 text-[#5C1025]" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5" />
+                )}
+                <span>{soundEnabled ? 'SFX On' : 'SFX Off'}</span>
+              </button>
+            </div>
+
+            {/* Central Dual-Portal Choice — Asymmetrical Layered Entrance */}
+            <div className="my-auto py-8 sm:py-12">
+              <motion.div
+                initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35, ease: EASE_EDITORIAL }}
+                className="mb-8 sm:mb-10 flex items-center justify-center gap-4 text-xs font-medium tracking-[0.04em] text-[#7A6369]"
+              >
+                <span className="h-px w-10 bg-gradient-to-r from-transparent to-[#CCB7AE]" />
+                <span>Choose your entrance</span>
+                <span className="h-px w-10 bg-gradient-to-l from-transparent to-[#CCB7AE]" />
+              </motion.div>
+
+              <div className="relative mx-auto max-w-[1020px]">
+                {/* Subtle recessed plinth behind the stepped portals for foreground/background depth */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-3 hidden rounded-[28px] surface-recessed opacity-65 md:block"
+                />
+
+                <div className="relative grid gap-5 sm:gap-7 md:grid-cols-2 md:items-stretch">
+                  {/* Portal 01: Hop in for a Survey (elevated alabaster plate, stepped slightly up) */}
+                  <motion.button
+                    type="button"
+                    initial={prefersReduced ? false : { opacity: 0, y: 18 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.44, delay: 0.05, ease: EASE_EDITORIAL }}
+                    whileHover={prefersReduced ? undefined : { y: -5 }}
+                    whileTap={prefersReduced ? undefined : { scale: 0.985 }}
+                    onClick={() => {
+                      playMechanicalReload(soundEnabled);
+                      setStep(0);
+                      setDirection(1);
+                      setMode('survey');
+                    }}
+                    className="group relative flex min-h-[270px] sm:min-h-[360px] md:-translate-y-2.5 flex-col justify-between overflow-hidden rounded-2xl surface-plate-interactive p-7 sm:p-10 text-left will-change-transform transform-gpu cursor-pointer"
+                  >
+                    {/* Fine optical arc filigree in top right */}
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 220 220"
+                      className="pointer-events-none absolute -right-14 -top-14 h-56 w-56 text-[#5C1025]/[0.06] transition-transform duration-500 ease-out group-hover:scale-105 group-hover:text-[#5C1025]/[0.11]"
+                      fill="none"
+                    >
+                      <circle cx="110" cy="110" r="88" stroke="currentColor" strokeWidth="1" />
+                      <circle cx="110" cy="110" r="58" stroke="currentColor" strokeWidth="1" strokeDasharray="4 6" />
+                    </svg>
+
+                    {/* Subtle warm blush wash on hover */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#FBF2F4]/80 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+                    />
+
+                    <div className="relative z-10 flex items-center justify-between">
+                      <span className="font-mono text-xs tabular-nums tracking-wider text-[#7A6369]">
+                        01 · Optional
+                      </span>
+                      <span className="mx-4 h-px flex-1 bg-[#EADFD7] transition-colors duration-300 group-hover:bg-[#5C1025]/35" />
+                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E2D4C9] bg-[#FBF7F2] text-[#5C1025] shadow-sm transition-all duration-300 group-hover:translate-x-1 group-hover:border-[#5C1025] group-hover:bg-[#5C1025] group-hover:text-[#FFFFFF]">
+                        <ArrowRight className="h-4 w-4" />
+                      </span>
+                    </div>
+
+                    <div className="relative z-10 space-y-2.5 pt-10">
+                      <h1
+                        className="font-display font-semibold leading-[1.06] tracking-[-0.025em] text-[#241016]"
+                        style={{ fontSize: 'clamp(1.9rem, 3.2vw, 2.75rem)' }}
+                      >
+                        Hop in for a Survey
+                      </h1>
+                      <p className="max-w-xs text-sm leading-relaxed text-[#5E4B50]">
+                        Share a quick two-minute introduction.
+                      </p>
+                    </div>
+                  </motion.button>
+
+                  {/* Portal 02: Go Straight to Work (deep layered burgundy slab, stepped slightly down) */}
+                  <motion.button
+                    type="button"
+                    initial={prefersReduced ? false : { opacity: 0, y: 18 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.44, delay: 0.12, ease: EASE_EDITORIAL }}
+                    whileHover={prefersReduced ? undefined : { y: -5 }}
+                    whileTap={prefersReduced ? undefined : { scale: 0.985 }}
+                    onClick={() => handleGoStraightToWork('')}
+                    className="group relative flex min-h-[270px] sm:min-h-[360px] md:translate-y-2.5 flex-col justify-between overflow-hidden rounded-2xl surface-burgundy p-7 sm:p-10 text-left text-[#FBF7F2] transition-shadow duration-300 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_30px_64px_-24px_rgba(43,6,16,0.75)] will-change-transform transform-gpu cursor-pointer"
+                  >
+                    {/* Fine optical arc filigree on dark surface */}
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 220 220"
+                      className="pointer-events-none absolute -right-14 -top-14 h-56 w-56 text-[#FBF7F2]/[0.07] transition-transform duration-500 ease-out group-hover:scale-105 group-hover:text-[#FBF7F2]/[0.12]"
+                      fill="none"
+                    >
+                      <circle cx="110" cy="110" r="88" stroke="currentColor" strokeWidth="1" />
+                      <circle cx="110" cy="110" r="58" stroke="currentColor" strokeWidth="1" strokeDasharray="4 6" />
+                    </svg>
+
+                    {/* GPU specular sweep */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/12 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-full"
+                    />
+
+                    <div className="relative z-10 flex items-center justify-between">
+                      <span className="font-mono text-xs tabular-nums tracking-wider text-[#EBD8DD]/85">
+                        02 · Direct
+                      </span>
+                      <span className="mx-4 h-px flex-1 bg-[#FFFFFF]/18 transition-colors duration-300 group-hover:bg-[#FFFFFF]/38" />
+                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#FFFFFF]/25 bg-[#FFFFFF]/8 text-[#FBF7F2] transition-all duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:border-[#FFFFFF]/65 group-hover:bg-[#FFFFFF] group-hover:text-[#3B0A16]">
+                        <ArrowUpRight className="h-4 w-4" />
+                      </span>
+                    </div>
+
+                    <div className="relative z-10 space-y-2.5 pt-10">
+                      <h2
+                        className="font-display font-semibold leading-[1.06] tracking-[-0.025em] text-[#FBF7F2]"
+                        style={{ fontSize: 'clamp(1.9rem, 3.2vw, 2.75rem)' }}
+                      >
+                        Go Straight to Work
+                      </h2>
+                      <p className="max-w-xs text-sm leading-relaxed text-[#EBD8DD]">
+                        Enter the workspace immediately.
+                      </p>
+                    </div>
+                  </motion.button>
+                </div>
+              </div>
+            </div>
+
+            {/* Quiet bottom hairline signature */}
+            <div className="flex items-center justify-center text-[11px] text-[#8E757D]">
+              <span>Minimal Digital Entrance · PageLens</span>
+            </div>
+          </motion.div>
+        ) : (
+          /* ===================== DEDICATED SURVEY EXPERIENCE ===================== */
+          <motion.div
+            key="survey-experience"
+            initial={prefersReduced ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReduced ? undefined : { opacity: 0, y: -10 }}
+            transition={{ duration: 0.26, ease: EASE_EDITORIAL }}
+            className="relative z-10 mx-auto flex min-h-screen w-full max-w-[920px] flex-col justify-between px-4 py-6 sm:px-8 sm:py-10 will-change-transform"
+          >
+            {/* Top Survey Header & Progress Indicator */}
+            <div className="w-full">
+              <div className="flex items-center justify-between gap-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTick(soundEnabled);
+                    setMode('gateway');
+                  }}
+                  className="inline-flex items-center gap-2 text-xs font-medium text-[#5E4B50] transition-colors hover:text-[#241016] cursor-pointer"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Entrance</span>
+                </button>
+
+                <span className="font-mono text-xs text-[#7A6369]">
+                  {step === 0
+                    ? 'Introduction'
+                    : step > TOTAL_QUESTIONS
+                      ? 'Completed'
+                      : `${step} / ${TOTAL_QUESTIONS}`}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => handleGoStraightToWork('')}
+                  className="text-xs font-semibold text-[#5C1025] hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
+                >
+                  Go Straight to Work
+                </button>
+              </div>
+
+              <div className="mt-3.5 h-[2px] w-full overflow-hidden bg-[#E5D8CE]">
+                <motion.div
+                  className="h-full origin-left bg-[#5C1025] will-change-transform"
+                  initial={false}
+                  animate={{ scaleX: progressRatio }}
+                  transition={SPRING_CRISP}
                 />
               </div>
-
-              <AnimatePresence mode="wait">
-                <motion.p
-                  key={active.id}
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.18, ease: EASE_EDITORIAL }}
-                  className="mt-5 text-center text-xs leading-relaxed text-[#C5A8B0]"
-                >
-                  {active.summary}
-                </motion.p>
-              </AnimatePresence>
             </div>
 
-            <div className="mt-6 border-t border-[#4A1A26] pt-4">
-              <div className="flex items-baseline justify-between text-xs font-medium text-[#E7E5E4]">
-                <span>Open issues</span>
-                <span className="font-mono text-[11px] text-[#C5A8B0]">{active.gaps.length} flagged</span>
-              </div>
-
-              <div className="mt-2.5 divide-y divide-[#4E1D2A]">
-                {active.gaps.map((gap) => (
-                  <button
-                    key={gap.title}
-                    type="button"
-                    onClick={() => {
-                      playTick(soundEnabled);
-                      onStartGrading();
-                    }}
-                    className="flex w-full items-start justify-between gap-3 py-2.5 text-left transition-opacity hover:opacity-80 cursor-pointer"
+            {/* Central Single-Question Conversational Stage */}
+            <div className="my-auto py-6 sm:py-10">
+              <div className="surface-plate rounded-2xl p-6 sm:p-10 md:p-12">
+              <AnimatePresence mode="wait" custom={direction}>
+                {/* STEP 0: WELCOMING INTRO */}
+                {step === 0 && (
+                  <motion.div
+                    key="q-intro"
+                    custom={direction}
+                    variants={prefersReduced ? undefined : SURVEY_STEP_VARIANTS}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    className="mx-auto max-w-2xl text-center space-y-6 will-change-transform"
                   >
-                    <div className="flex items-start gap-2 min-w-0">
-                      {gap.severe ? (
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E899AA]" />
-                      ) : (
-                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#7A6369]" />
-                      )}
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium leading-snug text-[#F5F5F4]">
-                          {gap.title}
-                        </div>
-                        <div className="mt-0.5 text-[11px] text-[#7A6369]">{gap.pillar}</div>
-                      </div>
-                    </div>
-                    <span className="font-mono text-[11px] font-medium text-[#F3C4CE] whitespace-nowrap shrink-0">
-                      {gap.gain}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Right Column: Flat Architectural Pillar Grid + Trend + Originality */}
-          <div className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-              {active.pillars.map((pillar, idx) => {
-                const isSelected = pillar.id === selectedPillar.id;
-                const color = toneHex(pillar.score);
-                return (
-                  <button
-                    key={pillar.id}
-                    type="button"
-                    onClick={() => {
-                      playTick(soundEnabled);
-                      setSelectedPillarId(pillar.id);
-                    }}
-                    className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'border-[#241016] bg-[#FFFFFF]'
-                        : 'border-[#E5D8CE] bg-[#FFFFFF] hover:border-[#CCB7AE]'
-                    }`}
-                  >
-                    <div className="flex items-baseline justify-between gap-1">
-                      <span className="text-xs font-medium text-[#241016] truncate">
-                        {pillar.label}
-                      </span>
-                      <span className={`font-mono text-xs font-semibold ${toneTextClass(pillar.score)}`}>
-                        {pillar.grade}
-                      </span>
-                    </div>
-
-                    <div>
-                      <div className="flex items-baseline justify-between gap-1 mb-2">
-                        <span className="font-mono text-2xl font-semibold tabular-nums leading-none text-[#241016]">
-                          {pillar.score}
-                        </span>
-                        <span className="text-[11px] text-[#7A6369]">{pillar.status}</span>
-                      </div>
-                      <MetricBar value={pillar.score} color={color} delay={idx * 0.04} />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E5D8CE] bg-[#F3ECE2] px-4 py-2.5 text-xs">
-              <div className="flex flex-wrap items-center gap-2 text-[#3F2930]">
-                <span className="font-semibold text-[#241016]">{selectedPillar.label}</span>
-                <span aria-hidden="true">·</span>
-                <span>{selectedPillar.detail}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  playTick(soundEnabled);
-                  onStartGrading();
-                }}
-                className="font-semibold text-[#3B0A16] hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
-              >
-                Open in Grader
-              </button>
-            </div>
-
-            <div className="grid flex-1 gap-4 xl:grid-cols-[minmax(0,1fr)_270px]">
-              <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5 sm:p-6">
-                <ScoreTrendChart data={active.history} activeName={active.name} />
-              </div>
-
-              <div className="flex flex-col justify-between rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-5 sm:p-6">
-                <div>
-                  <div className="text-xs font-medium text-[#5E4B50]">Originality score</div>
-                  <div className="mt-3 flex items-baseline gap-2">
-                    <span
-                      className={`font-mono text-4xl font-semibold tabular-nums leading-none ${toneTextClass(
-                        active.originality,
-                      )}`}
-                    >
-                      {active.originality}%
-                    </span>
-                  </div>
-                  <div className="mt-1.5 text-sm font-semibold text-[#241016]">
-                    {active.aiVerdict}
-                  </div>
-                  <div className="mt-3">
-                    <MetricBar
-                      value={active.originality}
-                      color={toneHex(active.originality)}
-                      delay={0.08}
+                    <p className="text-xs font-medium tracking-[0.04em] text-[#7A6369]">
+                      Welcome to PageLens
+                    </p>
+                    <MaskedHeadline
+                      text="Glad you stopped by. Mind sharing a quick intro?"
+                      className="justify-center font-display font-semibold leading-[1.08] text-[#241016]"
+                      style={{ fontSize: 'clamp(2rem, 3.8vw, 3.1rem)' }}
                     />
-                  </div>
-                  <p className="mt-3 text-xs leading-relaxed text-[#5E4B50]">
-                    {active.clicheCount === 0
-                      ? 'No stock buzzwords flagged in headline or body copy.'
-                      : `${active.clicheCount} repetitive phrase${
-                          active.clicheCount === 1 ? '' : 's'
-                        } flagged for rewrite.`}
-                  </p>
-                </div>
+                    <p className="mx-auto max-w-md text-sm leading-relaxed text-[#5E4B50]">
+                      Eight conversational questions—one screen at a time. Skip anything you prefer, or step right into the workspace whenever you’re ready.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                      <MagneticButton
+                        type="button"
+                        onClick={() => {
+                          playMechanicalReload(soundEnabled);
+                          goToStep(1);
+                        }}
+                        className="rounded-xl bg-[#5C1025] px-7 py-3.5 text-sm font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] whitespace-nowrap cursor-pointer"
+                      >
+                        <span>Start Survey</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </MagneticButton>
+                      <button
+                        type="button"
+                        onClick={() => handleGoStraightToWork('')}
+                        className="rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] px-5 py-3.5 text-sm font-medium text-[#241016] transition-colors hover:border-[#241016] whitespace-nowrap cursor-pointer"
+                      >
+                        Skip to Workspace
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    playTick(soundEnabled);
-                    onOpenOriginality();
-                  }}
-                  className="mt-5 flex w-full items-center justify-between rounded-lg bg-[#241016] px-4 py-2.5 text-xs font-medium text-[#FFFFFF] transition-colors hover:bg-[#4A1A26] cursor-pointer"
-                >
-                  <span>Check your copy</span>
-                  <ArrowUpRight className="h-3.5 w-3.5 text-[#F3C4CE]" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </motion.div>
-      </section>
+                {/* QUESTION 1: Where did you hear about us? (Multiple-choice single-select + optional text) */}
+                {step === 1 && (
+                  <motion.div
+                    key="q-1"
+                    custom={direction}
+                    variants={prefersReduced ? undefined : SURVEY_STEP_VARIANTS}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                  >
+                    <div className="space-y-2">
+                      <span className="font-mono text-xs text-[#7A6369]">Question 01</span>
+                      <h2
+                        className="font-display font-semibold leading-[1.12] text-[#241016]"
+                        style={{ fontSize: 'clamp(1.75rem, 3.2vw, 2.5rem)' }}
+                      >
+                        Where did you hear about us?
+                      </h2>
+                    </div>
 
-      {/* Extension Screenshot Showcase matching PageLens 2.2.0 */}
-      <section className="mx-auto max-w-[1380px] px-5 pb-16 sm:px-8">
-        <div className="overflow-hidden rounded-2xl border border-[#61182B] bg-gradient-to-br from-[#3B0A16] via-[#4A0C1C] to-[#6B152B] text-[#FBF7F2]">
-          <div className="border-b border-[#FFFFFF]/12 bg-[#2A0710]">
-            <img
-              src="/assets/aistudio/marquee-1400x560_c7ed7f3a.png"
-              alt="PageLens — Page insights in easy English: Speed, SEO, Google listing, safety, accessibility, a real Google speed test, similar sites and rivals"
-              className="aspect-[5/2] w-full object-cover"
-            />
-          </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {HEARD_FROM_OPTIONS.map((option) => {
+                        const selected = answers.heardFrom === option;
+                        return (
+                          <motion.button
+                            key={option}
+                            type="button"
+                            whileHover={prefersReduced ? undefined : { y: -2 }}
+                            whileTap={prefersReduced ? undefined : { scale: 0.985 }}
+                            transition={SPRING_CRISP}
+                            onClick={() => {
+                              playTick(soundEnabled);
+                              setAnswers((p) => ({ ...p, heardFrom: option }));
+                              if (option !== 'Somewhere else') {
+                                goToStep(2);
+                              }
+                            }}
+                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-4 text-left text-sm font-medium transition-colors cursor-pointer ${
+                              selected
+                                ? 'border-[#5C1025] bg-[#FBF2F4] text-[#241016]'
+                                : 'border-[#E5D8CE] bg-[#FFFFFF] text-[#3F2930] hover:border-[#241016]'
+                            }`}
+                          >
+                            <span>{option}</span>
+                            {selected && <Check className="h-4 w-4 shrink-0 text-[#5C1025]" />}
+                          </motion.button>
+                        );
+                      })}
+                    </div>
 
-          <div className="p-6 sm:p-8 lg:p-10">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-            <div className="max-w-2xl space-y-2">
-              <div className="font-mono text-xs uppercase tracking-wider text-[#F3C4CE]">
-                PageLens 2.2.0 Chrome Extension
-              </div>
-              <h2 className="font-display text-2xl font-semibold text-[#FBF7F2] sm:text-3xl">
-                {activeShot.title}
-              </h2>
-              <p className="text-sm leading-relaxed text-[#EBD8DD]">
-                {activeShot.caption}
-              </p>
-            </div>
+                    {answers.heardFrom === 'Somewhere else' && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+                      >
+                        <input
+                          type="text"
+                          value={answers.heardFromOther}
+                          onChange={(e) =>
+                            setAnswers((p) => ({ ...p, heardFromOther: e.target.value }))
+                          }
+                          placeholder="Tell us briefly where you heard about us..."
+                          className="w-full rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] px-4 py-3 text-sm text-[#241016] placeholder-[#9D858D] focus:border-[#5C1025] focus:outline-none"
+                        />
+                      </motion.div>
+                    )}
 
-            <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[#FFFFFF]/15 bg-[#2A0710]/60 p-1">
-              {EXTENSION_SCREENSHOTS.map((shot, idx) => {
-                const selected = idx === activeShotIdx;
-                return (
-                  <button
-                    key={shot.id}
-                    type="button"
-                    onClick={() => {
-                      playTick(soundEnabled);
-                      setActiveShotIdx(idx);
+                    <SurveyNav
+                      onBack={() => {
+                        playTick(soundEnabled);
+                        goToStep(0);
+                      }}
+                      onSkip={() => {
+                        playTick(soundEnabled);
+                        goToStep(2);
+                      }}
+                      onNext={() => {
+                        playTick(soundEnabled);
+                        goToStep(2);
+                      }}
+                    />
+                  </motion.div>
+                )}
+
+                {/* QUESTION 2: How did you discover our website? (Short text + quick suggestions) */}
+                {step === 2 && (
+                  <motion.div
+                    key="q-2"
+                    custom={direction}
+                    variants={prefersReduced ? undefined : SURVEY_STEP_VARIANTS}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                  >
+                    <div className="space-y-2">
+                      <span className="font-mono text-xs text-[#7A6369]">Question 02</span>
+                      <h2
+                        className="font-display font-semibold leading-[1.12] text-[#241016]"
+                        style={{ fontSize: 'clamp(1.75rem, 3.2vw, 2.5rem)' }}
+                      >
+                        How did you discover our website?
+                      </h2>
+                      <p className="text-sm text-[#5E4B50]">
+                        Write a quick line or tap one of the prompts below.
+                      </p>
+                    </div>
+
+                    <div className="space-y-3.5">
+                      <input
+                        type="text"
+                        value={answers.discoveryStory}
+                        onChange={(e) =>
+                          setAnswers((p) => ({ ...p, discoveryStory: e.target.value }))
+                        }
+                        placeholder="e.g. Found it while searching for a website speed & SEO audit..."
+                        className="w-full rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] px-4 py-3.5 text-sm text-[#241016] placeholder-[#9D858D] focus:border-[#5C1025] focus:outline-none"
+                      />
+
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {DISCOVERY_STARTERS.map((starter) => {
+                          const active = answers.discoveryStory === starter;
+                          return (
+                            <button
+                              key={starter}
+                              type="button"
+                              onClick={() => {
+                                playTick(soundEnabled);
+                                setAnswers((p) => ({ ...p, discoveryStory: starter }));
+                              }}
+                              className={`rounded-lg border px-3.5 py-2.5 text-left text-xs transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-[#5C1025] bg-[#FBF2F4] text-[#241016] font-medium'
+                                  : 'border-[#E5D8CE] bg-[#FFFFFF]/80 text-[#5E4B50] hover:border-[#241016] hover:text-[#241016]'
+                              }`}
+                            >
+                              {starter}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <SurveyNav
+                      onBack={() => {
+                        playTick(soundEnabled);
+                        goToStep(1);
+                      }}
+                      onSkip={() => {
+                        playTick(soundEnabled);
+                        goToStep(3);
+                      }}
+                      onNext={() => {
+                        playTick(soundEnabled);
+                        goToStep(3);
+                      }}
+                    />
+                  </motion.div>
+                )}
+
+                {/* QUESTION 3: What is your age group? (Dropdown selection) */}
+                {step === 3 && (
+                  <motion.div
+                    key="q-3"
+                    custom={direction}
+                    variants={prefersReduced ? undefined : SURVEY_STEP_VARIANTS}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                  >
+                    <div className="space-y-2">
+                      <span className="font-mono text-xs text-[#7A6369]">Question 03</span>
+                      <h2
+                        className="font-display font-semibold leading-[1.12] text-[#241016]"
+                        style={{ fontSize: 'clamp(1.75rem, 3.2vw, 2.5rem)' }}
+                      >
+                        What is your age group?
+                      </h2>
+                      <p className="text-sm text-[#5E4B50]">
+                        Helps us understand who uses the platform—completely optional.
+                      </p>
+                    </div>
+
+                    <div className="relative">
+                      <label htmlFor="survey-age-select" className="sr-only">
+                        Age group
+                      </label>
+                      <select
+                        id="survey-age-select"
+                        value={answers.ageGroup}
+                        onChange={(e) => {
+                          playTick(soundEnabled);
+                          setAnswers((p) => ({ ...p, ageGroup: e.target.value }));
+                        }}
+                        className="w-full appearance-none rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] px-4 py-3.5 pr-11 text-sm font-medium text-[#241016] transition-colors focus:border-[#5C1025] focus:outline-none cursor-pointer"
+                      >
+                        <option value="">Select an age group…</option>
+                        {AGE_GROUPS.map((age) => (
+                          <option key={age} value={age}>
+                            {age}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7A6369]" />
+                    </div>
+
+                    <SurveyNav
+                      onBack={() => {
+                        playTick(soundEnabled);
+                        goToStep(2);
+                      }}
+                      onSkip={() => {
+                        playTick(soundEnabled);
+                        goToStep(4);
+                      }}
+                      onNext={() => {
+                        playTick(soundEnabled);
+                        goToStep(4);
+                      }}
+                    />
+                  </motion.div>
+                )}
+
+                {/* QUESTION 4: Which industry or institution? (Single-select + short text) */}
+                {step === 4 && (
+                  <motion.div
+                    key="q-4"
+                    custom={direction}
+                    variants={prefersReduced ? undefined : SURVEY_STEP_VARIANTS}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                  >
+                    <div className="space-y-2">
+                      <span className="font-mono text-xs text-[#7A6369]">Question 04</span>
+                      <h2
+                        className="font-display font-semibold leading-[1.12] text-[#241016]"
+                        style={{ fontSize: 'clamp(1.75rem, 3.2vw, 2.5rem)' }}
+                      >
+                        Which industry or institution do you work or study in?
+                      </h2>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {INDUSTRIES.map((ind) => {
+                        const selected = answers.industry === ind;
+                        return (
+                          <motion.button
+                            key={ind}
+                            type="button"
+                            whileHover={prefersReduced ? undefined : { y: -2 }}
+                            whileTap={prefersReduced ? undefined : { scale: 0.985 }}
+                            transition={SPRING_CRISP}
+                            onClick={() => {
+                              playTick(soundEnabled);
+                              setAnswers((p) => ({ ...p, industry: ind }));
+                            }}
+                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-medium transition-colors cursor-pointer ${
+                              selected
+                                ? 'border-[#5C1025] bg-[#FBF2F4] text-[#241016]'
+                                : 'border-[#E5D8CE] bg-[#FFFFFF] text-[#3F2930] hover:border-[#241016]'
+                            }`}
+                          >
+                            <span>{ind}</span>
+                            {selected && <Check className="h-4 w-4 shrink-0 text-[#5C1025]" />}
+                          </motion.button>
+                        );
+                      })}
+                    </div>
+
+                    <input
+                      type="text"
+                      value={answers.organization}
+                      onChange={(e) =>
+                        setAnswers((p) => ({ ...p, organization: e.target.value }))
+                      }
+                      placeholder="Company, studio, or university name (optional)"
+                      className="w-full rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] px-4 py-3 text-sm text-[#241016] placeholder-[#9D858D] focus:border-[#5C1025] focus:outline-none"
+                    />
+
+                    <SurveyNav
+                      onBack={() => {
+                        playTick(soundEnabled);
+                        goToStep(3);
+                      }}
+                      onSkip={() => {
+                        playTick(soundEnabled);
+                        goToStep(5);
+                      }}
+                      onNext={() => {
+                        playTick(soundEnabled);
+                        goToStep(5);
+                      }}
+                    />
+                  </motion.div>
+                )}
+
+                {/* QUESTION 5: What is your current professional role? (Dropdown) */}
+                {step === 5 && (
+                  <motion.div
+                    key="q-5"
+                    custom={direction}
+                    variants={prefersReduced ? undefined : SURVEY_STEP_VARIANTS}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                  >
+                    <div className="space-y-2">
+                      <span className="font-mono text-xs text-[#7A6369]">Question 05</span>
+                      <h2
+                        className="font-display font-semibold leading-[1.12] text-[#241016]"
+                        style={{ fontSize: 'clamp(1.75rem, 3.2vw, 2.5rem)' }}
+                      >
+                        What is your current professional role?
+                      </h2>
+                    </div>
+
+                    <div className="relative">
+                      <label htmlFor="survey-role-select" className="sr-only">
+                        Professional role
+                      </label>
+                      <select
+                        id="survey-role-select"
+                        value={answers.role}
+                        onChange={(e) => {
+                          playTick(soundEnabled);
+                          setAnswers((p) => ({ ...p, role: e.target.value }));
+                        }}
+                        className="w-full appearance-none rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] px-4 py-3.5 pr-11 text-sm font-medium text-[#241016] transition-colors focus:border-[#5C1025] focus:outline-none cursor-pointer"
+                      >
+                        <option value="">Choose your role…</option>
+                        {ROLES.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7A6369]" />
+                    </div>
+
+                    <SurveyNav
+                      onBack={() => {
+                        playTick(soundEnabled);
+                        goToStep(4);
+                      }}
+                      onSkip={() => {
+                        playTick(soundEnabled);
+                        goToStep(6);
+                      }}
+                      onNext={() => {
+                        playTick(soundEnabled);
+                        goToStep(6);
+                      }}
+                    />
+                  </motion.div>
+                )}
+
+                {/* QUESTION 6: What brings you to our platform? (Multi-select) */}
+                {step === 6 && (
+                  <motion.div
+                    key="q-6"
+                    custom={direction}
+                    variants={prefersReduced ? undefined : SURVEY_STEP_VARIANTS}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                  >
+                    <div className="space-y-2">
+                      <span className="font-mono text-xs text-[#7A6369]">Question 06</span>
+                      <h2
+                        className="font-display font-semibold leading-[1.12] text-[#241016]"
+                        style={{ fontSize: 'clamp(1.75rem, 3.2vw, 2.5rem)' }}
+                      >
+                        What brings you to our platform?
+                      </h2>
+                      <p className="text-sm text-[#5E4B50]">
+                        Select all options that apply ({answers.bringsYouHere.length} selected).
+                      </p>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {BRINGS_OPTIONS.map((item) => {
+                        const selected = answers.bringsYouHere.includes(item);
+                        return (
+                          <motion.button
+                            key={item}
+                            type="button"
+                            aria-pressed={selected}
+                            whileHover={prefersReduced ? undefined : { y: -2 }}
+                            whileTap={prefersReduced ? undefined : { scale: 0.985 }}
+                            transition={SPRING_CRISP}
+                            onClick={() => toggleMulti('bringsYouHere', item)}
+                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-4 text-left text-sm font-medium transition-colors cursor-pointer ${
+                              selected
+                                ? 'border-[#5C1025] bg-[#FBF2F4] text-[#241016]'
+                                : 'border-[#E5D8CE] bg-[#FFFFFF] text-[#3F2930] hover:border-[#241016]'
+                            }`}
+                          >
+                            <span>{item}</span>
+                            <span
+                              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
+                                selected
+                                  ? 'border-[#5C1025] bg-[#5C1025] text-[#FFFFFF]'
+                                  : 'border-[#D6C2B8] bg-[#FFFFFF] text-transparent'
+                              }`}
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                            </span>
+                          </motion.button>
+                        );
+                      })}
+                    </div>
+
+                    <SurveyNav
+                      onBack={() => {
+                        playTick(soundEnabled);
+                        goToStep(5);
+                      }}
+                      onSkip={() => {
+                        playTick(soundEnabled);
+                        goToStep(7);
+                      }}
+                      onNext={() => {
+                        playTick(soundEnabled);
+                        goToStep(7);
+                      }}
+                    />
+                  </motion.div>
+                )}
+
+                {/* QUESTION 7: What are you hoping to achieve? (Multi-select + optional short text) */}
+                {step === 7 && (
+                  <motion.div
+                    key="q-7"
+                    custom={direction}
+                    variants={prefersReduced ? undefined : SURVEY_STEP_VARIANTS}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                  >
+                    <div className="space-y-2">
+                      <span className="font-mono text-xs text-[#7A6369]">Question 07</span>
+                      <h2
+                        className="font-display font-semibold leading-[1.12] text-[#241016]"
+                        style={{ fontSize: 'clamp(1.75rem, 3.2vw, 2.5rem)' }}
+                      >
+                        What are you hoping to achieve?
+                      </h2>
+                      <p className="text-sm text-[#5E4B50]">
+                        Pick one or more goals, or describe your own below.
+                      </p>
+                    </div>
+
+                    <div className="grid gap-3">
+                      {ACHIEVE_GOALS.map((goal) => {
+                        const selected = answers.goals.includes(goal);
+                        return (
+                          <motion.button
+                            key={goal}
+                            type="button"
+                            aria-pressed={selected}
+                            whileHover={prefersReduced ? undefined : { y: -1 }}
+                            whileTap={prefersReduced ? undefined : { scale: 0.99 }}
+                            transition={SPRING_CRISP}
+                            onClick={() => toggleMulti('goals', goal)}
+                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-medium transition-colors cursor-pointer ${
+                              selected
+                                ? 'border-[#5C1025] bg-[#FBF2F4] text-[#241016]'
+                                : 'border-[#E5D8CE] bg-[#FFFFFF] text-[#3F2930] hover:border-[#241016]'
+                            }`}
+                          >
+                            <span>{goal}</span>
+                            <span
+                              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
+                                selected
+                                  ? 'border-[#5C1025] bg-[#5C1025] text-[#FFFFFF]'
+                                  : 'border-[#D6C2B8] bg-[#FFFFFF] text-transparent'
+                              }`}
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                            </span>
+                          </motion.button>
+                        );
+                      })}
+                    </div>
+
+                    <input
+                      type="text"
+                      value={answers.goalNote}
+                      onChange={(e) => setAnswers((p) => ({ ...p, goalNote: e.target.value }))}
+                      placeholder="Any specific outcome you're aiming for? (optional)"
+                      className="w-full rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] px-4 py-3 text-sm text-[#241016] placeholder-[#9D858D] focus:border-[#5C1025] focus:outline-none"
+                    />
+
+                    <SurveyNav
+                      onBack={() => {
+                        playTick(soundEnabled);
+                        goToStep(6);
+                      }}
+                      onSkip={() => {
+                        playTick(soundEnabled);
+                        goToStep(8);
+                      }}
+                      onNext={() => {
+                        playTick(soundEnabled);
+                        goToStep(8);
+                      }}
+                    />
+                  </motion.div>
+                )}
+
+                {/* QUESTION 8: Have you interacted with our services before? (Single-select + optional open-ended) */}
+                {step === 8 && (
+                  <motion.div
+                    key="q-8"
+                    custom={direction}
+                    variants={prefersReduced ? undefined : SURVEY_STEP_VARIANTS}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                  >
+                    <div className="space-y-2">
+                      <span className="font-mono text-xs text-[#7A6369]">Question 08</span>
+                      <h2
+                        className="font-display font-semibold leading-[1.12] text-[#241016]"
+                        style={{ fontSize: 'clamp(1.75rem, 3.2vw, 2.5rem)' }}
+                      >
+                        Have you interacted with our services before?
+                      </h2>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {PRIOR_INTERACTION_OPTIONS.map((item) => {
+                        const selected = answers.priorInteraction === item;
+                        return (
+                          <motion.button
+                            key={item}
+                            type="button"
+                            whileHover={prefersReduced ? undefined : { y: -2 }}
+                            whileTap={prefersReduced ? undefined : { scale: 0.985 }}
+                            transition={SPRING_CRISP}
+                            onClick={() => {
+                              playTick(soundEnabled);
+                              setAnswers((p) => ({ ...p, priorInteraction: item }));
+                            }}
+                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-medium transition-colors cursor-pointer ${
+                              selected
+                                ? 'border-[#5C1025] bg-[#FBF2F4] text-[#241016]'
+                                : 'border-[#E5D8CE] bg-[#FFFFFF] text-[#3F2930] hover:border-[#241016]'
+                            }`}
+                          >
+                            <span>{item}</span>
+                            {selected && <Check className="h-4 w-4 shrink-0 text-[#5C1025]" />}
+                          </motion.button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="survey-open-feedback" className="text-xs font-medium text-[#5E4B50]">
+                        Anything else you’d like to share? (Optional)
+                      </label>
+                      <textarea
+                        id="survey-open-feedback"
+                        rows={3}
+                        value={answers.openFeedback}
+                        onChange={(e) =>
+                          setAnswers((p) => ({ ...p, openFeedback: e.target.value }))
+                        }
+                        placeholder="Feature ideas, expectations, or quick notes for the team..."
+                        className="w-full rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] px-4 py-3 text-sm text-[#241016] placeholder-[#9D858D] focus:border-[#5C1025] focus:outline-none resize-none"
+                      />
+                    </div>
+
+                    <SurveyNav
+                      nextLabel="Complete Survey"
+                      onBack={() => {
+                        playTick(soundEnabled);
+                        goToStep(7);
+                      }}
+                      onSkip={() => {
+                        playMechanicalReload(soundEnabled);
+                        goToStep(9);
+                      }}
+                      onNext={() => {
+                        playMechanicalReload(soundEnabled);
+                        goToStep(9);
+                      }}
+                    />
+                  </motion.div>
+                )}
+
+                {/* STEP 9: COMPLETION SCREEN */}
+                {step === 9 && (
+                  <motion.form
+                    key="q-complete"
+                    custom={direction}
+                    variants={prefersReduced ? undefined : SURVEY_STEP_VARIANTS}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleGoStraightToWork();
                     }}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                      selected
-                        ? 'bg-[#FBF7F2] text-[#3B0A16]'
-                        : 'text-[#EBD8DD] hover:text-[#FFFFFF]'
-                    }`}
+                    className="mx-auto max-w-xl text-center space-y-6 will-change-transform"
                   >
-                    {shot.tab}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                    <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#059669]">
+                      Survey Complete
+                    </p>
+                    <MaskedHeadline
+                      text="Thank you. Everything is ready."
+                      className="justify-center font-display font-semibold leading-[1.08] text-[#241016]"
+                      style={{ fontSize: 'clamp(2rem, 3.8vw, 3rem)' }}
+                    />
+                    <p className="mx-auto max-w-md text-sm leading-relaxed text-[#5E4B50]">
+                      We appreciate you taking a moment to share your perspective. Drop a website URL below to start grading right away, or head straight into the workspace.
+                    </p>
 
-          <div className="mt-6 overflow-hidden rounded-xl border border-[#FFFFFF]/20 bg-[#2A0710] shadow-[0_24px_60px_-24px_rgba(20,4,8,0.65)]">
-            <AnimatePresence mode="wait">
-              <motion.img
-                key={activeShot.id}
-                src={activeShot.src}
-                alt={activeShot.alt}
-                initial={{ opacity: 0.25, scale: 0.992 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0.25, scale: 0.992 }}
-                transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
-                className="aspect-[16/10] w-full object-cover"
-              />
-            </AnimatePresence>
-          </div>
+                    {/* Clean unboxed summary line of key answers if provided */}
+                    {(answers.role || answers.industry || answers.goals.length > 0) && (
+                      <div className="mx-auto flex max-w-lg flex-wrap items-center justify-center gap-x-2.5 gap-y-1 border-y border-[#E5D8CE] py-3 text-xs text-[#5E4B50]">
+                        {answers.role && <span>{answers.role}</span>}
+                        {answers.role && answers.industry && <span aria-hidden="true">·</span>}
+                        {answers.industry && <span>{answers.industry}</span>}
+                        {(answers.role || answers.industry) && answers.goals.length > 0 && (
+                          <span aria-hidden="true">·</span>
+                        )}
+                        {answers.goals.length > 0 && (
+                          <span>
+                            {answers.goals.length} focus goal{answers.goals.length === 1 ? '' : 's'}
+                          </span>
+                        )}
+                      </div>
+                    )}
 
-          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-            {EXTENSION_SCREENSHOTS.map((shot, idx) => {
-              const selected = idx === activeShotIdx;
-              return (
-                <button
-                  key={shot.id}
-                  type="button"
-                  onClick={() => {
-                    playTick(soundEnabled);
-                    setActiveShotIdx(idx);
-                  }}
-                  className={`group overflow-hidden rounded-lg border text-left transition-all cursor-pointer ${
-                    selected
-                      ? 'border-[#FBF7F2] ring-1 ring-[#FBF7F2]/60'
-                      : 'border-[#FFFFFF]/20 opacity-75 hover:opacity-100 hover:border-[#FFFFFF]/50'
-                  }`}
-                >
-                  <img
-                    src={shot.src}
-                    alt={`${shot.tab} thumbnail`}
-                    className="aspect-[16/10] w-full object-cover"
-                  />
-                  <div className="bg-[#2A0710] px-2.5 py-1.5 text-[11px] font-medium text-[#FBF7F2] truncate">
-                    {shot.tab}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-          </div>
-        </div>
-      </section>
+                    <div className="space-y-2 text-left">
+                      <label htmlFor="survey-final-url" className="sr-only">
+                        Optional website URL
+                      </label>
+                      <input
+                        id="survey-final-url"
+                        type="text"
+                        value={answers.targetUrl}
+                        onChange={(e) => {
+                          setAnswers((p) => ({ ...p, targetUrl: e.target.value }));
+                          if (urlError) setUrlError(null);
+                        }}
+                        placeholder="https://yourwebsite.com (optional)"
+                        className="w-full rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] px-4 py-3.5 text-sm text-[#241016] placeholder-[#9D858D] focus:border-[#5C1025] focus:outline-none"
+                      />
+                      {urlError && (
+                        <p role="alert" className="text-xs font-medium text-[#BE123C]">
+                          {urlError}
+                        </p>
+                      )}
+                    </div>
 
-      {/* Editorial Breakdown Sections separated by crisp hairlines */}
-      <section className="mx-auto max-w-[1380px] px-5 pb-20 sm:px-8">
-        {/* 01 · Copy Originality Comparison */}
-        <div className="grid gap-8 border-t border-[#E5D8CE] py-14 lg:grid-cols-[340px_1fr] lg:items-start">
-          <div className="space-y-3">
-            <span className="font-mono text-xs text-[#7A6369]">01. Copy check</span>
-            <h2 className="font-display text-2xl font-semibold text-[#241016] sm:text-3xl">
-              Spot filler phrasing before readers do
-            </h2>
-            <p className="text-sm leading-relaxed text-[#5E4B50]">
-              Scores sentence length variation, lexical range, and overused templates—then proposes grounded rewrites line by line.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                playTick(soundEnabled);
-                onOpenOriginality();
-              }}
-              className="pt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-[#3B0A16] hover:underline underline-offset-4 cursor-pointer"
-            >
-              <span>Open Originality Checker</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
-          </div>
+                    <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                      <MagneticButton
+                        type="submit"
+                        className="rounded-xl bg-[#5C1025] px-7 py-3.5 text-sm font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] whitespace-nowrap cursor-pointer"
+                      >
+                        <span>Enter Workspace</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </MagneticButton>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            {REDLINE_COMPARE.map((card) => (
-              <div
-                key={card.label}
-                className="flex flex-col justify-between rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-6"
-              >
-                <div>
-                  <div
-                    className={`text-xs font-semibold ${
-                      card.tone === 'crimson' ? 'text-[#BE123C]' : 'text-[#059669]'
-                    }`}
-                  >
-                    {card.label}
-                  </div>
-                  <p
-                    className={`mt-3 font-display text-base leading-snug sm:text-lg ${
-                      card.tone === 'crimson'
-                        ? 'text-[#5E4B50] line-through decoration-[#BE123C]/50'
-                        : 'text-[#241016]'
-                    }`}
-                  >
-                    “{card.text}”
-                  </p>
-                </div>
-                <p className="mt-5 border-t border-[#EBE0D6] pt-3 text-xs text-[#7A6369]">
-                  {card.note}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* 02 · Chrome Extension Layout */}
-        <div className="grid gap-8 border-t border-[#E5D8CE] py-14 lg:grid-cols-[340px_1fr] lg:items-center">
-          <div className="space-y-4">
-            <span className="font-mono text-xs text-[#7A6369]">02. Chrome extension</span>
-            <h2 className="font-display text-2xl font-semibold text-[#241016] sm:text-3xl">
-              Side panel or quick popup
-            </h2>
-            <p className="text-sm leading-relaxed text-[#5E4B50]">
-              Keep the grader docked alongside your active tab while you edit, or pop open the compact 400px view for a spot check.
-            </p>
-
-            <div className="inline-flex rounded-lg border border-[#E5D8CE] bg-[#F3ECE2] p-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  playTick(soundEnabled);
-                  setExtViewMode('sidepanel');
-                }}
-                className={`relative flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                  extViewMode === 'sidepanel' ? 'text-[#FFFFFF]' : 'text-[#5E4B50]'
-                }`}
-              >
-                {extViewMode === 'sidepanel' && (
-                  <motion.span
-                    layoutId="landingExtToggle"
-                    transition={SPRING_CRISP}
-                    className="absolute inset-0 rounded-md bg-[#241016]"
-                  />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playTick(soundEnabled);
+                          goToStep(1);
+                        }}
+                        className="rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] px-5 py-3.5 text-sm font-medium text-[#241016] transition-colors hover:border-[#241016] whitespace-nowrap cursor-pointer"
+                      >
+                        Edit Answers
+                      </button>
+                    </div>
+                  </motion.form>
                 )}
-                <span className="relative z-10 flex items-center gap-1.5">
-                  <PanelRight className="h-3.5 w-3.5" />
-                  Side Panel
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  playTick(soundEnabled);
-                  setExtViewMode('popup');
-                }}
-                className={`relative flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                  extViewMode === 'popup' ? 'text-[#FFFFFF]' : 'text-[#5E4B50]'
-                }`}
-              >
-                {extViewMode === 'popup' && (
-                  <motion.span
-                    layoutId="landingExtToggle"
-                    transition={SPRING_CRISP}
-                    className="absolute inset-0 rounded-md bg-[#241016]"
-                  />
-                )}
-                <span className="relative z-10 flex items-center gap-1.5">
-                  <Square className="h-3.5 w-3.5" />
-                  Popup
-                </span>
-              </button>
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-stretch min-h-[230px]">
-            <div className="overflow-hidden rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
-              <img
-                src={SAMPLE_SITES[1].heroImage}
-                alt="Sample documentation page open beside the PageLens Chrome extension"
-                referrerPolicy="no-referrer"
-                className="h-40 w-full object-cover sm:h-full"
-              />
-            </div>
-
-            <motion.div
-              style={{ transformOrigin: '100% 50%' }}
-              animate={{
-                scaleX: extViewMode === 'popup' ? 0.9 : 1,
-                scaleY: extViewMode === 'popup' ? 0.95 : 1,
-                y: extViewMode === 'popup' ? -4 : 0,
-              }}
-              transition={SPRING_CRISP}
-              className="flex w-full sm:w-[252px] flex-col overflow-hidden rounded-xl border border-[#241016] bg-[#FFFFFF] will-change-transform transform-gpu"
-            >
-              <div className="flex items-center justify-between bg-[#241016] px-3.5 py-2.5 text-[#FBF7F2]">
-                <span className="font-display text-xs font-semibold">PageLens</span>
-                <span className="font-mono text-[10px] text-[#C5A8B0]">
-                  {extViewMode === 'popup' ? '400px' : 'Docked'}
-                </span>
+              </AnimatePresence>
               </div>
-              <div className="flex flex-1 flex-col justify-between gap-3 p-4 text-xs">
-                <div className="flex items-baseline justify-between">
-                  <span className="font-medium text-[#5E4B50]">Overall</span>
-                  <span className="font-mono text-2xl font-semibold tabular-nums text-[#059669]">88</span>
-                </div>
-                <div className="space-y-1.5 border-t border-[#EBE0D6] pt-2.5 text-[#3F2930]">
-                  <div className="flex justify-between"><span>UI / UX</span><span className="font-mono tabular-nums">91</span></div>
-                  <div className="flex justify-between"><span>Performance</span><span className="font-mono tabular-nums">82</span></div>
-                  <div className="flex justify-between"><span>Accessibility</span><span className="font-mono tabular-nums">94</span></div>
-                </div>
-                <div className="rounded-md bg-[#F3ECE2] px-3 py-2 text-center font-medium text-[#241016]">
-                  92% original copy
-                </div>
-              </div>
-            </motion.div>
-          </div>
-        </div>
-
-        {/* 03–05 · Hairline Capabilities Row (no redundant card wrappers) */}
-        <div className="grid gap-8 border-t border-[#E5D8CE] py-14 md:grid-cols-3">
-          {[
-            { num: '03', title: 'Quick Check in Chrome', desc: 'Load time, memory (RAM), Google listing (robots.txt, sitemap, noindex, canonical), SEO basics, accessibility, HTTPS & headers, images, outside scripts, phone layout, reading level, and broken links.' },
-            { num: '04', title: 'Google Test, Similar & Rivals', desc: 'Run real Google Lighthouse scores for phone or computer, discover similar sites, and compare up to 4 rivals side by side with plain-English fix lists.' },
-            { num: '05', title: 'Private history & PDF reports', desc: 'Save your last 60 results on your computer and export one full PDF or web-page report. No ads, no selling data, no account.' },
-          ].map((item) => (
-            <div key={item.num} className="space-y-2">
-              <span className="font-mono text-xs text-[#7A6369]">{item.num}</span>
-              <h3 className="font-display text-xl font-semibold text-[#241016]">{item.title}</h3>
-              <p className="text-sm leading-relaxed text-[#5E4B50]">{item.desc}</p>
             </div>
-          ))}
-        </div>
 
-        {/* Quiet Editorial Closing Band */}
-        <div className="flex flex-col items-start justify-between gap-6 border-t border-[#E5D8CE] pt-14 md:flex-row md:items-center">
-          <div className="max-w-xl space-y-1.5">
-            <h2 className="font-display text-3xl font-semibold text-[#241016]">
-              Run a real audit on your site
-            </h2>
-            <p className="text-sm leading-relaxed text-[#5E4B50]">
-              Paste a live URL, upload a sitemap.xml in Batch mode, or inspect raw HTML.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <MagneticButton
-              type="button"
-              onClick={() => {
-                playMechanicalReload(soundEnabled);
-                onStartGrading();
-              }}
-              className="rounded-lg bg-[#5C1025] px-6 py-3 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#3B0A16] whitespace-nowrap cursor-pointer"
-            >
-              <span>Grade a Website</span>
-              <ArrowRight className="h-4 w-4" />
-            </MagneticButton>
-            <a
-              href={CHROME_WEBSTORE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => playTick(soundEnabled)}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-5 py-3 text-sm font-medium text-[#241016] transition-colors hover:border-[#241016] whitespace-nowrap cursor-pointer"
-            >
-              <Puzzle className="h-4 w-4 text-[#5C1025]" />
-              <span>Add Extension</span>
-              <ArrowUpRight className="h-3.5 w-3.5 text-[#7A6369]" />
-            </a>
-          </div>
-        </div>
-      </section>
+            {/* Quiet Bottom Survey Footer */}
+            <div className="flex items-center justify-between text-[11px] text-[#8E757D]">
+              <span>PageLens · Quick Intake</span>
+              <span>All questions optional</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function SurveyNav({
+  onBack,
+  onSkip,
+  onNext,
+  nextLabel = 'Continue',
+}: {
+  onBack: () => void;
+  onSkip: () => void;
+  onNext: () => void;
+  nextLabel?: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5D8CE] pt-5">
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5E4B50] transition-colors hover:text-[#241016] cursor-pointer"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        <span>Back</span>
+      </button>
+
+      <div className="flex items-center gap-4">
+        <button
+          type="button"
+          onClick={onSkip}
+          className="text-xs font-medium text-[#7A6369] transition-colors hover:text-[#241016] cursor-pointer"
+        >
+          Skip
+        </button>
+        <MagneticButton
+          type="button"
+          onClick={onNext}
+          className="rounded-xl bg-[#5C1025] px-5 py-2.5 text-xs font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] whitespace-nowrap cursor-pointer"
+        >
+          <span>{nextLabel}</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </MagneticButton>
+      </div>
     </div>
   );
 }
