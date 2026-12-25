@@ -21,7 +21,7 @@
       "destination": "/support/index.html"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|google48b26ae71363e199\\.html).*)",
       "destination": "/index.html"
     }
   ],
