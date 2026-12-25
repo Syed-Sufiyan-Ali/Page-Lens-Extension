@@ -76,8 +76,8 @@ export function OrgAuthModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.16, ease: EASE_EDITORIAL }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#241016]/45 p-4"
+          transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#241016]/55 p-4"
           onClick={onClose}
         >
           <motion.div
@@ -86,15 +86,15 @@ export function OrgAuthModal({
             exit={{ opacity: 0, y: 8, scale: 0.97 }}
             transition={SPRING_CRISP}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-[#E5D8CE] bg-[#FFFFFF] p-6 shadow-[0_24px_60px_-20px_rgba(59,10,22,0.28)]"
+            className="w-full max-w-md rounded-2xl border border-[#521B29]/20 bg-[#FFF9F0] p-6 shadow-[0_24px_60px_-20px_rgba(52,15,25,0.34)]"
           >
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#F3ECE2] text-[#241016]">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#EAE1D3] text-[#241016]">
                   {session ? (
-                    <ShieldCheck className="h-4.5 w-4.5 text-[#1A6A4A]" />
+                    <ShieldCheck className="h-4.5 w-4.5 text-[#059669]" />
                   ) : (
-                    <Lock className="h-4.5 w-4.5 text-[#5C1025]" />
+                    <Lock className="h-4.5 w-4.5 text-[#521B29]" />
                   )}
                 </div>
                 <div>
@@ -105,7 +105,7 @@ export function OrgAuthModal({
                         ? 'Set Up Organization Admin'
                         : 'Organization Sign-In'}
                   </h2>
-                  <p className="text-xs text-[#66635E]">
+                  <p className="text-xs text-[#5A3F47]">
                     {session
                       ? `Isolated workspace: ${session.orgId}`
                       : setupRequired
@@ -118,7 +118,7 @@ export function OrgAuthModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Close sign-in dialog"
-                className="flex h-8 w-8 items-center justify-center rounded-md border border-[#E5D8CE] text-[#5E4B50] hover:border-[#241016] hover:text-[#241016] cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-md border border-[#DDD0C2] text-[#5A3F47] hover:border-[#521B29] hover:text-[#241016] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -126,22 +126,22 @@ export function OrgAuthModal({
 
             {session ? (
               <div className="mt-5 space-y-4">
-                <div className="rounded-xl border border-[#E5D8CE] bg-[#FBF7F2] p-4 text-xs space-y-1.5">
+                <div className="rounded-xl border border-[#DDD0C2] bg-[#F3EDE2]/65 p-4 text-xs space-y-1.5">
                   <div className="flex justify-between">
-                    <span className="text-[#66635E]">Account</span>
+                    <span className="text-[#5A3F47]">Account</span>
                     <span className="font-medium text-[#241016]">{session.email}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#66635E]">Organization</span>
+                    <span className="text-[#5A3F47]">Organization</span>
                     <span className="font-mono text-[#241016]">{session.orgId}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#66635E]">Role</span>
+                    <span className="text-[#5A3F47]">Role</span>
                     <span className="font-medium capitalize text-[#241016]">{session.role}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#66635E]">Session expires</span>
-                    <span className="font-mono text-[#5E4B50]">
+                    <span className="text-[#5A3F47]">Session expires</span>
+                    <span className="font-mono text-[#5A3F47]">
                       {new Date(session.expiresAt).toLocaleTimeString([], {
                         hour: '2-digit',
                         minute: '2-digit',
@@ -149,14 +149,14 @@ export function OrgAuthModal({
                     </span>
                   </div>
                 </div>
-                <p className="text-[11px] leading-relaxed text-[#66635E]">
+                <p className="text-[11px] leading-relaxed text-[#785B63]">
                   Your session token stays in memory only and clears automatically when you refresh or close the tab.
                 </p>
                 <button
                   type="button"
                   onClick={handleSignOut}
                   disabled={submitting}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-4 py-2.5 text-sm font-semibold text-[#B42318] transition-colors hover:bg-[#FEF3F2] disabled:opacity-60 cursor-pointer"
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] px-4 py-2.5 text-sm font-semibold text-[#BE123C] transition-colors hover:bg-[#FAF1EE] disabled:opacity-60 cursor-pointer"
                 >
                   <LogOut className="h-4 w-4" />
                   <span>{submitting ? 'Signing out...' : 'Sign Out'}</span>
@@ -176,7 +176,7 @@ export function OrgAuthModal({
                       value={orgId}
                       onChange={(e) => setOrgId(e.target.value)}
                       placeholder="acme-web"
-                      className="mt-1 w-full rounded-lg border border-[#D6C2B8] bg-[#FBF7F2] px-3 py-2 font-mono text-sm text-[#241016] focus:border-[#241016] focus:outline-none"
+                      className="mt-1 w-full rounded-lg border border-[#DDD0C2] bg-[#F3EDE2]/60 px-3 py-2 font-mono text-sm text-[#241016] focus:border-[#521B29] focus:outline-none"
                     />
                   </div>
                 )}
@@ -193,7 +193,7 @@ export function OrgAuthModal({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@company.com"
-                    className="mt-1 w-full rounded-lg border border-[#D6C2B8] bg-[#FBF7F2] px-3 py-2 text-sm text-[#241016] focus:border-[#241016] focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-[#DDD0C2] bg-[#F3EDE2]/60 px-3 py-2 text-sm text-[#241016] focus:border-[#521B29] focus:outline-none"
                   />
                 </div>
 
@@ -210,24 +210,24 @@ export function OrgAuthModal({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={setupRequired ? 'At least 12 characters' : 'Enter password'}
-                    className="mt-1 w-full rounded-lg border border-[#D6C2B8] bg-[#FBF7F2] px-3 py-2 text-sm text-[#241016] focus:border-[#241016] focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-[#DDD0C2] bg-[#F3EDE2]/60 px-3 py-2 text-sm text-[#241016] focus:border-[#521B29] focus:outline-none"
                   />
                 </div>
 
                 {error && (
-                  <div className="rounded-lg border border-[#B42318]/25 bg-[#FEF3F2] px-3 py-2 text-xs text-[#7D1B14]">
+                  <div className="rounded-lg border border-[#BE123C]/25 bg-[#BE123C]/8 px-3 py-2 text-xs text-[#521B29]">
                     {error}
                   </div>
                 )}
 
-                <p className="text-[11px] leading-relaxed text-[#66635E]">
+                <p className="text-[11px] leading-relaxed text-[#785B63]">
                   Session tokens stay in memory only (never stored in browser localStorage). Sensitive fields are redacted before storage or AI processing.
                 </p>
 
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full rounded-lg bg-[#241016] px-4 py-2.5 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#4A1A26] disabled:opacity-60 cursor-pointer"
+                  className="w-full rounded-lg bg-gradient-to-r from-[#521B29] to-[#762B3C] px-4 py-2.5 text-sm font-semibold text-[#FFF9F0] transition-opacity hover:opacity-95 disabled:opacity-60 cursor-pointer"
                 >
                   {submitting
                     ? setupRequired

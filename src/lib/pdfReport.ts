@@ -13,7 +13,8 @@ const EMERALD: [number, number, number] = [21, 128, 61];
 const AMBER: [number, number, number] = [154, 90, 19];
 const CRIMSON: [number, number, number] = [180, 35, 24];
 
-function scoreRgb(score: number): [number, number, number] {
+function scoreRgb(score: number | null): [number, number, number] {
+  if (score === null) return MUTED;
   if (score >= 78) return EMERALD;
   if (score >= 58) return AMBER;
   return CRIMSON;
@@ -95,11 +96,31 @@ export function exportAuditAsPdf(audit: AuditRecord): string {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(20);
   doc.setTextColor(255, 255, 255);
-  doc.text(String(audit.overallScore), 176, 22, { align: 'center' });
+  doc.text(audit.overallScore === null ? 'N/A' : String(audit.overallScore), 176, 22, { align: 'center' });
   doc.setFontSize(8.5);
-  doc.text(`GRADE ${audit.overallGrade}`, 176, 29, { align: 'center' });
+  doc.text(
+    audit.overallScore === null ? 'NOT SCORED' : `GRADE ${audit.overallGrade}`,
+    176,
+    29,
+    { align: 'center' },
+  );
 
   let y = 52;
+
+  if (audit.commentarySource === 'fallback') {
+    const noticeText =
+      'AI commentary was unavailable. This text was generated from rule-based checks. Scores are not affected.';
+    const noticeLines = doc.splitTextToSize(noticeText, 174);
+    const noticeH = Math.max(11, 5 + noticeLines.length * 4);
+    doc.setFillColor(255, 249, 240);
+    doc.setDrawColor(...AMBER);
+    doc.roundedRect(margin, y, 182, noticeH, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(...AMBER);
+    doc.text(noticeLines, margin + 4, y + 6);
+    y += noticeH + 5;
+  }
 
   // Executive Summary Card
   doc.setFillColor(...SOFT_BG);
@@ -195,12 +216,14 @@ export function exportAuditAsPdf(audit: AuditRecord): string {
 
     doc.setFillColor(239, 236, 230);
     doc.roundedRect(62, y, 102, 4.5, 1, 1, 'F');
-    doc.setFillColor(...barColor);
-    doc.roundedRect(62, y, Math.max(2, (102 * p.score) / 100), 4.5, 1, 1, 'F');
+    if (p.score !== null) {
+      doc.setFillColor(...barColor);
+      doc.roundedRect(62, y, Math.max(2, (102 * p.score) / 100), 4.5, 1, 1, 'F');
+    }
 
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(...barColor);
-    doc.text(`${p.score} (${p.grade})`, 168, y + 3.8);
+    doc.text(p.score === null ? 'N/A' : `${p.score} (${p.grade})`, 168, y + 3.8);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.2);
@@ -216,7 +239,7 @@ export function exportAuditAsPdf(audit: AuditRecord): string {
     head: [['Pillar', 'Score', 'Source', 'Key Summary']],
     body: pillarIds.map((id) => {
       const p = audit.pillars[id];
-      return [p.name, `${p.score}/100 (${p.grade})`, p.source, p.summary];
+      return [p.name, p.score === null ? 'N/A' : `${p.score}/100 (${p.grade})`, p.source, p.summary];
     }),
     theme: 'grid',
     headStyles: { fillColor: INK, textColor: [255, 255, 255], fontSize: 8 },
@@ -282,7 +305,7 @@ export function exportAuditAsPdf(audit: AuditRecord): string {
         c.label,
         c.value,
         c.target,
-        c.status.toUpperCase(),
+        c.status === 'not-applicable' ? 'N/A' : c.status.toUpperCase(),
       ]),
       theme: 'striped',
       headStyles: { fillColor: INK, textColor: [255, 255, 255], fontSize: 8 },
@@ -291,7 +314,7 @@ export function exportAuditAsPdf(audit: AuditRecord): string {
         if (hook.section === 'body' && hook.column.index === 3) {
           const val = String(hook.cell.raw);
           hook.cell.styles.textColor =
-            val === 'PASS' ? EMERALD : val === 'WARN' ? AMBER : CRIMSON;
+            val === 'PASS' ? EMERALD : val === 'WARN' ? AMBER : val === 'N/A' ? MUTED : CRIMSON;
           hook.cell.styles.fontStyle = 'bold';
         }
       },
@@ -389,18 +412,62 @@ export function exportAuditAsPdf(audit: AuditRecord): string {
     y = lastY(doc, y) + 6;
   }
 
-  // --- AI Originality Heuristic Summary ---
+  // --- Writing Style Signals Summary ---
+  const styleScoreText =
+    audit.originality.originalityScore === null
+      ? 'Style Score: N/A (too little text)'
+      : `Style Score: ${audit.originality.originalityScore}%`;
+  const maxOverlapPct = audit.originality.webMatches?.length
+    ? Math.max(...audit.originality.webMatches.map((m) => m.similarityPct))
+    : 0;
   y = drawSectionHeading(
     doc,
-    'AI Originality & Phrasing Heuristic',
-    `Originality ${audit.originality.originalityScore}% · Possible AI Signal ${audit.originality.aiProbability}% · Verdict: ${audit.originality.verdict} (${audit.originality.lexicalDiversityMethod || 'MATTR-100'}: ${audit.originality.lexicalDiversity}%)`,
+    'Writing Style Signals',
+    `${styleScoreText} · Verdict: ${audit.originality.verdict}`,
     y,
   );
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...INK);
+  const scopeNote =
+    audit.originality.writingStyleNote ||
+    'These describe writing style. They cannot tell who or what wrote the text.';
+  const scopeLines = doc.splitTextToSize(scopeNote, 182);
+  doc.text(scopeLines, margin, y);
+  y += scopeLines.length * 4 + 2;
+
+  autoTable(doc, {
+    startY: y,
+    head: [['Writing Style Signal', 'Measurement']],
+    body: [
+      ['Sentence variety', `${audit.originality.burstinessScore}/100`],
+      [
+        `Vocabulary variety (${audit.originality.lexicalDiversityMethod || 'MATTR-100'})`,
+        `${audit.originality.lexicalDiversity}%`,
+      ],
+      ['Stock phrases', `${audit.originality.clicheHits.length} matched`],
+      ['Repeated phrases', `${audit.originality.repeatedPhraseCount} repeated 3-word phrase(s)`],
+      [
+        'Web overlap',
+        audit.originality.webMatches?.length
+          ? `${audit.originality.webMatches.length} match(es), max ${maxOverlapPct}%`
+          : '0 matches above 30% threshold',
+      ],
+    ],
+    theme: 'striped',
+    headStyles: { fillColor: INK, textColor: [255, 255, 255], fontSize: 7.8 },
+    bodyStyles: { fontSize: 7.4, textColor: INK, cellPadding: 2.1 },
+    columnStyles: { 0: { cellWidth: 74, fontStyle: 'bold' }, 1: { cellWidth: 108 } },
+    margin: { left: margin, right: margin },
+  });
+  y = lastY(doc, y) + 4;
+
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(...MUTED);
   const disclaimerLines = doc.splitTextToSize(
-    audit.originality.disclaimer || 'Heuristic estimate only — review flagged text in context.',
+    audit.originality.disclaimer ||
+      'These describe writing style. They cannot tell who or what wrote the text.',
     182,
   );
   doc.text(disclaimerLines, margin, y);

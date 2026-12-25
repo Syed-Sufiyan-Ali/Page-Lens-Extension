@@ -29,7 +29,15 @@ import { findCompetitorsForUrl } from './server/competitors.ts';
 import { applyCorsHeaders, applySecurityHeaders, isHttpsRequest } from './server/headers.ts';
 import { enforceRateLimit, extractClientIp } from './server/ratelimit.ts';
 import { renderPageWithBrowser } from './server/renderer.ts';
+import { captureWebsiteScreenshots } from './server/screenshots.ts';
 import { fetchSitemapUrls, parseSitemapXml } from './server/sitemap.ts';
+import {
+  assertValidCronSecret,
+  confirmSubscriptionByToken,
+  createOrRenewSubscription,
+  runScheduledReportsCron,
+  unsubscribeByToken,
+} from './server/subscriptions.ts';
 import {
   auditLogQuerySchema,
   authLoginSchema,
@@ -40,6 +48,7 @@ import {
   parseOrThrow,
   renderRequestSchema,
   retentionRequestSchema,
+  screenshotRequestSchema,
   sitemapRequestSchema,
   trendsQuerySchema,
 } from './server/validation.ts';
@@ -219,6 +228,39 @@ app.post('/api/render', async (req, res) => {
   }
 });
 
+app.post('/api/screenshots', async (req, res) => {
+  try {
+    const session = await getSessionFromRequest(req);
+    const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
+    const rl = await enforceRateLimit(
+      'screenshots',
+      clientIp,
+      session ? `org:${session.orgId}` : 'anon',
+    );
+    res.setHeader('X-RateLimit-Limit', String(rl.limit));
+    res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
+
+    const parsed = parseOrThrow(
+      screenshotRequestSchema,
+      (req.body ?? {}) as Record<string, unknown>,
+    );
+    const result = await captureWebsiteScreenshots({
+      url: parsed.url,
+      viewports: parsed.viewports,
+      format: parsed.format,
+      includeGeminiSummary: parsed.includeGeminiSummary,
+    });
+    res.status(200).json(result);
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    if (statusCode === 429 && typeof body.retryAfterSeconds === 'number') {
+      res.setHeader('Retry-After', String(body.retryAfterSeconds));
+    }
+    console.error(`[POST /api/screenshots] ${statusCode}:`, body.error);
+    res.status(statusCode).json(body);
+  }
+});
+
 app.post('/api/plagiarism', async (req, res) => {
   try {
     const session = await getSessionFromRequest(req);
@@ -381,6 +423,91 @@ app.get('/api/extension/zip', async (req, res) => {
   } catch (err) {
     const { statusCode, body } = toHttpErrorResponse(err);
     console.error('[GET /api/extension/zip]', body.error);
+    res.status(statusCode).json(body);
+  }
+});
+
+// ---------------- Email Monitoring & Cron Endpoints ----------------
+
+app.post('/api/subscriptions', async (req, res) => {
+  try {
+    const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
+    const rl = await enforceRateLimit('auth', clientIp, 'subscribe');
+    res.setHeader('X-RateLimit-Limit', String(rl.limit));
+    res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
+
+    const result = await createOrRenewSubscription((req.body ?? {}) as Record<string, unknown>);
+    res.status(201).json(result);
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    if (statusCode === 429 && typeof body.retryAfterSeconds === 'number') {
+      res.setHeader('Retry-After', String(body.retryAfterSeconds));
+    }
+    console.error(`[POST /api/subscriptions] ${statusCode}:`, body.error);
+    res.status(statusCode).json(body);
+  }
+});
+
+app.post('/api/subscriptions/confirm', async (req, res) => {
+  try {
+    const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
+    await enforceRateLimit('auth', clientIp, 'subscribe-confirm');
+
+    const result = await confirmSubscriptionByToken((req.body ?? {}) as Record<string, unknown>);
+    res.status(200).json(result);
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    if (statusCode === 429 && typeof body.retryAfterSeconds === 'number') {
+      res.setHeader('Retry-After', String(body.retryAfterSeconds));
+    }
+    console.error(`[POST /api/subscriptions/confirm] ${statusCode}:`, body.error);
+    res.status(statusCode).json(body);
+  }
+});
+
+app.get('/api/subscriptions/unsubscribe', (req, res) => {
+  const token = typeof req.query.token === 'string' ? req.query.token : '';
+  const target = token
+    ? `/?view=subscribe&action=unsubscribe&token=${encodeURIComponent(token)}`
+    : '/?view=subscribe';
+  res.redirect(302, target);
+});
+
+app.post('/api/subscriptions/unsubscribe', async (req, res) => {
+  try {
+    const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
+    await enforceRateLimit('auth', clientIp, 'subscribe-unsub');
+
+    const queryToken = typeof req.query.token === 'string' ? req.query.token : undefined;
+    const payload = queryToken
+      ? { token: queryToken }
+      : ((req.body ?? {}) as Record<string, unknown>);
+    const result = await unsubscribeByToken(payload);
+    res.status(200).json(result);
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    if (statusCode === 429 && typeof body.retryAfterSeconds === 'number') {
+      res.setHeader('Retry-After', String(body.retryAfterSeconds));
+    }
+    console.error(`[POST /api/subscriptions/unsubscribe] ${statusCode}:`, body.error);
+    res.status(statusCode).json(body);
+  }
+});
+
+app.all('/api/cron/reports', async (req, res) => {
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    res.status(405).json({ error: 'Method not allowed. Use GET or POST /api/cron/reports.', code: 'METHOD_NOT_ALLOWED' });
+    return;
+  }
+  try {
+    assertValidCronSecret(req.headers.authorization);
+    const hopRaw = typeof req.query.hop === 'string' ? Number(req.query.hop) : 0;
+    const hop = Number.isFinite(hopRaw) && hopRaw >= 0 ? Math.floor(hopRaw) : 0;
+    const summary = await runScheduledReportsCron({ hop });
+    res.status(200).json(summary);
+  } catch (err) {
+    const { statusCode, body } = toHttpErrorResponse(err);
+    console.error(`[${req.method} /api/cron/reports] ${statusCode}:`, body.error);
     res.status(statusCode).json(body);
   }
 });

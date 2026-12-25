@@ -80,8 +80,9 @@ function normalizeAuditHistoryKey(rawUrl) {
 }
 
 // src/types/audit.ts
-var SCORING_VERSION = "2.0.0";
+var SCORING_VERSION = "2.1.0";
 function scoreToGrade(score) {
+  if (score === null || !Number.isFinite(score)) return "N/A";
   if (score >= 95) return "A+";
   if (score >= 90) return "A";
   if (score >= 86) return "A-";
@@ -391,6 +392,15 @@ function extractPageMetrics(html, fetchTimeMs = 0, statusCode, fallbackTitle = "
   });
   const links = $("a");
   const buttons = $("button");
+  const extraRoleButtons = $('[role="button"]').filter((_, el) => {
+    const tag = (el.tagName || "").toLowerCase();
+    return tag !== "button" && tag !== "a";
+  }).length;
+  const allVisibleFormFields = $("input, select, textarea").filter((_, el) => {
+    const type = ($(el).attr("type") || "").toLowerCase();
+    return type !== "hidden";
+  }).length;
+  const meaningfulElementCount = imageCount + links.length + buttons.length + extraRoleButtons + allVisibleFormFields;
   let emptyInteractiveCount = 0;
   const hasSvgAccessibleLabel = ($el) => {
     const svgAria = ($el.find("svg[aria-label]").attr("aria-label") || "").trim();
@@ -455,6 +465,7 @@ function extractPageMetrics(html, fetchTimeMs = 0, statusCode, fallbackTitle = "
     inputsMissingLabel,
     linkCount: links.length,
     buttonCount: buttons.length,
+    meaningfulElementCount,
     emptyInteractiveCount,
     hasSkipLink,
     ariaAttributeCount,
@@ -1056,7 +1067,7 @@ async function saveAuditRecord(record, orgId) {
         verdict_title: isFull ? safeRecord.verdictTitle : safeRecord.originality.verdict,
         executive_summary: isFull ? safeRecord.executiveSummary : safeRecord.originality.summary,
         originality_score: safeRecord.originality.originalityScore,
-        ai_probability: safeRecord.originality.aiProbability,
+        ai_probability: safeRecord.originality.aiProbability ?? null,
         originality_verdict: safeRecord.originality.verdict,
         report_json: safeRecord
       })
@@ -1240,7 +1251,7 @@ async function getTrendsForUrl(rawUrl, orgId, scoringVersion = SCORING_VERSION) 
     for (const pillarId of PILLAR_IDS) {
       const checks = audit.pillars[pillarId]?.checks ?? [];
       for (const c of checks) {
-        if (c.passed) continue;
+        if (c.passed || c.status === "not-applicable") continue;
         const key = `${pillarId}:${c.id}`;
         const existing = failureMap.get(key);
         if (existing) existing.failCount++;
@@ -2212,23 +2223,38 @@ function buildRenderingSpeedReport(metrics, extra, pageSpeed, rendered) {
 }
 function buildRenderingQualityReport(metrics, extra, pageSpeed, rendered) {
   const source = rendered ? "measured" : pageSpeed?.source === "pagespeed" ? "mixed" : "estimated";
-  const imgDimRatio = extra.totalImages > 0 ? extra.imagesWithDimensions / extra.totalImages : 1;
-  const srcsetRatio = extra.totalImages > 0 ? (extra.imagesWithSrcset + extra.pictureElements) / extra.totalImages : 1;
+  const tapThreshold = rendered?.tapTargetThresholdPx ?? 24;
+  const imgDimRatio = extra.totalImages > 0 ? extra.imagesWithDimensions / extra.totalImages : 0;
+  const srcsetRatio = extra.totalImages > 0 ? (extra.imagesWithSrcset + extra.pictureElements) / extra.totalImages : 0;
   const lazyRatio = extra.totalImages > 2 ? Math.min(1, metrics.imagesLazyLoaded / Math.max(1, extra.totalImages - 1)) : 1;
   const checks = [
-    {
+    extra.totalImages === 0 ? {
+      id: "rq-img-dimensions",
+      label: "Intrinsic Image Dimensions (Reflow Guard)",
+      status: "not-applicable",
+      value: "N/A",
+      target: "100% explicit width/height",
+      detail: "No <img> elements found on page (not applicable)."
+    } : {
       id: "rq-img-dimensions",
       label: "Intrinsic Image Dimensions (Reflow Guard)",
       status: imgDimRatio >= 0.9 ? "pass" : imgDimRatio >= 0.5 ? "warn" : "fail",
-      value: extra.totalImages > 0 ? `${extra.imagesWithDimensions}/${extra.totalImages} sized` : "No <img> tags",
+      value: `${extra.imagesWithDimensions}/${extra.totalImages} sized`,
       target: "100% explicit width/height",
       detail: "Reserves layout space before images download, preventing visual jumps."
     },
-    {
+    extra.totalImages === 0 ? {
       id: "rq-responsive-media",
       label: "Responsive / High-DPI Media (srcset / picture)",
-      status: extra.totalImages === 0 || srcsetRatio >= 0.6 ? "pass" : srcsetRatio >= 0.25 ? "warn" : "fail",
-      value: extra.totalImages > 0 ? `${extra.imagesWithSrcset} srcset \xB7 ${extra.pictureElements} <picture>` : "N/A",
+      status: "not-applicable",
+      value: "N/A",
+      target: "\u2265 60% responsive assets",
+      detail: "No <img> elements found on page (not applicable)."
+    } : {
+      id: "rq-responsive-media",
+      label: "Responsive / High-DPI Media (srcset / picture)",
+      status: srcsetRatio >= 0.6 ? "pass" : srcsetRatio >= 0.25 ? "warn" : "fail",
+      value: `${extra.imagesWithSrcset} srcset \xB7 ${extra.pictureElements} <picture>`,
       target: "\u2265 60% responsive assets",
       detail: "Delivers sharp images at Retina/HiDPI without sending oversized bytes to mobile."
     },
@@ -2240,7 +2266,14 @@ function buildRenderingQualityReport(metrics, extra, pageSpeed, rendered) {
       target: "width=device-width, initial-scale=1",
       detail: "Prevents zoomed-out desktop layout rendering on mobile viewports."
     },
-    {
+    metrics.headingCount === 0 ? {
+      id: "rq-typography",
+      label: "Typography Scale & Webfont Preloading",
+      status: "not-applicable",
+      value: "N/A",
+      target: "1 H1 \xB7 0 hierarchy skips",
+      detail: "No headings detected on page (not applicable)."
+    } : {
       id: "rq-typography",
       label: "Typography Scale & Webfont Preloading",
       status: metrics.h1Count === 1 && metrics.headingSkips === 0 ? "pass" : metrics.headingSkips <= 1 ? "warn" : "fail",
@@ -2256,13 +2289,27 @@ function buildRenderingQualityReport(metrics, extra, pageSpeed, rendered) {
       target: "\u2265 4.5:1 body \xB7 0 violations",
       detail: rendered ? `${rendered.paletteHexCount} distinct palette tones sampled across visible elements.` : "Use the Chrome extension to measure computed foreground/background contrast ratios."
     },
-    {
+    rendered ? rendered.totalTapTargets === 0 ? {
       id: "rq-tap-targets",
-      label: "Interactive Target Sizing",
-      status: rendered ? rendered.totalTapTargets === 0 || rendered.smallTapTargets / rendered.totalTapTargets <= 0.1 ? "pass" : rendered.smallTapTargets / rendered.totalTapTargets <= 0.25 ? "warn" : "fail" : "warn",
-      value: rendered ? `${rendered.smallTapTargets}/${rendered.totalTapTargets} under 40px` : "Needs extension capture",
-      target: "< 10% small targets",
-      detail: "Ensures crisp touch ergonomics without accidental mis-taps."
+      label: `Interactive Target Sizing (\u2265${tapThreshold}\xD7${tapThreshold} CSS px approx.)`,
+      status: "not-applicable",
+      value: "N/A",
+      target: `\u2265${tapThreshold}\xD7${tapThreshold} CSS px (SC 2.5.8 automated approx.)`,
+      detail: "No visible interactive tap targets found (not applicable). Automated approximation, not a full compliance result."
+    } : {
+      id: "rq-tap-targets",
+      label: `Interactive Target Sizing (\u2265${tapThreshold}\xD7${tapThreshold} CSS px approx.)`,
+      status: rendered.smallTapTargets / rendered.totalTapTargets <= 0.1 ? "pass" : rendered.smallTapTargets / rendered.totalTapTargets <= 0.25 ? "warn" : "fail",
+      value: `${rendered.smallTapTargets}/${rendered.totalTapTargets} under ${tapThreshold}px`,
+      target: `\u2265${tapThreshold}\xD7${tapThreshold} CSS px (SC 2.5.8 automated approx.)`,
+      detail: "Automated WCAG 2.2 AA SC 2.5.8 approximation with inline-text and 24px spacing exceptions \u2014 not a full compliance result."
+    } : {
+      id: "rq-tap-targets",
+      label: `Interactive Target Sizing (\u2265${tapThreshold}\xD7${tapThreshold} CSS px approx.)`,
+      status: "warn",
+      value: "Needs extension capture",
+      target: `\u2265${tapThreshold}\xD7${tapThreshold} CSS px (SC 2.5.8 automated approx.)`,
+      detail: "Automated approximation of WCAG 2.2 AA SC 2.5.8 requires rendered layout geometry."
     }
   ];
   let earned = 0;
@@ -2271,26 +2318,31 @@ function buildRenderingQualityReport(metrics, extra, pageSpeed, rendered) {
     total += weight;
     earned += weight * Math.max(0, Math.min(1, ratio));
   };
-  add(20, imgDimRatio);
-  add(15, extra.totalImages === 0 ? 1 : Math.max(0.3, srcsetRatio));
-  add(10, lazyRatio);
+  if (extra.totalImages > 0) {
+    add(20, imgDimRatio);
+    add(15, Math.max(0.3, srcsetRatio));
+    if (extra.totalImages > 2) {
+      add(10, lazyRatio);
+    }
+  }
   add(15, metrics.hasViewport ? 1 : 0);
-  add(15, metrics.h1Count === 1 ? metrics.headingSkips === 0 ? 1 : 0.7 : 0.4);
+  if (metrics.headingCount > 0) {
+    add(15, metrics.h1Count === 1 ? metrics.headingSkips === 0 ? 1 : 0.7 : 0.4);
+  }
   if (rendered) {
     add(
       15,
       rendered.lowContrastNodes === 0 ? 1 : rendered.lowContrastNodes <= 4 ? 0.65 : 0.25
     );
-    add(
-      10,
-      rendered.totalTapTargets > 0 ? 1 - rendered.smallTapTargets / rendered.totalTapTargets : 1
-    );
+    if (rendered.totalTapTargets > 0) {
+      add(10, 1 - rendered.smallTapTargets / rendered.totalTapTargets);
+    }
   } else {
     add(10, extra.cssCustomPropsCount >= 4 ? 0.85 : 0.65);
     add(15, extra.hasColorSchemeMeta ? 0.9 : 0.72);
   }
-  const score = clamp(earned / total * 100);
-  const summary = source === "measured" ? `Visual rendering quality scored ${score}/100 from computed styles, contrast sampling, image geometry, and tap-target measurements.` : `Structural rendering quality scored ${score}/100 from image dimensions, responsive media hints, typography hierarchy, and viewport tags. Capture via Chrome extension for computed contrast & palette scoring.`;
+  const score = total > 0 ? clamp(earned / total * 100) : 0;
+  const summary = source === "measured" ? `Visual rendering quality scored ${score}/100 from computed styles, contrast sampling, image geometry, and 24\xD724 CSS px tap-target approximations.` : `Structural rendering quality scored ${score}/100 from applicable image dimensions, responsive media hints, typography hierarchy, and viewport tags. Capture via Chrome extension for computed contrast & palette scoring.`;
   return {
     score,
     grade: scoreToGrade(score),
@@ -2474,6 +2526,9 @@ function unauthorized(message = "Authentication required. Please sign in to cont
 function forbidden(message = "You do not have permission to perform this action.", code = "FORBIDDEN") {
   return new AppHttpError(403, message, code);
 }
+function notFound(message = "The requested resource was not found.", code = "NOT_FOUND") {
+  return new AppHttpError(404, message, code);
+}
 function conflict(message, code = "CONFLICT") {
   return new AppHttpError(409, message, code);
 }
@@ -2547,7 +2602,8 @@ import { GoogleGenAI } from "@google/genai";
 import crypto2 from "node:crypto";
 
 // server/originality.ts
-var ORIGINALITY_DISCLAIMER = "Heuristic estimate \u2014 not proof of plagiarism or AI authorship. Non-native phrasing, technical documentation, and legal templates can trigger false positives. Always review highlighted passages in context.";
+var WRITING_STYLE_NOTE = "These describe writing style. They cannot tell who or what wrote the text.";
+var ORIGINALITY_DISCLAIMER = "These describe writing style. They cannot tell who or what wrote the text. Technical documentation, legal copy, and templated marketing pages can score differently; review highlighted passages and web matches in context.";
 function normalizeForMatch(input) {
   return input.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -2802,6 +2858,76 @@ async function searchWebForMatches(text, excludeUrl) {
   return { provider, matches: matches.slice(0, 8) };
 }
 
+// server/tapTargets.ts
+var TAP_TARGET_MIN_CSS_PX = 24;
+var TAP_TARGET_APPROXIMATION_NOTE = "Automated approximation of WCAG 2.2 AA (SC 2.5.8, 24\xD724 CSS px with inline text & spacing exceptions) \u2014 not a full compliance result.";
+function circleIntersectsRect(cx, cy, radius, rect) {
+  const closestX = Math.max(rect.left, Math.min(cx, rect.right));
+  const closestY = Math.max(rect.top, Math.min(cy, rect.bottom));
+  const dx = cx - closestX;
+  const dy = cy - closestY;
+  return dx * dx + dy * dy < radius * radius - 1e-6;
+}
+function circlesIntersect(ax, ay, bx, by, diameter) {
+  const dx = ax - bx;
+  const dy = ay - by;
+  return dx * dx + dy * dy < diameter * diameter - 1e-6;
+}
+function evaluateTapTargets(rawTargets, minSizePx = TAP_TARGET_MIN_CSS_PX) {
+  const targets = rawTargets.filter(
+    (t) => Number.isFinite(t.width) && Number.isFinite(t.height) && t.width > 0 && t.height > 0
+  );
+  const radius = minSizePx / 2;
+  const centers = targets.map((t) => ({
+    cx: Number.isFinite(t.left) && Number.isFinite(t.right) ? (t.left + t.right) / 2 : t.left + t.width / 2,
+    cy: Number.isFinite(t.top) && Number.isFinite(t.bottom) ? (t.top + t.bottom) / 2 : t.top + t.height / 2,
+    isUndersized: t.width < minSizePx || t.height < minSizePx,
+    normalized: {
+      ...t,
+      right: Number.isFinite(t.right) ? t.right : t.left + t.width,
+      bottom: Number.isFinite(t.bottom) ? t.bottom : t.top + t.height
+    }
+  }));
+  let smallTapTargets = 0;
+  let exemptInlineTapTargets = 0;
+  let exemptSpacingTapTargets = 0;
+  for (let i = 0; i < centers.length; i++) {
+    const cur = centers[i];
+    if (!cur.isUndersized) {
+      continue;
+    }
+    if (cur.normalized.isInlineInText) {
+      exemptInlineTapTargets += 1;
+      continue;
+    }
+    let hasClearance = true;
+    for (let j = 0; j < centers.length; j++) {
+      if (i === j) continue;
+      const other = centers[j];
+      if (circleIntersectsRect(cur.cx, cur.cy, radius, other.normalized)) {
+        hasClearance = false;
+        break;
+      }
+      if (other.isUndersized && !other.normalized.isInlineInText && circlesIntersect(cur.cx, cur.cy, other.cx, other.cy, minSizePx)) {
+        hasClearance = false;
+        break;
+      }
+    }
+    if (hasClearance) {
+      exemptSpacingTapTargets += 1;
+    } else {
+      smallTapTargets += 1;
+    }
+  }
+  return {
+    totalTapTargets: centers.length,
+    smallTapTargets,
+    exemptInlineTapTargets,
+    exemptSpacingTapTargets,
+    passingTapTargets: Math.max(0, centers.length - smallTapTargets)
+  };
+}
+
 // server/scoring.ts
 function clamp2(n, min = 0, max = 100) {
   if (!Number.isFinite(n)) return min;
@@ -2823,12 +2949,26 @@ function ratioCheck(params) {
     pointsEarned
   };
 }
+function notApplicableCheck(params) {
+  return {
+    id: params.id,
+    label: params.label,
+    weight: 0,
+    passed: false,
+    status: "not-applicable",
+    evidence: params.evidence,
+    pointsEarned: 0
+  };
+}
 function finalizePillar(id, name, shortName, checks, source, extraNote) {
-  const totalWeight = checks.reduce((sum, c) => sum + c.weight, 0);
-  const earned = checks.reduce((sum, c) => sum + c.pointsEarned, 0);
-  const score = totalWeight > 0 ? clamp2(earned / totalWeight * 100) : 0;
-  const breakdown = checks.map((c) => `${c.id}:${c.pointsEarned.toFixed(1)}/${c.weight}`).join(", ");
-  const calculationNote = `v${SCORING_VERSION} weighted rubric (${source}): sum(${earned.toFixed(1)}) / ${totalWeight} \xD7 100 = ${score}. Checks [${breakdown}].${extraNote ? ` ${extraNote}` : ""}`;
+  const applicable = checks.filter((c) => c.status !== "not-applicable");
+  const excluded = checks.filter((c) => c.status === "not-applicable");
+  const totalWeight = applicable.reduce((sum, c) => sum + c.weight, 0);
+  const earned = applicable.reduce((sum, c) => sum + c.pointsEarned, 0);
+  const score = totalWeight > 0 ? clamp2(earned / totalWeight * 100) : null;
+  const breakdown = applicable.map((c) => `${c.id}:${c.pointsEarned.toFixed(1)}/${c.weight}`).join(", ");
+  const excludedNote = excluded.length ? ` Excluded N/A [${excluded.map((c) => c.id).join(", ")}].` : "";
+  const calculationNote = score === null ? `v${SCORING_VERSION} weighted rubric (${source}): no applicable checks \u2014 pillar marked N/A.${excludedNote}${extraNote ? ` ${extraNote}` : ""}` : `v${SCORING_VERSION} weighted rubric (${source}): sum(${earned.toFixed(1)}) / ${totalWeight} \xD7 100 = ${score}. Checks [${breakdown}].${excludedNote}${extraNote ? ` ${extraNote}` : ""}`;
   return {
     id,
     name,
@@ -2851,16 +2991,27 @@ function scoreUiUx(m, rendered) {
       evidence: m.hasViewport ? 'Found <meta name="viewport">.' : 'Missing <meta name="viewport"> tag.'
     })
   );
-  const h1Ratio = m.h1Count === 1 ? 1 : m.h1Count > 1 ? 0.55 : 0;
-  checks.push(
-    ratioCheck({
-      id: "single-h1",
-      label: "Exactly one primary H1 heading",
-      weight: 20,
-      ratio: h1Ratio,
-      evidence: `Detected ${m.h1Count} H1 tag(s) across ${m.headingCount} total headings.`
-    })
-  );
+  if (m.headingCount === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: "single-h1",
+        label: "Exactly one primary H1 heading",
+        weight: 20,
+        evidence: "No heading elements found on page (not applicable)."
+      })
+    );
+  } else {
+    const h1Ratio = m.h1Count === 1 ? 1 : m.h1Count > 1 ? 0.55 : 0;
+    checks.push(
+      ratioCheck({
+        id: "single-h1",
+        label: "Exactly one primary H1 heading",
+        weight: 20,
+        ratio: h1Ratio,
+        evidence: `Detected ${m.h1Count} H1 tag(s) across ${m.headingCount} total headings.`
+      })
+    );
+  }
   const navLandmarks = ["header", "nav", "main", "footer"].filter(
     (tag) => m.landmarks.includes(tag)
   );
@@ -2873,17 +3024,28 @@ function scoreUiUx(m, rendered) {
       evidence: navLandmarks.length ? `Present landmarks: ${navLandmarks.join(", ")}.` : "No header/nav/main/footer landmarks found."
     })
   );
-  const interactiveTotal = Math.max(1, m.linkCount + m.buttonCount);
-  const emptyRatio = m.emptyInteractiveCount / interactiveTotal;
-  checks.push(
-    ratioCheck({
-      id: "labeled-controls",
-      label: "Links and buttons have clear labels",
-      weight: 20,
-      ratio: m.linkCount + m.buttonCount === 0 ? 0.7 : Math.max(0, 1 - emptyRatio * 2),
-      evidence: `${m.emptyInteractiveCount} unlabeled control(s) out of ${m.linkCount} links and ${m.buttonCount} buttons.`
-    })
-  );
+  if (m.linkCount + m.buttonCount === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: "labeled-controls",
+        label: "Links and buttons have clear labels",
+        weight: 20,
+        evidence: "No links or buttons detected on page (not applicable)."
+      })
+    );
+  } else {
+    const interactiveTotal = m.linkCount + m.buttonCount;
+    const emptyRatio = m.emptyInteractiveCount / interactiveTotal;
+    checks.push(
+      ratioCheck({
+        id: "labeled-controls",
+        label: "Links and buttons have clear labels",
+        weight: 20,
+        ratio: Math.max(0, 1 - emptyRatio * 2),
+        evidence: `${m.emptyInteractiveCount} unlabeled control(s) out of ${m.linkCount} links and ${m.buttonCount} buttons.`
+      })
+    );
+  }
   const wordRatio = m.wordCount >= 120 ? 1 : m.wordCount >= 40 ? 0.7 : m.wordCount >= 15 ? 0.4 : 0;
   checks.push(
     ratioCheck({
@@ -2894,15 +3056,42 @@ function scoreUiUx(m, rendered) {
       evidence: `${m.wordCount} visible word(s) extracted.`
     })
   );
-  if (rendered && rendered.totalTapTargets > 0) {
-    const validTargets = Math.max(0, rendered.totalTapTargets - rendered.smallTapTargets);
+  if (rendered) {
+    const threshold = rendered.tapTargetThresholdPx ?? TAP_TARGET_MIN_CSS_PX;
+    if (rendered.totalTapTargets === 0) {
+      checks.push(
+        notApplicableCheck({
+          id: "tap-targets",
+          label: `Interactive tap targets meet \u2265${threshold}\xD7${threshold} CSS px (automated approx.)`,
+          weight: 15,
+          evidence: `No visible interactive tap targets detected (not applicable). ${TAP_TARGET_APPROXIMATION_NOTE}`
+        })
+      );
+    } else {
+      const validTargets = Math.max(0, rendered.totalTapTargets - rendered.smallTapTargets);
+      const inlineEx = rendered.exemptInlineTapTargets ?? 0;
+      const spacingEx = rendered.exemptSpacingTapTargets ?? 0;
+      const exemptParts = [];
+      if (inlineEx > 0) exemptParts.push(`${inlineEx} inline text`);
+      if (spacingEx > 0) exemptParts.push(`${spacingEx} spaced \u2265${threshold}px`);
+      const exemptText = exemptParts.length ? ` (exempted under SC 2.5.8: ${exemptParts.join(", ")})` : "";
+      checks.push(
+        ratioCheck({
+          id: "tap-targets",
+          label: `Interactive tap targets meet \u2265${threshold}\xD7${threshold} CSS px (automated approx.)`,
+          weight: 15,
+          ratio: validTargets / rendered.totalTapTargets,
+          evidence: `${rendered.smallTapTargets} of ${rendered.totalTapTargets} measured tap targets were under ${threshold}\xD7${threshold} CSS px without an inline/spacing exception${exemptText}. ${TAP_TARGET_APPROXIMATION_NOTE}`
+        })
+      );
+    }
+  } else if (m.linkCount + m.buttonCount === 0) {
     checks.push(
-      ratioCheck({
-        id: "tap-targets",
-        label: "Interactive tap targets meet \u226540px touch guidance",
+      notApplicableCheck({
+        id: "skip-link",
+        label: "Keyboard skip navigation link available",
         weight: 15,
-        ratio: validTargets / rendered.totalTapTargets,
-        evidence: `${rendered.smallTapTargets} of ${rendered.totalTapTargets} measured tap targets were undersized (<40\xD740px).`
+        evidence: "No interactive links or buttons present to test skip navigation (not applicable)."
       })
     );
   } else {
@@ -2912,7 +3101,7 @@ function scoreUiUx(m, rendered) {
         label: "Keyboard skip navigation link available",
         weight: 15,
         ratio: m.hasSkipLink ? 1 : m.landmarks.includes("main") ? 0.65 : 0.25,
-        evidence: m.hasSkipLink ? "Skip-to-content link present." : "No skip link detected (extension also measures actual tap target sizes)."
+        evidence: m.hasSkipLink ? "Skip-to-content link present." : "No skip link detected (extension/rendered scan also checks 24\xD724 CSS px tap targets)."
       })
     );
   }
@@ -2922,7 +3111,7 @@ function scoreUiUx(m, rendered) {
     "UI/UX",
     checks,
     rendered ? "measured" : "mixed",
-    rendered ? "Includes rendered tap-target geometry." : "Estimated without rendered tap-target geometry."
+    rendered ? "Includes automated 24\xD724 CSS px tap-target approximation (WCAG 2.2 AA SC 2.5.8)." : "Estimated without rendered tap-target geometry."
   );
 }
 function scorePracticality(m) {
@@ -2977,84 +3166,160 @@ function scorePracticality(m) {
       evidence: `Found ${m.buttonCount} button(s) and ${m.linkCount} link(s).`
     })
   );
-  const formRatio = m.formInputs === 0 ? 1 : Math.max(0, 1 - m.inputsMissingLabel / m.formInputs);
-  checks.push(
-    ratioCheck({
-      id: "form-usability",
-      label: "Form fields properly labeled for users",
-      weight: 10,
-      ratio: formRatio,
-      evidence: m.formInputs === 0 ? "No text/select form inputs present (full credit)." : `${m.formInputs - m.inputsMissingLabel}/${m.formInputs} form input(s) have labels.`
-    })
-  );
+  if (m.formInputs === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: "form-usability",
+        label: "Form fields properly labeled for users",
+        weight: 10,
+        evidence: "No text/select form inputs present (not applicable)."
+      })
+    );
+  } else {
+    checks.push(
+      ratioCheck({
+        id: "form-usability",
+        label: "Form fields properly labeled for users",
+        weight: 10,
+        ratio: Math.max(0, 1 - m.inputsMissingLabel / m.formInputs),
+        evidence: `${m.formInputs - m.inputsMissingLabel}/${m.formInputs} form input(s) have labels.`
+      })
+    );
+  }
   return finalizePillar("practicality", "Practicality", "Practicality", checks, "measured");
 }
 function scoreAesthetics(m, rendered) {
   const checks = [];
-  const skipRatio = m.headingSkips === 0 ? 1 : m.headingSkips === 1 ? 0.6 : Math.max(0, 1 - m.headingSkips * 0.3);
-  checks.push(
-    ratioCheck({
-      id: "heading-hierarchy",
-      label: "Sequential heading hierarchy without level skips",
-      weight: 20,
-      ratio: skipRatio,
-      evidence: `${m.headingSkips} skipped heading level jump(s) across ${m.headingCount} headings.`
-    })
-  );
-  const depthRatio = m.maxDomDepth <= 16 ? 1 : m.maxDomDepth <= 24 ? 0.72 : m.maxDomDepth <= 34 ? 0.45 : 0.2;
-  checks.push(
-    ratioCheck({
-      id: "dom-nesting",
-      label: "Restrained DOM nesting depth (\u226416 levels ideal)",
-      weight: 15,
-      ratio: depthRatio,
-      evidence: `Maximum DOM nesting depth is ${m.maxDomDepth} levels.`
-    })
-  );
+  if (m.headingCount === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: "heading-hierarchy",
+        label: "Sequential heading hierarchy without level skips",
+        weight: 20,
+        evidence: "No heading elements found on page (not applicable)."
+      })
+    );
+  } else {
+    const skipRatio = m.headingSkips === 0 ? 1 : m.headingSkips === 1 ? 0.6 : Math.max(0, 1 - m.headingSkips * 0.3);
+    checks.push(
+      ratioCheck({
+        id: "heading-hierarchy",
+        label: "Sequential heading hierarchy without level skips",
+        weight: 20,
+        ratio: skipRatio,
+        evidence: `${m.headingSkips} skipped heading level jump(s) across ${m.headingCount} headings.`
+      })
+    );
+  }
+  if (m.maxDomDepth <= 0) {
+    checks.push(
+      notApplicableCheck({
+        id: "dom-nesting",
+        label: "Restrained DOM nesting depth (\u226416 levels ideal)",
+        weight: 15,
+        evidence: "No DOM element hierarchy detected (not applicable)."
+      })
+    );
+  } else {
+    const depthRatio = m.maxDomDepth <= 16 ? 1 : m.maxDomDepth <= 24 ? 0.72 : m.maxDomDepth <= 34 ? 0.45 : 0.2;
+    checks.push(
+      ratioCheck({
+        id: "dom-nesting",
+        label: "Restrained DOM nesting depth (\u226416 levels ideal)",
+        weight: 15,
+        ratio: depthRatio,
+        evidence: `Maximum DOM nesting depth is ${m.maxDomDepth} levels.`
+      })
+    );
+  }
   if (rendered) {
     const fontCount = rendered.fontFamilies.length;
-    const fontRatio = fontCount >= 1 && fontCount <= 3 ? 1 : fontCount === 4 ? 0.65 : fontCount === 0 ? 0.5 : 0.3;
-    checks.push(
-      ratioCheck({
-        id: "font-discipline",
-        label: "Restrained font pairing (1\u20133 families)",
-        weight: 20,
-        ratio: fontRatio,
-        evidence: `${fontCount} computed font family/families detected: ${rendered.fontFamilies.slice(0, 4).join(", ") || "none"}.`
-      })
-    );
-    const paletteRatio = rendered.paletteHexCount >= 2 && rendered.paletteHexCount <= 10 ? 1 : rendered.paletteHexCount <= 14 ? 0.7 : 0.35;
-    checks.push(
-      ratioCheck({
-        id: "color-palette",
-        label: "Cohesive colour palette count (\u226410 distinct tones)",
-        weight: 15,
-        ratio: paletteRatio,
-        evidence: `${rendered.paletteHexCount} distinct colour values sampled from rendered elements.`
-      })
-    );
-    const gridRatio = rendered.spacingOnGridRatio ?? 0.65;
-    checks.push(
-      ratioCheck({
-        id: "spacing-consistency",
-        label: "Consistent 4px/8px spacing rhythm",
-        weight: 15,
-        ratio: gridRatio,
-        evidence: `${Math.round(gridRatio * 100)}% of sampled spacing values align to a 4px rhythm.`
-      })
-    );
-    const bodySize = rendered.bodyFontSizePx ?? 16;
-    const sizeOk = bodySize >= 14 && bodySize <= 20 ? 1 : bodySize >= 12 ? 0.65 : 0.3;
-    const contrastPenalty = Math.min(0.7, rendered.lowContrastNodes * 0.1);
-    checks.push(
-      ratioCheck({
-        id: "type-legibility-contrast",
-        label: "Readable body font size & computed text contrast",
-        weight: 15,
-        ratio: Math.max(0, sizeOk - contrastPenalty),
-        evidence: `Body size ${bodySize}px; ${rendered.lowContrastNodes} low-contrast text node(s) detected${rendered.minContrastRatio ? ` (min ${rendered.minContrastRatio}:1)` : ""}.`
-      })
-    );
+    if (fontCount === 0) {
+      checks.push(
+        notApplicableCheck({
+          id: "font-discipline",
+          label: "Restrained font pairing (1\u20133 families)",
+          weight: 20,
+          evidence: "No computed font families sampled (not applicable)."
+        })
+      );
+    } else {
+      const fontRatio = fontCount >= 1 && fontCount <= 3 ? 1 : fontCount === 4 ? 0.65 : 0.3;
+      checks.push(
+        ratioCheck({
+          id: "font-discipline",
+          label: "Restrained font pairing (1\u20133 families)",
+          weight: 20,
+          ratio: fontRatio,
+          evidence: `${fontCount} computed font family/families detected: ${rendered.fontFamilies.slice(0, 4).join(", ")}.`
+        })
+      );
+    }
+    if (rendered.paletteHexCount === 0) {
+      checks.push(
+        notApplicableCheck({
+          id: "color-palette",
+          label: "Cohesive colour palette count (\u226410 distinct tones)",
+          weight: 15,
+          evidence: "No visible colour palette values sampled (not applicable)."
+        })
+      );
+    } else {
+      const paletteRatio = rendered.paletteHexCount >= 2 && rendered.paletteHexCount <= 10 ? 1 : rendered.paletteHexCount <= 14 ? 0.7 : 0.35;
+      checks.push(
+        ratioCheck({
+          id: "color-palette",
+          label: "Cohesive colour palette count (\u226410 distinct tones)",
+          weight: 15,
+          ratio: paletteRatio,
+          evidence: `${rendered.paletteHexCount} distinct colour values sampled from rendered elements.`
+        })
+      );
+    }
+    if (rendered.spacingValuesPx.length === 0 && typeof rendered.spacingOnGridRatio !== "number") {
+      checks.push(
+        notApplicableCheck({
+          id: "spacing-consistency",
+          label: "Consistent 4px/8px spacing rhythm",
+          weight: 15,
+          evidence: "No computed element spacing values sampled (not applicable)."
+        })
+      );
+    } else {
+      const gridRatio = rendered.spacingOnGridRatio ?? 0.65;
+      checks.push(
+        ratioCheck({
+          id: "spacing-consistency",
+          label: "Consistent 4px/8px spacing rhythm",
+          weight: 15,
+          ratio: gridRatio,
+          evidence: `${Math.round(gridRatio * 100)}% of sampled spacing values align to a 4px rhythm.`
+        })
+      );
+    }
+    if (rendered.bodyFontSizePx == null && rendered.fontFamilies.length === 0 && rendered.lowContrastNodes === 0) {
+      checks.push(
+        notApplicableCheck({
+          id: "type-legibility-contrast",
+          label: "Readable body font size & computed text contrast",
+          weight: 15,
+          evidence: "No rendered body text nodes sampled (not applicable)."
+        })
+      );
+    } else {
+      const bodySize = rendered.bodyFontSizePx ?? 16;
+      const sizeOk = bodySize >= 14 && bodySize <= 20 ? 1 : bodySize >= 12 ? 0.65 : 0.3;
+      const contrastPenalty = Math.min(0.7, rendered.lowContrastNodes * 0.1);
+      checks.push(
+        ratioCheck({
+          id: "type-legibility-contrast",
+          label: "Readable body font size & computed text contrast",
+          weight: 15,
+          ratio: Math.max(0, sizeOk - contrastPenalty),
+          evidence: `Body size ${bodySize}px; ${rendered.lowContrastNodes} low-contrast text node(s) detected${rendered.minContrastRatio ? ` (min ${rendered.minContrastRatio}:1)` : ""}.`
+        })
+      );
+    }
     return finalizePillar(
       "aesthetics",
       "Aesthetics",
@@ -3082,15 +3347,26 @@ function scoreAesthetics(m, rendered) {
       evidence: `${m.imageCount} image element(s) and ${m.wordCount} word(s).`
     })
   );
-  checks.push(
-    ratioCheck({
-      id: "template-cliche-check",
-      label: "Copy avoids repetitive template clich\xE9 density",
-      weight: 20,
-      ratio: m.clicheHits.length === 0 ? 1 : m.clicheHits.length <= 2 ? 0.65 : 0.25,
-      evidence: m.clicheHits.length ? `${m.clicheHits.length} template clich\xE9 phrase(s): ${m.clicheHits.slice(0, 4).join(", ")}.` : "No template clich\xE9 phrases matched."
-    })
-  );
+  if (m.wordCount < 30) {
+    checks.push(
+      notApplicableCheck({
+        id: "template-cliche-check",
+        label: "Copy avoids repetitive stock phrase density",
+        weight: 20,
+        evidence: `Only ${m.wordCount} visible word(s) present (under 30 words \u2014 not applicable).`
+      })
+    );
+  } else {
+    checks.push(
+      ratioCheck({
+        id: "template-cliche-check",
+        label: "Copy avoids repetitive stock phrase density",
+        weight: 20,
+        ratio: m.clicheHits.length === 0 ? 1 : m.clicheHits.length <= 2 ? 0.65 : 0.25,
+        evidence: m.clicheHits.length ? `${m.clicheHits.length} stock phrase(s): ${m.clicheHits.slice(0, 4).join(", ")}.` : "No stock template phrases matched."
+      })
+    );
+  }
   return finalizePillar(
     "aesthetics",
     "Aesthetics",
@@ -3191,15 +3467,26 @@ function scorePerformance(m, pageSpeed) {
       evidence: `${m.externalScripts} external script(s) (${m.scriptCount} total <script> tags).`
     })
   );
-  checks.push(
-    ratioCheck({
-      id: "est-lazy-images",
-      label: "Image lazy-loading coverage (estimated)",
-      weight: 15,
-      ratio: m.imageCount <= 2 ? 1 : Math.min(1, m.imagesLazyLoaded / Math.max(1, m.imageCount - 1)),
-      evidence: m.imageCount <= 2 ? `${m.imageCount} image tag(s) present (hero images should load eagerly).` : `${m.imagesLazyLoaded}/${m.imageCount} images use loading="lazy" (first image kept eager for LCP).`
-    })
-  );
+  if (m.imageCount === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: "est-lazy-images",
+        label: "Image lazy-loading coverage (estimated)",
+        weight: 15,
+        evidence: "No <img> elements found (not applicable)."
+      })
+    );
+  } else {
+    checks.push(
+      ratioCheck({
+        id: "est-lazy-images",
+        label: "Image lazy-loading coverage (estimated)",
+        weight: 15,
+        ratio: m.imageCount <= 2 ? 1 : Math.min(1, m.imagesLazyLoaded / Math.max(1, m.imageCount - 1)),
+        evidence: m.imageCount <= 2 ? `${m.imageCount} image tag(s) present (hero images should load eagerly).` : `${m.imagesLazyLoaded}/${m.imageCount} images use loading="lazy" (first image kept eager for LCP).`
+      })
+    );
+  }
   checks.push(
     ratioCheck({
       id: "est-ttfb",
@@ -3229,26 +3516,46 @@ function scoreAccessibility(m, axeViolations, rendered) {
       evidence: m.lang ? `html lang="${m.lang}".` : "Missing lang attribute on <html>."
     })
   );
-  const altRatio = m.imageCount === 0 ? 1 : Math.max(0, 1 - m.imagesMissingAlt / m.imageCount);
-  checks.push(
-    ratioCheck({
-      id: "image-alt",
-      label: "Images provide alt attributes",
-      weight: 20,
-      ratio: altRatio,
-      evidence: m.imageCount === 0 ? "No <img> elements found." : `${m.imageCount - m.imagesMissingAlt}/${m.imageCount} images include an alt attribute.`
-    })
-  );
-  const labelRatio = m.formInputs === 0 ? 1 : Math.max(0, 1 - m.inputsMissingLabel / m.formInputs);
-  checks.push(
-    ratioCheck({
-      id: "input-labels",
-      label: "Form controls have associated labels",
-      weight: 15,
-      ratio: labelRatio,
-      evidence: m.formInputs === 0 ? "No form controls detected." : `${m.formInputs - m.inputsMissingLabel}/${m.formInputs} form controls labeled.`
-    })
-  );
+  if (m.imageCount === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: "image-alt",
+        label: "Images provide alt attributes",
+        weight: 20,
+        evidence: "No <img> elements found (not applicable)."
+      })
+    );
+  } else {
+    checks.push(
+      ratioCheck({
+        id: "image-alt",
+        label: "Images provide alt attributes",
+        weight: 20,
+        ratio: Math.max(0, 1 - m.imagesMissingAlt / m.imageCount),
+        evidence: `${m.imageCount - m.imagesMissingAlt}/${m.imageCount} images include an alt attribute.`
+      })
+    );
+  }
+  if (m.formInputs === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: "input-labels",
+        label: "Form controls have associated labels",
+        weight: 15,
+        evidence: "No form controls detected (not applicable)."
+      })
+    );
+  } else {
+    checks.push(
+      ratioCheck({
+        id: "input-labels",
+        label: "Form controls have associated labels",
+        weight: 15,
+        ratio: Math.max(0, 1 - m.inputsMissingLabel / m.formInputs),
+        evidence: `${m.formInputs - m.inputsMissingLabel}/${m.formInputs} form controls labeled.`
+      })
+    );
+  }
   const hasAxe = Array.isArray(axeViolations);
   if (hasAxe) {
     const impactPenalty = {
@@ -3272,16 +3579,27 @@ function scoreAccessibility(m, axeViolations, rendered) {
       })
     );
   } else {
-    const skipRatio = m.headingSkips === 0 ? 1 : Math.max(0, 1 - m.headingSkips * 0.35);
-    checks.push(
-      ratioCheck({
-        id: "a11y-heading-order",
-        label: "Sequential heading order",
-        weight: 20,
-        ratio: skipRatio,
-        evidence: `${m.headingSkips} heading level skip(s).`
-      })
-    );
+    if (m.headingCount === 0) {
+      checks.push(
+        notApplicableCheck({
+          id: "a11y-heading-order",
+          label: "Sequential heading order",
+          weight: 20,
+          evidence: "No headings detected (not applicable)."
+        })
+      );
+    } else {
+      const skipRatio = m.headingSkips === 0 ? 1 : Math.max(0, 1 - m.headingSkips * 0.35);
+      checks.push(
+        ratioCheck({
+          id: "a11y-heading-order",
+          label: "Sequential heading order",
+          weight: 20,
+          ratio: skipRatio,
+          evidence: `${m.headingSkips} heading level skip(s).`
+        })
+      );
+    }
     checks.push(
       ratioCheck({
         id: "a11y-aria-landmarks",
@@ -3303,9 +3621,18 @@ function scoreAccessibility(m, axeViolations, rendered) {
         evidence: `${rendered.lowContrastNodes} element(s) fell below WCAG contrast guidance${rendered.minContrastRatio ? ` (lowest ${rendered.minContrastRatio}:1)` : ""}.`
       })
     );
+  } else if (m.linkCount + m.buttonCount === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: "interactive-names",
+        label: "Interactive elements expose accessible names",
+        weight: 15,
+        evidence: "No links or buttons detected on page (not applicable)."
+      })
+    );
   } else {
-    const interactiveTotal = Math.max(1, m.linkCount + m.buttonCount);
-    const labelOkRatio = m.linkCount + m.buttonCount === 0 ? 0.8 : Math.max(0, 1 - m.emptyInteractiveCount / interactiveTotal * 2.5);
+    const interactiveTotal = m.linkCount + m.buttonCount;
+    const labelOkRatio = Math.max(0, 1 - m.emptyInteractiveCount / interactiveTotal * 2.5);
     checks.push(
       ratioCheck({
         id: "interactive-names",
@@ -3334,8 +3661,8 @@ function computeDeterministicOriginalityScore(params) {
     repeatedPhraseCount,
     maxWebSimilarityPct = 0
   } = params;
-  if (wordCount === 0) {
-    return { originalityScore: 50, aiProbability: 50 };
+  if (wordCount < 30) {
+    return { originalityScore: null };
   }
   let score = 88;
   if (burstinessRatio < 30) score -= 18;
@@ -3350,8 +3677,7 @@ function computeDeterministicOriginalityScore(params) {
   else if (maxWebSimilarityPct >= 45) score -= 22;
   else if (maxWebSimilarityPct >= 25) score -= 10;
   const originalityScore = clamp2(score, 5, 99);
-  const aiProbability = clamp2(100 - originalityScore, 1, 95);
-  return { originalityScore, aiProbability };
+  return { originalityScore };
 }
 function computeAllDeterministicScores(params) {
   const { metrics, pageSpeed, axeViolations, renderedMetrics, maxWebSimilarityPct } = params;
@@ -3360,10 +3686,13 @@ function computeAllDeterministicScores(params) {
   const aesthetics = scoreAesthetics(metrics, renderedMetrics);
   const performance = scorePerformance(metrics, pageSpeed);
   const accessibility = scoreAccessibility(metrics, axeViolations, renderedMetrics);
-  const overallScore = clamp2(
-    (uiux.score + practicality.score + aesthetics.score + performance.score + accessibility.score) / 5
+  const applicablePillars = [uiux, practicality, aesthetics, performance, accessibility].filter(
+    (p) => typeof p.score === "number"
   );
-  const { originalityScore, aiProbability } = computeDeterministicOriginalityScore({
+  const overallScore = applicablePillars.length > 0 ? clamp2(
+    applicablePillars.reduce((sum, p) => sum + p.score, 0) / applicablePillars.length
+  ) : null;
+  const { originalityScore } = computeDeterministicOriginalityScore({
     wordCount: metrics.wordCount,
     burstinessRatio: metrics.burstinessRatio,
     mattrLexicalDiversity: metrics.lexicalDiversity,
@@ -3382,8 +3711,7 @@ function computeAllDeterministicScores(params) {
       performance,
       accessibility
     },
-    originalityScore,
-    aiProbability
+    originalityScore
   };
 }
 
@@ -3534,10 +3862,50 @@ function extractFallbackSentences(sourceText, clicheHits, maxCount = 6, preferre
       text: sentence,
       flag: matchedCliche ? "ai-pattern" : isShortUi ? "generic" : "original",
       certainty: matchedCliche ? "medium" : "low",
-      reason: matchedCliche ? `Contains common template phrase "${matchedCliche}".` : isShortUi ? "Short headline or navigation excerpt sampled verbatim from page copy." : "Sentence rhythm and phrasing sampled verbatim from page copy.",
+      reason: matchedCliche ? `Contains stock phrase "${matchedCliche}".` : isShortUi ? "Short headline or navigation excerpt sampled verbatim from page copy." : "Sentence rhythm and phrasing sampled verbatim from page copy.",
       rewrite: matchedCliche ? "Replace stock phrasing with specific, concrete product or domain details." : "Keep concrete domain details clear and specific to the subject."
     };
   });
+}
+function buildWritingStyleSignals(params) {
+  const {
+    wordCount,
+    burstinessRatio,
+    lexicalDiversity,
+    clicheHits,
+    repeatedPhrases,
+    webMatches,
+    searchProvider = "none"
+  } = params;
+  const maxWebSimilarityPct = webMatches.reduce((max, m) => Math.max(max, m.similarityPct), 0);
+  const shortNote = wordCount < 30;
+  return [
+    {
+      label: "Sentence variety",
+      value: shortNote ? "Insufficient text" : `${burstinessRatio}/100`,
+      interpretation: shortNote ? `Only ${wordCount} words provided; at least 30 words are needed for cadence measurement.` : burstinessRatio >= 55 ? "Varied sentence lengths and cadence across passages." : "More uniform sentence lengths across passages."
+    },
+    {
+      label: "Vocabulary variety",
+      value: shortNote ? "Insufficient text" : `${lexicalDiversity}% (MATTR-100)`,
+      interpretation: shortNote ? "Vocabulary diversity requires at least 30 words to sample." : lexicalDiversity >= 58 ? "Healthy vocabulary variety across 100-word sliding windows." : "Higher word repetition across sliding windows."
+    },
+    {
+      label: "Stock phrases",
+      value: `${clicheHits.length}`,
+      interpretation: clicheHits.length === 0 ? "No overused stock phrases matched." : `Matched stock phrasing: ${clicheHits.slice(0, 3).join(", ")}.`
+    },
+    {
+      label: "Repeated phrases",
+      value: `${repeatedPhrases.length}`,
+      interpretation: repeatedPhrases.length === 0 ? "No recurring 3-word phrases detected." : `Repeated 3-grams: ${repeatedPhrases.slice(0, 3).join(", ")}.`
+    },
+    {
+      label: "Web overlap",
+      value: searchProvider === "none" ? webMatches.length ? `${maxWebSimilarityPct}% max` : "Unchecked" : webMatches.length ? `${maxWebSimilarityPct}% max` : "0 matches",
+      interpretation: searchProvider === "none" && webMatches.length === 0 ? "Configure SEARCH_API_KEY to enable live web overlap checks." : webMatches.length ? `${webMatches.length} external page(s) shared overlapping wording.` : "No high-overlap external web pages found for sampled passages."
+    }
+  ];
 }
 function buildDeterministicFallbackAuditCommentary(scoreBundle, metrics) {
   const pillarIds = [
@@ -3551,9 +3919,10 @@ function buildDeterministicFallbackAuditCommentary(scoreBundle, metrics) {
   const quickWins = [];
   for (const id of pillarIds) {
     const det = scoreBundle.pillars[id];
-    const findings = det.checks.slice(0, 4).map((c) => {
-      const fix = c.status === "pass" ? "Keep this check in place as the page evolves." : `Improve ${c.label.toLowerCase()} based on the measured evidence.`;
-      if (c.status !== "pass" && quickWins.length < 5) {
+    const applicableCount = det.checks.filter((c) => c.status !== "not-applicable").length;
+    const findings = det.checks.slice(0, 5).map((c) => {
+      const fix = c.status === "not-applicable" ? "No action needed \u2014 no matching elements on this page." : c.status === "pass" ? "Keep this check in place as the page evolves." : `Improve ${c.label.toLowerCase()} based on the measured evidence.`;
+      if ((c.status === "warn" || c.status === "fail") && quickWins.length < 5) {
         quickWins.push(`${det.shortName}: ${c.label} (${c.evidence})`);
       }
       return {
@@ -3564,12 +3933,12 @@ function buildDeterministicFallbackAuditCommentary(scoreBundle, metrics) {
       };
     });
     pillars[id] = {
-      summary: `${det.name} scored ${det.score}/100 (${det.grade}) based on ${det.checks.length} measured rubric checks.`,
+      summary: det.score === null ? `${det.name} is marked N/A because no checks in this pillar applied to this page.` : `${det.name} scored ${det.score}/100 (${det.grade}) based on ${applicableCount} applicable rubric check(s).`,
       findings
     };
   }
   if (quickWins.length === 0) {
-    quickWins.push("All primary deterministic checks passed \u2014 maintain performance budgets over time.");
+    quickWins.push("All applicable deterministic checks passed \u2014 maintain performance budgets over time.");
   }
   const fallbackSentences = extractFallbackSentences(
     metrics.extractedText,
@@ -3577,18 +3946,18 @@ function buildDeterministicFallbackAuditCommentary(scoreBundle, metrics) {
     6
   );
   return {
-    verdictTitle: scoreBundle.overallScore >= 85 ? "Strong technical baseline across core checks" : scoreBundle.overallScore >= 65 ? "Solid foundation with targeted fixes available" : "High-impact technical & UX fixes recommended",
-    executiveSummary: `Overall deterministic score is ${scoreBundle.overallScore}/100 (${scoreBundle.overallGrade}) across ${metrics.wordCount} words and ${metrics.domNodes} DOM nodes.`,
+    verdictTitle: scoreBundle.overallScore === null ? "No applicable rubric checks could be scored" : scoreBundle.overallScore >= 85 ? "Strong technical baseline across core checks" : scoreBundle.overallScore >= 65 ? "Solid foundation with targeted fixes available" : "High-impact technical & UX fixes recommended",
+    executiveSummary: scoreBundle.overallScore === null ? `All core rubric checks were marked Not Applicable (N/A) for this page (${metrics.wordCount} words, ${metrics.domNodes} DOM nodes).` : `Overall deterministic score is ${scoreBundle.overallScore}/100 (${scoreBundle.overallGrade}) across ${metrics.wordCount} words and ${metrics.domNodes} DOM nodes.`,
     quickWins,
     pillars,
     originality: {
-      summary: "Originality estimated deterministically from sentence burstiness, MATTR-100 lexical diversity, and clich\xE9 patterns.",
+      summary: scoreBundle.originalityScore === null ? `Too little visible text (${metrics.wordCount} words; minimum 30 words needed) to compute writing style signals.` : "Writing style signals computed deterministically from sentence variety, vocabulary variety, stock phrases, repeated phrases, and web overlap.",
       sentences: fallbackSentences
     }
   };
 }
 function buildDeterministicFallbackPlagiarismCommentary(params) {
-  const { originalityScore, verdict, stats, webMatches, sourceText } = params;
+  const { originalityScore, verdict, stats, webMatches, sourceText, searchProvider } = params;
   const sentences = extractFallbackSentences(
     sourceText || stats.sentences.join(" "),
     stats.clicheHits,
@@ -3596,24 +3965,16 @@ function buildDeterministicFallbackPlagiarismCommentary(params) {
     stats.sentences
   );
   return {
-    summary: `Deterministic originality heuristic scored ${originalityScore}% (${verdict}) across ${stats.wordCount} words.`,
-    signals: [
-      {
-        label: "Sentence Burstiness",
-        value: `${stats.burstinessRatio}/100`,
-        interpretation: stats.burstinessRatio >= 55 ? "Varied sentence length rhythm consistent with natural writing." : "More uniform sentence cadence observed across passages."
-      },
-      {
-        label: "Lexical Diversity (MATTR-100)",
-        value: `${stats.lexicalDiversity}%`,
-        interpretation: stats.lexicalDiversity >= 58 ? "Healthy vocabulary variety across 100-word sliding windows." : "Higher vocabulary repetition detected across sliding windows."
-      },
-      {
-        label: "Clich\xE9 & Overlap Signals",
-        value: `${stats.clicheHits.length} clich\xE9s \xB7 ${webMatches.length} web matches`,
-        interpretation: stats.clicheHits.length === 0 && webMatches.length === 0 ? "No stock AI clich\xE9s or high-overlap web passages matched." : "Review flagged clich\xE9s or external web matches in context."
-      }
-    ],
+    summary: originalityScore === null ? `Text has ${stats.wordCount} words (minimum 30 required for a writing style score). ${WRITING_STYLE_NOTE}` : `Writing style signals scored ${originalityScore}/100 (${verdict}) across ${stats.wordCount} words. ${WRITING_STYLE_NOTE}`,
+    signals: buildWritingStyleSignals({
+      wordCount: stats.wordCount,
+      burstinessRatio: stats.burstinessRatio,
+      lexicalDiversity: stats.lexicalDiversity,
+      clicheHits: stats.clicheHits,
+      repeatedPhrases: stats.repeatedPhrases,
+      webMatches,
+      searchProvider
+    }),
     sentences
   };
 }
@@ -3623,11 +3984,12 @@ function certaintyToDeterministicConfidence(value) {
   return 65;
 }
 function verdictFromOriginalityScore(score, clicheCount) {
-  if (clicheCount >= 4 && score < 65) return "Possible Template-Heavy";
-  if (score >= 82) return "Likely Human";
-  if (score >= 66) return "Possible Light Assistance";
-  if (score >= 46) return "Possible AI-Assisted";
-  return "Likely AI-Generated";
+  if (score === null) return "Insufficient Text";
+  if (clicheCount >= 4 && score < 65) return "Formulaic or Overlapping Style";
+  if (score >= 82) return "Distinctive & Low Overlap";
+  if (score >= 66) return "Varied Writing Style";
+  if (score >= 46) return "Mixed Style Signals";
+  return "Formulaic or Overlapping Style";
 }
 var PILLAR_FINDING_SCHEMA = {
   type: "object",
@@ -3745,8 +4107,8 @@ function buildPillarMetricsMap(metrics, pageSpeed, axeViolations, rendered) {
       { label: "Headings", value: `${metrics.headingCount} total`, hint: `${metrics.h1Count} H1` },
       { label: "Controls", value: `${metrics.buttonCount} btn / ${metrics.linkCount} links` },
       {
-        label: "Tap Targets",
-        value: rendered ? `${rendered.totalTapTargets - rendered.smallTapTargets}/${rendered.totalTapTargets} OK` : metrics.hasViewport ? "Viewport OK" : "No viewport"
+        label: `Tap Targets (\u2265${rendered?.tapTargetThresholdPx ?? TAP_TARGET_MIN_CSS_PX}px approx.)`,
+        value: rendered ? rendered.totalTapTargets === 0 ? "N/A" : `${rendered.totalTapTargets - rendered.smallTapTargets}/${rendered.totalTapTargets} OK` : metrics.hasViewport ? "Viewport OK" : "No viewport"
       },
       { label: "Copy Density", value: `${metrics.wordCount} words` }
     ],
@@ -3829,37 +4191,39 @@ async function runWebsiteAuditWithGemini(params) {
     renderedMetrics,
     maxWebSimilarityPct
   });
-  const systemInstruction = `You are PageLens, a candid senior product designer, web performance engineer, accessibility auditor, and editorial originality reviewer.
+  const systemInstruction = `You are PageLens, a candid senior product designer, web performance engineer, accessibility auditor, and editorial writing-style reviewer.
 IMPORTANT: All numeric scores have already been computed deterministically by code. Do NOT invent or output numeric scores. Keep commentary crisp and concise.
 Your role is strictly to write:
 1. A crisp verdictTitle and 1-2 sentence executiveSummary grounded in the supplied measured data.
 2. 3-5 actionable quickWins strings.
-3. For each pillar (uiux, practicality, aesthetics, performance, accessibility): a 1-sentence summary and 2-3 findings (status: pass/warn/fail) citing ONLY real facts provided below.
-4. For originality: a concise cautious summary using probabilistic wording ("likely", "possible", never stating AI authorship as fact) and 3-5 representative sentences copied VERBATIM from VISIBLE TEXT EXCERPT. Never paraphrase or invent sentences \u2014 any quote not found verbatim in the source text will be automatically dropped.`;
+3. For each pillar (uiux, practicality, aesthetics, performance, accessibility): a 1-sentence summary and 2-3 findings (status: pass/warn/fail) citing ONLY real facts provided below. If a pillar is marked N/A, briefly note that its checks were not applicable.
+4. For writing style signals (originality): a concise summary describing sentence variety, vocabulary variety, stock phrases, repeated phrases, and web overlap. Never claim who or what wrote the text. Include 3-5 representative sentences copied VERBATIM from VISIBLE TEXT EXCERPT. Never paraphrase or invent sentences \u2014 any quote not found verbatim in the source text will be automatically dropped.`;
   const axeSummary = axeViolations?.length ? axeViolations.slice(0, 6).map(
     (v) => `- [${v.impact}] ${v.id} (${v.wcagTags.join(", ")}): ${v.help} | selector: ${v.selectors[0] || "n/a"}`
   ).join("\n") : "none detected";
   const psiSummary = pageSpeed?.source === "pagespeed" ? `Source: Google PageSpeed Insights
 Mobile: score=${pageSpeed.mobile?.performanceScore ?? "n/a"}, LCP=${pageSpeed.mobile?.lcpMs ?? "n/a"}ms, CLS=${pageSpeed.mobile?.cls ?? "n/a"}, ${pageSpeed.mobile?.metricType ?? "TBT"}=${pageSpeed.mobile?.inpOrTbtMs ?? "n/a"}ms, FCP=${pageSpeed.mobile?.fcpMs ?? "n/a"}ms
 Desktop: score=${pageSpeed.desktop?.performanceScore ?? "n/a"}, LCP=${pageSpeed.desktop?.lcpMs ?? "n/a"}ms, CLS=${pageSpeed.desktop?.cls ?? "n/a"}` : `Source: estimated fallback (${pageSpeed?.note || "PageSpeed unavailable"})`;
+  const tapThreshold = renderedMetrics?.tapTargetThresholdPx ?? TAP_TARGET_MIN_CSS_PX;
   const renderedSummary = renderedMetrics ? `Fonts (${renderedMetrics.fontFamilies.length}): ${renderedMetrics.fontFamilies.slice(0, 5).join(", ")}
 Palette colors sampled: ${renderedMetrics.paletteHexCount}
 4px spacing grid ratio: ${renderedMetrics.spacingOnGridRatio ?? "n/a"}
-Small tap targets: ${renderedMetrics.smallTapTargets}/${renderedMetrics.totalTapTargets}
+Tap targets under ${tapThreshold}x${tapThreshold}px (${TAP_TARGET_APPROXIMATION_NOTE}): ${renderedMetrics.smallTapTargets}/${renderedMetrics.totalTapTargets}
 Low contrast nodes: ${renderedMetrics.lowContrastNodes}` : "Not captured (standard HTML fetch)";
   const webMatchesSummary = webMatches.length ? webMatches.slice(0, 4).map((m) => `- ${m.similarityPct}% overlap with ${m.matchedUrl}: "${m.snippet.slice(0, 120)}"`).join("\n") : searchProvider === "none" ? "Web search not configured" : "No high-overlap external web matches found";
+  const formatScoreLine = (s) => s === null ? "N/A" : `${s}/100`;
   const userPayload = `AUDIT MODE: ${inputMode}
 TARGET: ${targetUrl || params.title || metrics.title}
 SCORING VERSION: ${SCORING_VERSION}
 
 DETERMINISTIC RUBRIC RESULTS (DO NOT OVERRIDE):
-- Overall: ${scoreBundle.overallScore}/100 (${scoreBundle.overallGrade})
-- UI/UX: ${scoreBundle.pillars.uiux.score}/100 [${scoreBundle.pillars.uiux.source}]
-- Practicality: ${scoreBundle.pillars.practicality.score}/100 [${scoreBundle.pillars.practicality.source}]
-- Aesthetics: ${scoreBundle.pillars.aesthetics.score}/100 [${scoreBundle.pillars.aesthetics.source}]
-- Performance: ${scoreBundle.pillars.performance.score}/100 [${scoreBundle.pillars.performance.source}]
-- Accessibility: ${scoreBundle.pillars.accessibility.score}/100 [${scoreBundle.pillars.accessibility.source}]
-- Originality Heuristic: ${scoreBundle.originalityScore}% (possible AI signal: ${scoreBundle.aiProbability}%)
+- Overall: ${scoreBundle.overallScore === null ? "N/A" : `${scoreBundle.overallScore}/100`} (${scoreBundle.overallGrade})
+- UI/UX: ${formatScoreLine(scoreBundle.pillars.uiux.score)} [${scoreBundle.pillars.uiux.source}]
+- Practicality: ${formatScoreLine(scoreBundle.pillars.practicality.score)} [${scoreBundle.pillars.practicality.source}]
+- Aesthetics: ${formatScoreLine(scoreBundle.pillars.aesthetics.score)} [${scoreBundle.pillars.aesthetics.source}]
+- Performance: ${formatScoreLine(scoreBundle.pillars.performance.score)} [${scoreBundle.pillars.performance.source}]
+- Accessibility: ${formatScoreLine(scoreBundle.pillars.accessibility.score)} [${scoreBundle.pillars.accessibility.source}]
+- Writing Style Signal Score: ${scoreBundle.originalityScore === null ? "Insufficient text (<30 words)" : `${scoreBundle.originalityScore}/100`}
 
 MEASURED DOM METRICS:
 - Title: ${metrics.title}
@@ -3881,10 +4245,10 @@ MEASURED DOM METRICS:
 - ARIA/Role Attributes: ${metrics.ariaAttributeCount}
 - Word Count: ${metrics.wordCount}
 - Avg Sentence Length: ${metrics.avgSentenceLength} words
-- Burstiness Score: ${metrics.burstinessRatio}/100
-- Lexical Diversity (MATTR-100): ${metrics.lexicalDiversity}%
-- AI Cliche Hits: ${metrics.clicheHits.length ? metrics.clicheHits.join(", ") : "none"}
-- Repeated 3-grams: ${metrics.repeatedPhrases.length ? metrics.repeatedPhrases.join(", ") : "none"}
+- Sentence Variety (Burstiness): ${metrics.burstinessRatio}/100
+- Vocabulary Variety (MATTR-100): ${metrics.lexicalDiversity}%
+- Stock Phrases Matched: ${metrics.clicheHits.length ? metrics.clicheHits.join(", ") : "none"}
+- Repeated Phrases (3-grams): ${metrics.repeatedPhrases.length ? metrics.repeatedPhrases.join(", ") : "none"}
 
 PAGESPEED / CWV:
 ${psiSummary}
@@ -3908,6 +4272,7 @@ HTML STRUCTURE EXCERPT (up to 3,500 chars):
 ${redactSensitiveHtml(htmlSnippet).slice(0, 3500)}`;
   const fallbackCommentary = buildDeterministicFallbackAuditCommentary(scoreBundle, metrics);
   let aiResult;
+  let commentarySource = "gemini";
   try {
     aiResult = await createJsonInteraction({
       systemInstruction,
@@ -3922,6 +4287,7 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 3500)}`;
       err instanceof Error ? scrubSensitiveErrorText(err.message) : "upstream failure"
     );
     aiResult = fallbackCommentary;
+    commentarySource = "fallback";
   }
   const metricMap = buildPillarMetricsMap(metrics, pageSpeed, axeViolations, renderedMetrics);
   const pillarIds = [
@@ -3934,12 +4300,12 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 3500)}`;
   const pillars = {};
   for (const id of pillarIds) {
     const det = scoreBundle.pillars[id];
-    const commentary = aiResult.pillars?.[id] ?? fallbackCommentary.pillars[id];
+    const commentary = det.score === null ? fallbackCommentary.pillars[id] : aiResult.pillars?.[id] ?? fallbackCommentary.pillars[id];
     const rawFindings = Array.isArray(commentary?.findings) && commentary.findings.length > 0 ? commentary.findings : fallbackCommentary.pillars[id].findings;
     const normalizedBaseFindings = rawFindings.filter((f) => Boolean(f && typeof f === "object")).slice(0, 5).map((f, idx) => ({
       id: `${id}-${idx}`,
       title: typeof f.title === "string" && f.title.trim() ? f.title.trim() : det.name,
-      status: f.status === "pass" || f.status === "warn" || f.status === "fail" ? f.status : "warn",
+      status: f.status === "pass" || f.status === "warn" || f.status === "fail" || f.status === "not-applicable" ? f.status : "warn",
       detail: typeof f.detail === "string" && f.detail.trim() ? f.detail.trim() : det.calculationNote,
       fix: typeof f.fix === "string" && f.fix.trim() ? f.fix.trim() : "Review pillar checks for remediation details."
     }));
@@ -4008,9 +4374,9 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 3500)}`;
     sourceUrl: targetUrl,
     wordCount: metrics.wordCount,
     originalityScore: scoreBundle.originalityScore,
-    aiProbability: scoreBundle.aiProbability,
     verdict,
-    summary: aiResult.originality?.summary || "Copy originality estimated from rhythm variance, MATTR-100 lexical diversity, and phrasing checks.",
+    summary: aiResult.originality?.summary || fallbackCommentary.originality.summary,
+    writingStyleNote: WRITING_STYLE_NOTE,
     burstinessScore: metrics.burstinessRatio,
     lexicalDiversity: metrics.lexicalDiversity,
     lexicalDiversityMethod: "MATTR-100",
@@ -4020,28 +4386,16 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 3500)}`;
     searchProvider,
     droppedUnverifiedSentences: droppedCount,
     disclaimer: ORIGINALITY_DISCLAIMER,
-    signals: [
-      {
-        label: "Sentence Burstiness",
-        value: `${metrics.burstinessRatio}/100`,
-        interpretation: metrics.burstinessRatio >= 55 ? "Higher rhythm variation (often seen in natural prose)" : "More uniform cadence (possible template or assisted draft)"
-      },
-      {
-        label: "Lexical Diversity (MATTR-100)",
-        value: `${metrics.lexicalDiversity}%`,
-        interpretation: metrics.lexicalDiversity >= 58 ? "Length-normalised vocabulary variety is healthy" : "Repeated terminology across 100-word windows"
-      },
-      {
-        label: "Web Passage Overlap",
-        value: searchProvider === "none" ? "Unchecked" : webMatches.length ? `${maxWebSimilarityPct}% max` : "0 matches",
-        interpretation: searchProvider === "none" ? "Configure SEARCH_API_KEY to enable live web passage checks" : webMatches.length ? `${webMatches.length} external page(s) shared overlapping phrasing` : "No high-similarity external pages found for sampled passages"
-      },
-      {
-        label: "Refined Clich\xE9 Hits",
-        value: `${metrics.clicheHits.length}`,
-        interpretation: metrics.clicheHits.length === 0 ? "No high-confidence stock phrases detected" : `Matched: ${metrics.clicheHits.slice(0, 3).join(", ")}`
-      }
-    ],
+    commentarySource,
+    signals: buildWritingStyleSignals({
+      wordCount: metrics.wordCount,
+      burstinessRatio: metrics.burstinessRatio,
+      lexicalDiversity: metrics.lexicalDiversity,
+      clicheHits: metrics.clicheHits,
+      repeatedPhrases: metrics.repeatedPhrases,
+      webMatches,
+      searchProvider
+    }),
     sentences: verifiedSentences,
     rawTextPreview: metrics.extractedText.slice(0, 1400)
   };
@@ -4054,6 +4408,7 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 3500)}`;
     type: "full",
     status: "complete",
     scoringVersion: SCORING_VERSION,
+    commentarySource,
     createdAt,
     inputMode,
     targetUrl,
@@ -4078,7 +4433,7 @@ async function runPlagiarismAuditWithGemini(params) {
     (max, match) => Math.max(max, match.similarityPct),
     0
   );
-  const { originalityScore, aiProbability } = computeDeterministicOriginalityScore({
+  const { originalityScore } = computeDeterministicOriginalityScore({
     wordCount: stats.wordCount,
     burstinessRatio: stats.burstinessRatio,
     mattrLexicalDiversity: stats.lexicalDiversity,
@@ -4087,23 +4442,24 @@ async function runPlagiarismAuditWithGemini(params) {
     maxWebSimilarityPct
   });
   const verdict = verdictFromOriginalityScore(originalityScore, stats.clicheHits.length);
-  const systemInstruction = `You are PageLens Originality, a careful editorial reviewer.
-IMPORTANT: The originality heuristic score has already been computed deterministically in code. Do NOT output scores or verdicts.
+  const systemInstruction = `You are PageLens Writing Style Reviewer, a careful editorial analyst.
+IMPORTANT: The writing style score has already been computed deterministically in code. Do NOT output numeric scores or verdicts.
 Rules:
-- Use probabilistic, hedged language ("likely", "possible", "suggests") and never claim AI authorship or plagiarism as proven fact.
+- Describe writing style signals only: sentence variety, vocabulary variety, stock phrases, repeated phrases, and web overlap.
+- NEVER state or imply who or what wrote the text (these describe writing style and cannot tell authorship).
 - Quote 4-10 sentences VERBATIM from TEXT TO INSPECT. Any sentence not found verbatim in the source text will be automatically dropped.
-- For each sentence, assign flag ('original', 'generic', 'ai-pattern', or 'boilerplate'), certainty ('low', 'medium', or 'high' \u2014 never a number), a short evidence-based reason, and a human-voiced rewrite suggestion.
-- Provide 3-4 concise signal observations grounded in the supplied measurements.`;
+- For each sentence, assign flag ('original', 'generic', 'ai-pattern', or 'boilerplate'), certainty ('low', 'medium', or 'high' \u2014 never a number), a short evidence-based reason, and a clearer, specific rewrite suggestion.
+- Provide 4-5 concise signal observations covering sentence variety, vocabulary variety, stock phrases, repeated phrases, and web overlap.`;
   const userPayload = `SOURCE: ${params.sourceLabel || "Pasted Copy"}
-DETERMINISTIC ORIGINALITY SCORE: ${originalityScore}% (possible AI signal: ${aiProbability}%, label: ${verdict})
-MEASURED TEXT SIGNALS:
+DETERMINISTIC WRITING STYLE SCORE: ${originalityScore === null ? "Insufficient text (<30 words)" : `${originalityScore}/100`} (label: ${verdict})
+MEASURED WRITING STYLE SIGNALS:
 - Word count: ${stats.wordCount}
 - Average sentence length: ${stats.avgSentenceLength} words
-- Burstiness: ${stats.burstinessRatio}/100
-- Lexical diversity (MATTR-100): ${stats.lexicalDiversity}%
-- Refined AI clich\xE9 matches: ${stats.clicheHits.length ? stats.clicheHits.join(", ") : "none"}
-- Repeated 3-grams: ${stats.repeatedPhrases.length ? stats.repeatedPhrases.join(", ") : "none"}
-- Web passage matches: ${webMatches.length ? webMatches.map((m) => `${m.similarityPct}% (${m.matchedUrl})`).join(", ") : searchProvider === "none" ? "web search not configured" : "none"}
+- Sentence variety (burstiness): ${stats.burstinessRatio}/100
+- Vocabulary variety (MATTR-100): ${stats.lexicalDiversity}%
+- Stock phrases matched: ${stats.clicheHits.length ? stats.clicheHits.join(", ") : "none"}
+- Repeated phrases (3-grams): ${stats.repeatedPhrases.length ? stats.repeatedPhrases.join(", ") : "none"}
+- Web overlap: ${webMatches.length ? webMatches.map((m) => `${m.similarityPct}% (${m.matchedUrl})`).join(", ") : searchProvider === "none" ? "web search not configured" : "none"}
 
 TEXT TO INSPECT:
 ${redactSensitiveText(text).slice(0, 6e3)}`;
@@ -4112,9 +4468,11 @@ ${redactSensitiveText(text).slice(0, 6e3)}`;
     verdict,
     sourceText: text,
     stats,
-    webMatches
+    webMatches,
+    searchProvider
   });
   let aiResult;
+  let commentarySource = "gemini";
   try {
     aiResult = await createJsonInteraction({
       systemInstruction,
@@ -4125,10 +4483,11 @@ ${redactSensitiveText(text).slice(0, 6e3)}`;
     });
   } catch (err) {
     console.warn(
-      "[gemini] Falling back to deterministic originality commentary:",
+      "[gemini] Falling back to deterministic writing style commentary:",
       err instanceof Error ? scrubSensitiveErrorText(err.message) : "upstream failure"
     );
     aiResult = fallbackPlag;
+    commentarySource = "fallback";
   }
   const rawSentences = Array.isArray(aiResult.sentences) && aiResult.sentences.length > 0 ? aiResult.sentences : fallbackPlag.sentences;
   const toCandidates = (items, prefix) => items.filter((s) => Boolean(s && typeof s === "object" && typeof s.text === "string")).slice(0, 16).map((s, idx) => ({
@@ -4156,7 +4515,7 @@ ${redactSensitiveText(text).slice(0, 6e3)}`;
     value: typeof sig.value === "string" && sig.value.trim() ? sig.value.trim() : "\u2014",
     interpretation: typeof sig.interpretation === "string" ? sig.interpretation : ""
   })) : [];
-  const safeSignals = aiSignals.length > 0 ? aiSignals : fallbackPlag.signals;
+  const safeSignals = commentarySource === "gemini" && aiSignals.length >= 4 ? aiSignals : fallbackPlag.signals;
   return {
     id: crypto2.randomUUID(),
     createdAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -4164,9 +4523,9 @@ ${redactSensitiveText(text).slice(0, 6e3)}`;
     sourceUrl: params.sourceUrl,
     wordCount: stats.wordCount,
     originalityScore,
-    aiProbability,
     verdict,
     summary: typeof aiResult.summary === "string" && aiResult.summary.trim() ? aiResult.summary.trim() : fallbackPlag.summary,
+    writingStyleNote: WRITING_STYLE_NOTE,
     burstinessScore: stats.burstinessRatio,
     lexicalDiversity: stats.lexicalDiversity,
     lexicalDiversityMethod: "MATTR-100",
@@ -4176,6 +4535,7 @@ ${redactSensitiveText(text).slice(0, 6e3)}`;
     searchProvider,
     droppedUnverifiedSentences: droppedCount,
     disclaimer: ORIGINALITY_DISCLAIMER,
+    commentarySource,
     signals: safeSignals,
     sentences: verifiedSentences,
     rawTextPreview: text.slice(0, 1800)
@@ -4907,6 +5267,37 @@ var renderRequestSchema = z.object({
     error: "Explicit user permission is required before running browser rendering."
   })
 }).strict();
+var screenshotRequestSchema = z.object({
+  url: z.preprocess(
+    (val) => {
+      if (typeof val !== "string") return val;
+      const trimmed = val.trim();
+      if (!trimmed) return "";
+      return normalizeUrlInput(trimmed, { stripHash: true, allowLocalhost: false }) ?? trimmed;
+    },
+    z.string().trim().min(3, "Enter a website or public profile URL to capture.").max(2048).refine(
+      (val) => {
+        const norm = normalizeUrlInput(val, { stripHash: true, allowLocalhost: false });
+        if (!norm) return false;
+        try {
+          const bareHost = new URL(norm).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+          if (bareHost === "localhost" || bareHost.endsWith(".localhost")) return false;
+          if (net2.isIP(bareHost) !== 0 && isBlockedIp(bareHost)) return false;
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: "Must be a valid public http or https URL." }
+    )
+  ),
+  permissionGranted: z.literal(true, {
+    error: "Confirm that this page is public and you have permission to capture screenshots."
+  }),
+  viewports: z.array(z.enum(["desktop", "mobile", "fullpage"])).min(1, "Select at least one screenshot viewport.").max(3).default(["desktop", "mobile"]),
+  format: z.enum(["png", "jpeg"]).default("jpeg"),
+  includeGeminiSummary: z.boolean().optional().default(false)
+}).strict();
 var plagiarismRequestSchema = z.object({
   text: z.string().trim().min(40, "Paste at least 40 characters of text to analyze.").max(12e4),
   sourceLabel: safeString(200).optional(),
@@ -5090,6 +5481,9 @@ function sanitizeRenderedMetrics(raw) {
     spacingOnGridRatio: sanitizeNumber(obj.spacingOnGridRatio, 0, 1),
     smallTapTargets: Math.round(sanitizeNumber(obj.smallTapTargets, 0, 2e3) ?? 0),
     totalTapTargets: Math.round(sanitizeNumber(obj.totalTapTargets, 0, 2e3) ?? 0),
+    exemptInlineTapTargets: obj.exemptInlineTapTargets !== void 0 ? Math.round(sanitizeNumber(obj.exemptInlineTapTargets, 0, 2e3) ?? 0) : void 0,
+    exemptSpacingTapTargets: obj.exemptSpacingTapTargets !== void 0 ? Math.round(sanitizeNumber(obj.exemptSpacingTapTargets, 0, 2e3) ?? 0) : void 0,
+    tapTargetThresholdPx: obj.tapTargetThresholdPx !== void 0 ? Math.round(sanitizeNumber(obj.tapTargetThresholdPx, 12, 64) ?? 24) : void 0,
     lowContrastNodes: Math.round(sanitizeNumber(obj.lowContrastNodes, 0, 2e3) ?? 0),
     minContrastRatio: sanitizeNumber(obj.minContrastRatio, 1, 21),
     viewportWidth: Math.round(sanitizeNumber(obj.viewportWidth, 200, 7680) ?? 1280),
@@ -5159,6 +5553,20 @@ async function executeGradePipeline(rawBody, session) {
       recommendation: "Grant permission to run a headless browser render, or use the PageLens Chrome Extension / Paste Rendered HTML."
     };
     throw unprocessableEntity(payload.message, "NEEDS_RENDERING", payload);
+  }
+  const meaningfulCount = safeMetrics.meaningfulElementCount ?? safeMetrics.imageCount + safeMetrics.linkCount + safeMetrics.buttonCount + safeMetrics.formInputs;
+  if (safeMetrics.wordCount < 30 && meaningfulCount < 3) {
+    throw unprocessableEntity(
+      `This page does not have enough content to grade (${safeMetrics.wordCount} visible word(s) and ${meaningfulCount} meaningful element(s); at least 30 visible words or 3 images, links, buttons, or form fields are required).`,
+      "INSUFFICIENT_CONTENT",
+      {
+        status: "insufficient-content",
+        url: targetUrl,
+        wordCount: safeMetrics.wordCount,
+        meaningfulElementCount: meaningfulCount,
+        scoringVersion: SCORING_VERSION
+      }
+    );
   }
   const [pageSpeed, serverAxeViolations, webSearch] = await Promise.all([
     targetUrl && mode !== "copy" ? fetchPageSpeedMetrics(targetUrl) : Promise.resolve({
@@ -5715,10 +6123,10 @@ async function buildExtensionZipBuffer(defaultApiOrigin, storeOnly = false) {
   const zip = new JSZip();
   const manifest = {
     manifest_version: 3,
-    name: "PageLens: Website Speed, SEO & AI Originality Checker",
+    name: "PageLens: Website Speed, SEO & Writing Style Checker",
     short_name: "PageLens",
     version: "2.2.0",
-    description: "Page Insights & Website Analytics: speed, SEO, Google listing, accessibility, safety and a real Google speed test. Easy English.",
+    description: "Page Insights & Website Analytics: speed, SEO, Google listing, accessibility, safety and writing style signals. Easy English.",
     permissions: ["activeTab", "scripting", "storage", "sidePanel"],
     optional_host_permissions: ["http://*/*", "https://*/*"],
     action: {
@@ -5884,15 +6292,95 @@ function collectRenderedMetrics() {
     }
   }
 
-  const interactive = Array.from(document.querySelectorAll('a, button, [role="button"], input[type="submit"], input[type="button"]')).slice(0, 120);
-  let totalTapTargets = 0;
-  let smallTapTargets = 0;
+  function isInlineInText(el) {
+    if (el.tagName.toLowerCase() !== 'a') return false;
+    const style = getComputedStyle(el);
+    if (style.display !== 'inline' && !style.display.startsWith('inline')) return false;
+    const parent = el.closest('p, li, td, th, dd, dt, blockquote, figcaption, article, main');
+    if (!parent) return false;
+    const tag = parent.tagName.toLowerCase();
+    if (tag === 'nav' || el.closest('nav, header, footer, [role="navigation"], [role="menubar"], [role="toolbar"]')) {
+      return false;
+    }
+    const parentText = (parent.innerText || parent.textContent || '').replace(/\\s+/g, ' ').trim();
+    const linkText = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
+    return parentText.length > linkText.length + 12 && parentText.split(/\\s+/).length >= 5;
+  }
+
+  function evaluateTapTargets24(rawTargets) {
+    const minSizePx = 24;
+    const radius = minSizePx / 2;
+    let smallTapTargets = 0;
+    let exemptInlineTapTargets = 0;
+    let exemptSpacingTapTargets = 0;
+
+    function circleIntersectsRect(cx, cy, r, rect) {
+      const closestX = Math.max(rect.left, Math.min(cx, rect.right));
+      const closestY = Math.max(rect.top, Math.min(cy, rect.bottom));
+      const dx = cx - closestX;
+      const dy = cy - closestY;
+      return dx * dx + dy * dy < r * r - 1e-6;
+    }
+
+    function circlesIntersect(ax, ay, bx, by, d) {
+      const dx = ax - bx;
+      const dy = ay - by;
+      return dx * dx + dy * dy < d * d - 1e-6;
+    }
+
+    for (let i = 0; i < rawTargets.length; i++) {
+      const cur = rawTargets[i];
+      if (!cur.isUndersized) continue;
+      if (cur.isInlineInText) {
+        exemptInlineTapTargets++;
+        continue;
+      }
+      let hasClearance = true;
+      for (let j = 0; j < rawTargets.length; j++) {
+        if (i === j) continue;
+        const other = rawTargets[j];
+        if (circleIntersectsRect(cur.cx, cur.cy, radius, other)) {
+          hasClearance = false;
+          break;
+        }
+        if (other.isUndersized && !other.isInlineInText && circlesIntersect(cur.cx, cur.cy, other.cx, other.cy, minSizePx)) {
+          hasClearance = false;
+          break;
+        }
+      }
+      if (hasClearance) exemptSpacingTapTargets++;
+      else smallTapTargets++;
+    }
+    return {
+      totalTapTargets: rawTargets.length,
+      smallTapTargets,
+      exemptInlineTapTargets,
+      exemptSpacingTapTargets,
+      tapTargetThresholdPx: minSizePx,
+    };
+  }
+
+  const interactive = Array.from(document.querySelectorAll('a, button, [role="button"], input:not([type="hidden"]), select, textarea')).slice(0, 120);
+  const rawTapTargets = [];
   for (const el of interactive) {
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) continue;
     const rect = el.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) continue;
-    totalTapTargets++;
-    if (rect.width < 40 || rect.height < 40) smallTapTargets++;
+    rawTapTargets.push({
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+      width: rect.width,
+      height: rect.height,
+      cx: (rect.left + rect.right) / 2,
+      cy: (rect.top + rect.bottom) / 2,
+      isUndersized: rect.width < 24 || rect.height < 24,
+      isInlineInText: isInlineInText(el),
+    });
   }
+  const tapEval = evaluateTapTargets24(rawTapTargets);
 
   const onGrid = spacingValues.filter((v) => v % 4 === 0).length;
   const bodySize = Math.round(parseFloat(getComputedStyle(document.body).fontSize) || 16);
@@ -5905,8 +6393,11 @@ function collectRenderedMetrics() {
     paletteSample: Array.from(paletteSet).slice(0, 12),
     spacingValuesPx: spacingValues.slice(0, 32),
     spacingOnGridRatio: spacingValues.length ? Number((onGrid / spacingValues.length).toFixed(2)) : 1,
-    smallTapTargets,
-    totalTapTargets,
+    smallTapTargets: tapEval.smallTapTargets,
+    totalTapTargets: tapEval.totalTapTargets,
+    exemptInlineTapTargets: tapEval.exemptInlineTapTargets,
+    exemptSpacingTapTargets: tapEval.exemptSpacingTapTargets,
+    tapTargetThresholdPx: tapEval.tapTargetThresholdPx,
     lowContrastNodes,
     minContrastRatio: minContrastRatio === 21 ? undefined : minContrastRatio,
     viewportWidth: window.innerWidth,
@@ -6256,7 +6747,7 @@ textarea { min-height: 92px; resize: vertical; }
 
     <div class="tab-bar">
       <button class="tab-btn active" data-tab="grade" type="button">Grade Tab</button>
-      <button class="tab-btn" data-tab="originality" type="button">AI Check</button>
+      <button class="tab-btn" data-tab="originality" type="button">Writing Style</button>
       <button class="tab-btn" data-tab="history" type="button">History</button>
     </div>
 
@@ -6283,8 +6774,8 @@ textarea { min-height: 92px; resize: vertical; }
 
     <section id="tab-originality" class="hidden">
       <div class="card" style="display:flex;flex-direction:column;gap:8px;">
-        <textarea id="copy-input" placeholder="Paste text to check originality heuristics, MATTR-100 diversity, and optional web passage overlap."></textarea>
-        <button id="scan-copy-btn" class="primary-btn" type="button">Check Originality</button>
+        <textarea id="copy-input" placeholder="Paste text to inspect writing style signals (sentence variety, vocabulary variety, stock phrases, repeated phrases, and web overlap)."></textarea>
+        <button id="scan-copy-btn" class="primary-btn" type="button">Inspect Writing Style</button>
       </div>
       <div id="orig-results" style="margin-top:12px;display:flex;flex-direction:column;gap:10px;"></div>
     </section>
@@ -6300,6 +6791,7 @@ textarea { min-height: 92px; resize: vertical; }
 const ALLOWED_API_ORIGINS = new Set(${JSON.stringify(allowedOrigins)});
 
 function toneClass(score) {
+  if (typeof score !== 'number') return 'muted';
   if (score >= 78) return 'emerald';
   if (score >= 58) return 'amber';
   return 'crimson';
@@ -6442,10 +6934,20 @@ function renderAudit(data) {
   const root = document.getElementById('grade-results');
   root.textContent = '';
 
+  if (data.commentarySource === 'fallback') {
+    const notice = el('div', 'card');
+    notice.style.borderColor = '#D97706';
+    notice.style.background = '#FFFBEB';
+    notice.style.color = '#78350F';
+    notice.textContent = 'AI commentary was unavailable. This text was generated from rule-based checks. Scores are not affected.';
+    root.appendChild(notice);
+  }
+
   const hero = el('div', 'card');
   const row = el('div', 'overall-row');
-  row.appendChild(el('span', 'grade-big ' + toneClass(data.overallScore), data.overallGrade));
-  row.appendChild(el('span', 'mono ' + toneClass(data.overallScore), data.overallScore + ' / 100 \xB7 v' + (data.scoringVersion || '2.0.0')));
+  row.appendChild(el('span', 'grade-big ' + toneClass(data.overallScore), data.overallGrade || 'N/A'));
+  const scoreLabel = typeof data.overallScore === 'number' ? data.overallScore + ' / 100' : 'N/A';
+  row.appendChild(el('span', 'mono ' + toneClass(data.overallScore), scoreLabel + ' \xB7 v' + (data.scoringVersion || '2.1.0')));
   hero.appendChild(row);
   hero.appendChild(el('div', '', data.verdictTitle));
   hero.appendChild(el('div', 'muted', data.executiveSummary));
@@ -6455,7 +6957,7 @@ function renderAudit(data) {
   ['uiux', 'practicality', 'aesthetics', 'performance', 'accessibility'].forEach((id) => {
     const p = data.pillars[id];
     const d = el('div', 'dial');
-    d.appendChild(el('div', 'dial-val ' + toneClass(p.score), String(p.score)));
+    d.appendChild(el('div', 'dial-val ' + toneClass(p.score), typeof p.score === 'number' ? String(p.score) : 'N/A'));
     d.appendChild(el('div', 'dial-label', p.shortName));
     dials.appendChild(d);
   });
@@ -6463,13 +6965,14 @@ function renderAudit(data) {
 
   if (data.renderedMetrics) {
     const rm = data.renderedMetrics;
+    const tapThreshold = rm.tapTargetThresholdPx || 24;
     const styleCard = el('div', 'card');
     styleCard.appendChild(el('strong', '', 'Measured Styles'));
     styleCard.appendChild(el('div', 'muted',
       rm.fontFamilies.length + ' font(s) \xB7 ' +
       rm.paletteHexCount + ' palette tones \xB7 ' +
       rm.lowContrastNodes + ' low-contrast node(s) \xB7 ' +
-      rm.smallTapTargets + '/' + rm.totalTapTargets + ' small tap targets'));
+      rm.smallTapTargets + '/' + rm.totalTapTargets + ' tap targets under ' + tapThreshold + 'px (WCAG 2.2 AA 2.5.8 automated approximation, not a full compliance result)'));
     root.appendChild(styleCard);
   }
 
@@ -6487,9 +6990,11 @@ function renderAudit(data) {
 
   if (data.originality) {
     const origCard = el('div', 'card');
+    const origScoreLabel = typeof data.originality.originalityScore === 'number' ? data.originality.originalityScore + '/100' : 'N/A';
     origCard.appendChild(el('div', 'mono ' + toneClass(data.originality.originalityScore),
-      'Originality ' + data.originality.originalityScore + '% \xB7 ' + data.originality.verdict));
+      'Writing style ' + origScoreLabel + ' \xB7 ' + data.originality.verdict));
     origCard.appendChild(el('div', 'muted', data.originality.summary));
+    origCard.appendChild(el('div', 'finding muted', 'These describe writing style. They cannot tell who or what wrote the text.'));
     root.appendChild(origCard);
   }
 
@@ -6497,7 +7002,7 @@ function renderAudit(data) {
   winsCard.appendChild(el('strong', '', 'Top Fixes'));
   const winsList = Array.isArray(data.quickWins) ? data.quickWins.slice(0, 4) : [];
   if (winsList.length === 0) {
-    winsCard.appendChild(el('div', 'finding muted', 'All primary checks passed \u2014 keep monitoring performance and accessibility budgets.'));
+    winsCard.appendChild(el('div', 'finding muted', 'All applicable checks passed \u2014 keep monitoring performance and accessibility budgets.'));
   } else {
     winsList.forEach((win) => {
       winsCard.appendChild(el('div', 'finding muted', '\u2022 ' + win));
@@ -6510,14 +7015,26 @@ function renderOriginality(report) {
   const root = document.getElementById('orig-results');
   root.textContent = '';
 
+  if (report.commentarySource === 'fallback') {
+    const notice = el('div', 'card');
+    notice.style.borderColor = '#D97706';
+    notice.style.background = '#FFFBEB';
+    notice.style.color = '#78350F';
+    notice.textContent = 'AI commentary was unavailable. This text was generated from rule-based checks. Scores are not affected.';
+    root.appendChild(notice);
+  }
+
   const summary = el('div', 'card');
   const head = el('div', 'overall-row');
-  head.appendChild(el('span', 'grade-big ' + toneClass(report.originalityScore), report.originalityScore + '%'));
+  head.appendChild(el('span', 'grade-big ' + toneClass(report.originalityScore), typeof report.originalityScore === 'number' ? report.originalityScore + '/100' : 'N/A'));
   head.appendChild(el('span', 'mono ' + toneClass(report.originalityScore), report.verdict));
   summary.appendChild(head);
   summary.appendChild(el('div', 'muted', report.summary));
-  if (report.disclaimer) {
-    summary.appendChild(el('div', 'finding muted', report.disclaimer));
+  summary.appendChild(el('div', 'finding muted', 'These describe writing style. They cannot tell who or what wrote the text.'));
+  if (Array.isArray(report.signals) && report.signals.length > 0) {
+    report.signals.slice(0, 5).forEach((sig) => {
+      summary.appendChild(el('div', 'finding muted', sig.label + ': ' + sig.value + ' \u2014 ' + sig.interpretation));
+    });
   }
   root.appendChild(summary);
 
@@ -6529,7 +7046,8 @@ function renderOriginality(report) {
     sentenceList.forEach((s) => {
       const item = el('div', 'sentence');
       const flagCls = s.flag === 'original' ? 'emerald' : (s.flag === 'ai-pattern' ? 'crimson' : 'amber');
-      item.appendChild(el('div', 'mono ' + flagCls, s.flag.toUpperCase() + ' \xB7 ' + s.confidence + '%'));
+      const flagLabel = s.flag === 'ai-pattern' ? 'STOCK PHRASE' : s.flag.toUpperCase();
+      item.appendChild(el('div', 'mono ' + flagCls, flagLabel + ' \xB7 ' + s.confidence + '%'));
       item.appendChild(el('div', '', s.text));
       item.appendChild(el('div', 'muted', s.reason));
       if (s.rewrite && s.flag !== 'original') {
@@ -6564,7 +7082,7 @@ async function renderHistory() {
         seen.add(item.id);
         merged.push({
           id: item.id,
-          type: item.type === 'full' ? 'Full Audit' : 'AI Check',
+          type: item.type === 'full' ? 'Full Audit' : 'Style Signals',
           title: item.title,
           score: item.type === 'full' ? item.overallScore : item.originality.originalityScore,
           createdAt: item.createdAt,
@@ -6588,9 +7106,11 @@ async function renderHistory() {
     const card = el('div', 'card');
     const row = el('div', 'overall-row');
     row.appendChild(el('strong', '', item.title));
-    row.appendChild(el('span', 'mono ' + toneClass(item.score), item.score + (item.type === 'AI Check' ? '%' : '/100')));
+    const displayType = item.type === 'AI Check' ? 'Style Signals' : item.type;
+    const scoreTxt = typeof item.score === 'number' ? item.score + '/100' : 'N/A';
+    row.appendChild(el('span', 'mono ' + toneClass(item.score), scoreTxt));
     card.appendChild(row);
-    card.appendChild(el('div', 'muted', item.type + ' \xB7 ' + new Date(item.createdAt).toLocaleString()));
+    card.appendChild(el('div', 'muted', displayType + ' \xB7 ' + new Date(item.createdAt).toLocaleString()));
     root.appendChild(card);
   });
 }
@@ -6831,7 +7351,7 @@ document.getElementById('scan-copy-btn').addEventListener('click', async () => {
   const text = document.getElementById('copy-input').value.trim();
   showError('');
   if (text.length < 40) {
-    showError('Paste at least 40 characters of copy to analyze originality.');
+    showError('Paste at least 40 characters of copy to inspect writing style signals.');
     return;
   }
   btn.disabled = true;
@@ -6852,20 +7372,20 @@ document.getElementById('scan-copy-btn').addEventListener('click', async () => {
     renderOriginality(data);
     saveToHistory({
       id: data.id,
-      type: 'AI Check',
-      title: 'Originality Check',
+      type: 'Style Signals',
+      title: 'Writing Style Signals',
       score: data.originalityScore,
       createdAt: data.createdAt,
     });
   } catch (err) {
-    showError(err && err.message ? err.message : 'Originality check failed.');
+    showError(err && err.message ? err.message : 'Writing style check failed.');
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Check Originality';
+    btn.textContent = 'Inspect Writing Style';
   }
 });
 `;
-  const readme = `# PageLens: Website Speed, SEO & AI Originality Checker v2.2.0 (Manifest V3)
+  const readme = `# PageLens: Website Speed, SEO & Writing Style Checker v2.2.0 (Manifest V3)
 
 PageLens is a simple page insights and website analytics tool. Open any website, click the PageLens icon, and see in plain English how fast it loads, how much memory it uses, whether Google can list it, and what to fix first. No sign-in. No jargon.
 
@@ -6906,12 +7426,12 @@ Upload: \`PageLens-2.2.0.zip\` (or \`pagelens-webstore.zip\`)
 
 ### Name (53 of 75 letters)
 \`\`\`
-PageLens: Website Speed, SEO & AI Originality Checker
+PageLens: Website Speed, SEO & Writing Style Checker
 \`\`\`
 
 ### Summary (128 of 132 letters)
 \`\`\`
-Page Insights & Website Analytics: speed, SEO, Google listing, accessibility, safety and a real Google speed test. Easy English.
+Page Insights & Website Analytics: speed, SEO, Google listing, accessibility, safety and writing style signals. Easy English.
 \`\`\`
 
 ### Description
@@ -6929,7 +7449,7 @@ QUICK CHECK (runs in your own Chrome, nothing is sent anywhere)
 - Safety check: HTTPS and security headers
 - Image check: heavy, oversized or missing-text images
 - Outside scripts (trackers and ads) that slow the page
-- Phone check: viewport, tap targets and side-scroll
+- Phone check: viewport, 24px tap target approx., and side-scroll
 - Reading level of your text
 - Broken link check
 - "Fix these first" list, ranked by what helps most
@@ -6949,8 +7469,8 @@ RIVALS
 - Compare up to 4 rivals with your page: speed, size, SEO and more
 - Plain-English notes on what to fix first
 
-AI REVIEW and AI CHECK
-- Grade the page content and check text for originality
+PAGE REVIEW and WRITING STYLE SIGNALS
+- Grade the page content and inspect writing style signals and web overlap
 
 DOWNLOAD REPORT
 - One full report as a PDF or a web page, to share with your team or client
@@ -6962,7 +7482,7 @@ PRIVACY
 - Quick Check runs inside your browser. Nothing leaves your computer.
 - Google Test sends only the page address to Google (through the PageLens server).
 - Similar Sites and Rivals send only the page address, title and short description to find matches. Rival pages are read by the server, not by you.
-- AI Review and AI Check send content only when you press their button.
+- Page Review and Writing Style inspection send content only when you press their button.
 - No ads. No selling data. No account.
 
 Works on any public website. Google Test, Similar Sites and Rivals need a public address (not localhost).
@@ -7007,7 +7527,7 @@ Send the page address to the PageLens server for the Google speed test, Similar 
 Ask Google PageSpeed Insights directly for the speed test if the PageLens server is slow or down.
 
 ### Host permission: pagelens-sigma.vercel.app
-Used for AI Review and AI Check, only when the user presses their button.
+Used for Page Review and Writing Style inspection, only when the user presses their button.
 
 ### Optional host permissions (http and https)
 Asked for only when needed, so Chrome can read the page the user is checking. Not requested at install.
@@ -7022,7 +7542,7 @@ No, I am not using remote code. axe-core 4.14.1 (MPL-2.0, Deque Systems) is bund
 - All 3 Limited Use promises: Yes
 
 ### Privacy policy URL
-PageLens checks the page you choose. Quick Check runs in your browser and sends nothing. Google Test sends the page address to Google. Similar Sites and Rivals send the page address, title and short description to find matching sites, and the server reads rival pages. AI Review and AI Check send page content or text only when you press their button. Your last 60 results are saved on your computer only. We do not sell data, show ads or ask you to sign in.
+PageLens checks the page you choose. Quick Check runs in your browser and sends nothing. Google Test sends the page address to Google. Similar Sites and Rivals send the page address, title and short description to find matching sites, and the server reads rival pages. Page Review and Writing Style inspection send page content or text only when you press their button. Your last 60 results are saved on your computer only. We do not sell data, show ads or ask you to sign in.
 `;
   zip.file("manifest.json", JSON.stringify(manifest, null, 2));
   zip.file("background.js", backgroundJs);
@@ -7698,6 +8218,7 @@ import { Redis } from "@upstash/redis";
 var LIMITS = {
   grade: { max: 12, windowMs: 6e4, windowLabel: "60 s" },
   render: { max: 8, windowMs: 6e4, windowLabel: "60 s" },
+  screenshots: { max: 6, windowMs: 6e4, windowLabel: "60 s" },
   plagiarism: { max: 12, windowMs: 6e4, windowLabel: "60 s" },
   sitemap: { max: 20, windowMs: 6e4, windowLabel: "60 s" },
   competitors: { max: 10, windowMs: 6e4, windowLabel: "60 s" },
@@ -8041,12 +8562,27 @@ async function renderPageWithBrowser(rawUrl, opts = {}) {
         const bodyText = (document.body && document.body.innerText ? document.body.innerText : '').trim();
         const wordCount = bodyText ? bodyText.split(/\\s+/).filter(Boolean).length : 0;
 
+        const meaningfulElementCount = (() => {
+          const imgs = document.querySelectorAll('img').length;
+          const links = document.querySelectorAll('a').length;
+          const btns = document.querySelectorAll('button').length;
+          let roleBtns = 0;
+          document.querySelectorAll('[role="button"]').forEach((el) => {
+            const tag = el.tagName ? el.tagName.toLowerCase() : '';
+            if (tag !== 'button' && tag !== 'a') roleBtns += 1;
+          });
+          let fields = 0;
+          document.querySelectorAll('input, select, textarea').forEach((el) => {
+            const t = (el.getAttribute('type') || '').toLowerCase();
+            if (t !== 'hidden') fields += 1;
+          });
+          return imgs + links + btns + roleBtns + fields;
+        })();
+
         const fonts = new Set();
         const fontSizes = new Set();
         const palette = new Set();
         const spacings = new Set();
-        let smallTapTargets = 0;
-        let totalTapTargets = 0;
         let lowContrastNodes = 0;
         let minContrast = 21;
 
@@ -8074,12 +8610,36 @@ async function renderPageWithBrowser(rawUrl, opts = {}) {
           }
         }
 
-        document.querySelectorAll('a, button, [role="button"], input, select').forEach((el, idx) => {
+        const isInlineInText = (el) => {
+          const tag = el.tagName ? el.tagName.toLowerCase() : '';
+          const role = (el.getAttribute('role') || '').toLowerCase();
+          if (tag !== 'a' && role !== 'link') return false;
+          const cs = getComputedStyle(el);
+          if (cs.display !== 'inline') return false;
+          const block = el.closest('p, li, dd, dt, td, th, blockquote, figcaption, article, section, div');
+          if (!block) return false;
+          const cloneBlock = block.cloneNode(true);
+          cloneBlock.querySelectorAll('a, button, nav, [role="button"]').forEach((n) => n.remove());
+          const surroundingText = (cloneBlock.textContent || '').replace(/\\s+/g, ' ').trim();
+          return /[a-zA-Z0-9]{2,}/.test(surroundingText);
+        };
+
+        const rawTapTargetBoxes = [];
+        document.querySelectorAll('a, button, [role="button"], input, select, textarea').forEach((el, idx) => {
           if (idx > 140) return;
+          const tag = el.tagName ? el.tagName.toLowerCase() : '';
+          if (tag === 'input' && (el.getAttribute('type') || '').toLowerCase() === 'hidden') return;
           const rect = el.getBoundingClientRect();
-          if (rect.width === 0 || rect.height === 0) return;
-          totalTapTargets += 1;
-          if (rect.width < 44 && rect.height < 44) smallTapTargets += 1;
+          if (rect.width <= 0 || rect.height <= 0) return;
+          rawTapTargetBoxes.push({
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+            isInlineInText: isInlineInText(el),
+          });
         });
 
         document.querySelectorAll('h1,h2,h3,p,a,button,li,span').forEach((el, idx) => {
@@ -8147,6 +8707,8 @@ async function renderPageWithBrowser(rawUrl, opts = {}) {
           title: document.title || '',
           html,
           wordCount,
+          meaningfulElementCount,
+          rawTapTargetBoxes,
           renderedMetricsRaw: {
             fontFamilies: Array.from(fonts).slice(0, 12),
             fontSizesPx: Array.from(fontSizes).sort((a, b) => a - b).slice(0, 20),
@@ -8155,8 +8717,6 @@ async function renderPageWithBrowser(rawUrl, opts = {}) {
             paletteSample: Array.from(palette).slice(0, 12),
             spacingValuesPx: spacingArr,
             spacingOnGridRatio: spacingArr.length ? Number((onGrid / spacingArr.length).toFixed(2)) : 1,
-            smallTapTargets,
-            totalTapTargets,
             lowContrastNodes,
             minContrastRatio: Number(minContrast.toFixed(2)),
             viewportWidth: window.innerWidth,
@@ -8181,14 +8741,30 @@ async function renderPageWithBrowser(rawUrl, opts = {}) {
       const finalUrl = redactUrlSecrets(page.url() || safeTarget.url.toString());
       const cleanHtml = redactSensitiveHtml(domCapture.html);
       const cleanTitle = redactSensitiveText(domCapture.title || finalUrl).slice(0, 140);
+      const tapEval = evaluateTapTargets(
+        Array.isArray(domCapture.rawTapTargetBoxes) ? domCapture.rawTapTargetBoxes : [],
+        TAP_TARGET_MIN_CSS_PX
+      );
       const renderedMetrics = sanitizeRenderedMetrics({
         ...domCapture.renderedMetricsRaw,
+        smallTapTargets: tapEval.smallTapTargets,
+        totalTapTargets: tapEval.totalTapTargets,
+        exemptInlineTapTargets: tapEval.exemptInlineTapTargets,
+        exemptSpacingTapTargets: tapEval.exemptSpacingTapTargets,
+        tapTargetThresholdPx: TAP_TARGET_MIN_CSS_PX,
         ...screenshotDataUrl ? { screenshotDataUrl } : {}
       });
-      if (!renderedMetrics || domCapture.wordCount < 5) {
+      if (!renderedMetrics || domCapture.wordCount < 30 && domCapture.meaningfulElementCount < 3) {
         throw unprocessableEntity(
-          "Even after executing JavaScript in a headless browser, the page rendered almost no readable content. Try pasting the HTML snapshot directly.",
-          "RENDER_EMPTY_CONTENT"
+          `Even after executing JavaScript, this page had insufficient content to score (${domCapture.wordCount} visible word(s) and ${domCapture.meaningfulElementCount} interactive/media element(s); at least 30 visible words or 3 meaningful elements are required).`,
+          "INSUFFICIENT_CONTENT",
+          {
+            status: "insufficient-content",
+            url: finalUrl,
+            wordCount: domCapture.wordCount,
+            meaningfulElementCount: domCapture.meaningfulElementCount,
+            scoringVersion: SCORING_VERSION
+          }
         );
       }
       return {
@@ -8211,6 +8787,416 @@ async function renderPageWithBrowser(rawUrl, opts = {}) {
     throw badGateway(
       `Browser renderer could not complete for this page (${msg.slice(0, 160)}). Try Paste Rendered HTML or run the PageLens Chrome Extension.`,
       "RENDER_FAILED"
+    );
+  } finally {
+    if (browser) {
+      if (remote) {
+        await browser.disconnect().catch(() => {
+        });
+      } else {
+        await browser.close().catch(() => {
+        });
+      }
+    }
+  }
+}
+
+// server/screenshots.ts
+import { GoogleGenAI as GoogleGenAI3 } from "@google/genai";
+var SCREENSHOT_LEGAL_NOTICE = "Captured ephemerally on request for a publicly accessible URL and delivered directly to your browser. PageLens does not store or redistribute captures; do not use automated captures to bypass logins, paywalls, or site Terms of Service.";
+var LOGIN_URL_PATTERN = /(\/login|\/signin|\/sign-in|\/authwall|\/uas\/login|\/accounts\/login|accounts\.google\.com|\/checkpoint\/|\/challenge\/)/i;
+var LOGIN_TITLE_PATTERN = /^(log\s*in|sign\s*in|sign\s*up|join\s+linkedin|login\s*•\s*instagram|security\s+check|attention\s+required)/i;
+function detectLoginWall(finalUrl, title) {
+  return LOGIN_URL_PATTERN.test(finalUrl) || LOGIN_TITLE_PATTERN.test(title.trim());
+}
+function approxBytesFromBase64(b64) {
+  return Math.floor(b64.length * 3 / 4);
+}
+async function generateGeminiVisualSummary(imageBase64, mimeType, pageTitle, targetUrl) {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || !imageBase64) return void 0;
+  let timer;
+  try {
+    const ai = new GoogleGenAI3({
+      apiKey,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+    });
+    const interactionPromise = ai.interactions.create({
+      model: "gemini-3.5-flash-lite",
+      system_instruction: "Describe the captured webpage screenshot concisely in 2 plain English sentences: what kind of page/profile it shows, its main visual layout, and whether any blocking/login overlay appeared. Never mention API keys or invent details not visible.",
+      input: [
+        {
+          type: "image",
+          mime_type: mimeType,
+          data: imageBase64
+        },
+        {
+          type: "text",
+          text: `Captured page title: "${pageTitle}" (${targetUrl}). Summarize the visible screenshot.`
+        }
+      ],
+      store: false
+    });
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("GEMINI_SUMMARY_TIMEOUT")), 9e3);
+    });
+    const interaction = await Promise.race([interactionPromise, timeoutPromise]);
+    const text = interaction.output_text?.trim();
+    return text ? redactSensitiveText(text).slice(0, 600) : void 0;
+  } catch (err) {
+    console.warn(
+      "[screenshots] Gemini visual summary skipped:",
+      scrubSensitiveErrorText(err instanceof Error ? err.message : String(err))
+    );
+    return void 0;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+async function captureViaPageSpeedFallback(safeUrl, viewports) {
+  const apiKey = process.env.PAGESPEED_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("NO_PAGESPEED_FALLBACK");
+  }
+  const wantsMobile = viewports.includes("mobile");
+  const wantsDesktop = viewports.includes("desktop") || viewports.includes("fullpage") || !wantsMobile;
+  const screenshots = [];
+  let resolvedUrl = safeUrl;
+  const strategies = [];
+  if (wantsDesktop) {
+    const t = [];
+    if (viewports.includes("desktop")) t.push("desktop");
+    if (viewports.includes("fullpage")) t.push("fullpage");
+    if (t.length === 0) t.push("desktop");
+    strategies.push({ strategy: "desktop", targets: t });
+  }
+  if (wantsMobile) {
+    strategies.push({ strategy: "mobile", targets: ["mobile"] });
+  }
+  for (const item of strategies) {
+    const endpoint = new URL("https://www.googleapis.com/pagespeedonline/v5/runPagespeed");
+    endpoint.searchParams.set("url", safeUrl);
+    endpoint.searchParams.set("strategy", item.strategy);
+    endpoint.searchParams.set("category", "performance");
+    endpoint.searchParams.set("key", apiKey);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 16e3);
+    try {
+      const resp = await fetch(endpoint.toString(), {
+        method: "GET",
+        signal: controller.signal,
+        headers: { Accept: "application/json" }
+      });
+      if (!resp.ok) continue;
+      const data = await resp.json();
+      if (data.lighthouseResult?.finalUrl) {
+        resolvedUrl = redactUrlSecrets(data.lighthouseResult.finalUrl);
+      }
+      const finalShot = data.lighthouseResult?.audits?.["final-screenshot"]?.details;
+      const fullShot = data.lighthouseResult?.audits?.["full-page-screenshot"]?.details?.screenshot;
+      for (const vp of item.targets) {
+        const chosen = vp === "fullpage" && fullShot?.data ? fullShot : finalShot;
+        if (!chosen?.data || !chosen.data.startsWith("data:image/")) continue;
+        const mimeMatch = /^data:(image\/(?:png|jpeg));base64,(.+)$/i.exec(chosen.data);
+        if (!mimeMatch) continue;
+        const mimeType = mimeMatch[1].toLowerCase() === "image/png" ? "image/png" : "image/jpeg";
+        const b64 = mimeMatch[2];
+        screenshots.push({
+          id: `${vp}-${item.strategy}`,
+          label: vp === "fullpage" ? "Full Page (PageSpeed Capture)" : vp === "mobile" ? "Mobile Viewport (PageSpeed Capture)" : "Desktop Viewport (PageSpeed Capture)",
+          viewport: vp,
+          width: chosen.width || (vp === "mobile" ? 412 : 1350),
+          height: chosen.height || (vp === "mobile" ? 823 : 940),
+          mimeType,
+          dataUrl: chosen.data,
+          byteSize: approxBytesFromBase64(b64),
+          fullPage: vp === "fullpage"
+        });
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (screenshots.length === 0) {
+    throw new Error("PAGESPEED_NO_SCREENSHOTS");
+  }
+  return {
+    finalUrl: resolvedUrl,
+    title: new URL(resolvedUrl).hostname,
+    screenshots
+  };
+}
+async function captureWebsiteScreenshots(opts) {
+  const startedAt = Date.now();
+  let safeTarget;
+  try {
+    safeTarget = await assertSafeExternalUrl(opts.url);
+  } catch (err) {
+    throw badRequest(
+      err instanceof Error ? err.message : "Please enter a valid public http or https URL.",
+      "UNSAFE_OR_INVALID_URL"
+    );
+  }
+  const viewports = opts.viewports && opts.viewports.length > 0 ? Array.from(new Set(opts.viewports)) : ["desktop", "mobile"];
+  const requestedFormat = opts.format === "png" ? "png" : "jpeg";
+  const overallTimeoutMs = opts.timeoutMs ?? (process.env.VERCEL === "1" ? 24e3 : 3e4);
+  let browser = null;
+  let remote = false;
+  try {
+    const launched = await launchSecureBrowser();
+    browser = launched.browser;
+    remote = launched.remote;
+    const context = await browser.createBrowserContext();
+    try {
+      const page = await context.newPage();
+      await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+      await page.setUserAgent(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+      );
+      page.on("dialog", (dialog) => {
+        dialog.dismiss().catch(() => {
+        });
+      });
+      const hostSafetyCache = /* @__PURE__ */ new Map();
+      const isUrlAllowed = (reqUrl) => {
+        if (reqUrl.startsWith("data:") || reqUrl.startsWith("blob:") || reqUrl === "about:blank") {
+          return Promise.resolve(true);
+        }
+        let parsed;
+        try {
+          parsed = new URL(reqUrl);
+        } catch {
+          return Promise.resolve(false);
+        }
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          return Promise.resolve(false);
+        }
+        const hostKey = `${parsed.protocol}//${parsed.host.toLowerCase()}`;
+        const existing = hostSafetyCache.get(hostKey);
+        if (existing) return existing;
+        const check = assertSafeExternalUrl(reqUrl).then(() => true).catch(() => false);
+        hostSafetyCache.set(hostKey, check);
+        return check;
+      };
+      await page.setRequestInterception(true);
+      page.on("request", (request) => {
+        const rType = request.resourceType();
+        if (rType === "media" || rType === "websocket" || rType === "eventsource") {
+          request.abort("blockedbyclient").catch(() => {
+          });
+          return;
+        }
+        isUrlAllowed(request.url()).then((allowed) => {
+          if (!allowed) return request.abort("accessdenied");
+          return request.continue();
+        }).catch(() => {
+          request.abort("failed").catch(() => {
+          });
+        });
+      });
+      const navBudget = Math.max(7e3, Math.min(15e3, overallTimeoutMs - (Date.now() - startedAt) - 5e3));
+      try {
+        await page.goto(safeTarget.url.toString(), {
+          waitUntil: "networkidle2",
+          timeout: navBudget
+        });
+      } catch (err) {
+        if (err instanceof Error && /ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_REFUSED|ERR_ABORTED/i.test(err.message)) {
+          throw unprocessableEntity(
+            `Unable to load ${safeTarget.url.hostname} inside the browser renderer.`,
+            "SCREENSHOT_NAVIGATION_FAILED"
+          );
+        }
+      }
+      await new Promise((r) => setTimeout(r, 450));
+      await page.evaluate("new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))").catch(() => {
+      });
+      const finalUrl = redactUrlSecrets(page.url() || safeTarget.url.toString());
+      const rawTitle = await page.title().catch(() => "");
+      const cleanTitle = redactSensitiveText(rawTitle || safeTarget.url.hostname).slice(0, 140);
+      const loginWallDetected = detectLoginWall(finalUrl, cleanTitle);
+      const screenshots = [];
+      const captureSingle = async (params) => {
+        await page.setViewport({
+          width: params.width,
+          height: params.height,
+          isMobile: params.isMobile,
+          hasTouch: params.isMobile,
+          deviceScaleFactor: params.deviceScaleFactor
+        });
+        await new Promise((r) => setTimeout(r, 220));
+        const docDims = await page.evaluate(() => ({
+          scrollHeight: Math.min(
+            6e3,
+            Math.max(
+              document.documentElement?.scrollHeight || 0,
+              document.body?.scrollHeight || 0,
+              window.innerHeight
+            )
+          )
+        })).catch(() => ({ scrollHeight: params.height }));
+        let usedFormat = requestedFormat;
+        let b64 = await page.screenshot({
+          type: usedFormat,
+          ...usedFormat === "jpeg" ? { quality: 82 } : {},
+          fullPage: params.fullPage,
+          ...params.fullPage ? {
+            clip: {
+              x: 0,
+              y: 0,
+              width: params.width,
+              height: docDims.scrollHeight
+            }
+          } : {},
+          encoding: "base64"
+        });
+        if (b64.length > 15e5 && usedFormat === "png") {
+          usedFormat = "jpeg";
+          b64 = await page.screenshot({
+            type: "jpeg",
+            quality: 76,
+            fullPage: params.fullPage,
+            ...params.fullPage ? {
+              clip: {
+                x: 0,
+                y: 0,
+                width: params.width,
+                height: docDims.scrollHeight
+              }
+            } : {},
+            encoding: "base64"
+          });
+        }
+        const mimeType = usedFormat === "png" ? "image/png" : "image/jpeg";
+        screenshots.push({
+          id: params.viewport,
+          label: params.label,
+          viewport: params.viewport,
+          width: params.width,
+          height: params.fullPage ? docDims.scrollHeight : params.height,
+          mimeType,
+          dataUrl: `data:${mimeType};base64,${b64}`,
+          byteSize: approxBytesFromBase64(b64),
+          fullPage: params.fullPage
+        });
+      };
+      if (viewports.includes("desktop")) {
+        await captureSingle({
+          viewport: "desktop",
+          label: "Desktop (1440\xD7900)",
+          width: 1440,
+          height: 900,
+          isMobile: false,
+          deviceScaleFactor: 1,
+          fullPage: false
+        });
+      }
+      if (viewports.includes("fullpage")) {
+        await captureSingle({
+          viewport: "fullpage",
+          label: "Full Page (Desktop)",
+          width: 1440,
+          height: 900,
+          isMobile: false,
+          deviceScaleFactor: 1,
+          fullPage: true
+        });
+      }
+      if (viewports.includes("mobile")) {
+        await captureSingle({
+          viewport: "mobile",
+          label: "Mobile (390\xD7844)",
+          width: 390,
+          height: 844,
+          isMobile: true,
+          deviceScaleFactor: 2,
+          fullPage: false
+        });
+      }
+      if (screenshots.length === 0) {
+        throw badGateway("No screenshots could be captured for this URL.", "SCREENSHOT_EMPTY");
+      }
+      let geminiCaption;
+      let captionSource = "none";
+      if (opts.includeGeminiSummary) {
+        const primary = screenshots[0];
+        const b64Part = primary.dataUrl.split(",")[1] || "";
+        const summary = await generateGeminiVisualSummary(
+          b64Part,
+          primary.mimeType,
+          cleanTitle,
+          finalUrl
+        );
+        if (summary) {
+          geminiCaption = summary;
+          captionSource = "gemini";
+        }
+      }
+      return {
+        url: safeTarget.url.toString(),
+        finalUrl,
+        title: cleanTitle,
+        capturedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        engine: "headless-chromium",
+        loginWallDetected,
+        ...loginWallDetected ? {
+          loginWallNote: "This site redirected to a sign-in or verification screen. Anonymous server browsers cannot capture private/logged-in profiles\u2014open the profile in Chrome and use the PageLens Chrome Extension to capture your active tab."
+        } : {},
+        ...geminiCaption ? { geminiCaption } : {},
+        captionSource,
+        screenshots,
+        legalNotice: SCREENSHOT_LEGAL_NOTICE
+      };
+    } finally {
+      await context.close().catch(() => {
+      });
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === "AppHttpError") {
+      throw err;
+    }
+    try {
+      const psi = await captureViaPageSpeedFallback(safeTarget.url.toString(), viewports);
+      const loginWallDetected = detectLoginWall(psi.finalUrl, psi.title);
+      let geminiCaption;
+      let captionSource = "none";
+      if (opts.includeGeminiSummary && psi.screenshots[0]) {
+        const primary = psi.screenshots[0];
+        const b64Part = primary.dataUrl.split(",")[1] || "";
+        const summary = await generateGeminiVisualSummary(
+          b64Part,
+          primary.mimeType,
+          psi.title,
+          psi.finalUrl
+        );
+        if (summary) {
+          geminiCaption = summary;
+          captionSource = "gemini";
+        }
+      }
+      return {
+        url: safeTarget.url.toString(),
+        finalUrl: psi.finalUrl,
+        title: psi.title,
+        capturedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        engine: "pagespeed-fallback",
+        loginWallDetected,
+        ...loginWallDetected ? {
+          loginWallNote: "This site showed a sign-in screen. For logged-in profiles, capture directly with the PageLens Chrome Extension."
+        } : {},
+        ...geminiCaption ? { geminiCaption } : {},
+        captionSource,
+        screenshots: psi.screenshots,
+        legalNotice: SCREENSHOT_LEGAL_NOTICE
+      };
+    } catch {
+    }
+    const msg = scrubSensitiveErrorText(
+      err instanceof Error ? err.message : "Unable to capture screenshots for this URL."
+    );
+    throw badGateway(
+      `Headless browser screenshot engine could not run (${msg.slice(0, 150)}). Configure BROWSER_WS_ENDPOINT, CHROME_EXECUTABLE_PATH, or PAGESPEED_API_KEY in your environment, or use the PageLens Chrome Extension for live tab capture.`,
+      "SCREENSHOT_CAPTURE_FAILED"
     );
   } finally {
     if (browser) {
@@ -8388,6 +9374,1038 @@ async function fetchSitemapUrls(rawUrl, maxUrls = 100) {
     totalFound: urls.length,
     isIndex: true,
     childSitemaps: parsedSitemap.childSitemaps
+  };
+}
+
+// server/subscriptions.ts
+import crypto5 from "node:crypto";
+import net4 from "node:net";
+import { z as z2 } from "zod";
+
+// server/emailTemplates.ts
+function escapeHtml(raw) {
+  return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function getAppBaseUrl() {
+  const raw = process.env.APP_URL?.trim();
+  if (!raw) {
+    throw badGateway(
+      "APP_URL is not configured on the server; cannot generate email action links.",
+      "APP_URL_MISSING"
+    );
+  }
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw badGateway("APP_URL is not a valid URL.", "APP_URL_INVALID");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw badGateway("APP_URL must use http or https.", "APP_URL_INVALID");
+  }
+  return parsed.origin + parsed.pathname.replace(/\/+$/, "");
+}
+function buildActionLinks(params) {
+  const appUrl = getAppBaseUrl();
+  return {
+    appUrl,
+    ...params.confirmToken ? {
+      confirmPageUrl: `${appUrl}/?view=subscribe&action=confirm&token=${encodeURIComponent(params.confirmToken)}`
+    } : {},
+    unsubscribePageUrl: `${appUrl}/?view=subscribe&action=unsubscribe&token=${encodeURIComponent(params.unsubscribeToken)}`,
+    oneClickUnsubscribeUrl: `${appUrl}/api/subscriptions/unsubscribe?token=${encodeURIComponent(params.unsubscribeToken)}`
+  };
+}
+function wrapEmailLayout(params) {
+  const bg = params.accentBg || "#521B29";
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body style="margin:0;padding:24px;background:#F3EDE2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#241016;">
+  <div style="display:none;max-height:0;overflow:hidden;">${escapeHtml(params.preheader)}</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#FFF9F0;border:1px solid #DDD0C2;border-radius:14px;overflow:hidden;">
+    <tr>
+      <td style="background:${bg};padding:20px 24px;color:#FFF9F0;">
+        <div style="font-size:11px;letter-spacing:0.08em;text-transform:uppercase;opacity:0.85;">PageLens Monitoring</div>
+        <h1 style="margin:6px 0 0;font-size:20px;line-height:1.3;font-weight:700;color:#FFF9F0;">${escapeHtml(params.heading)}</h1>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:24px;font-size:14px;line-height:1.6;color:#241016;">
+        ${params.bodyHtml}
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:16px 24px;background:#EAE1D3;border-top:1px solid #DDD0C2;font-size:12px;color:#5A3F47;">
+        You are receiving this email because you requested PageLens monitoring alerts.
+        <a href="${escapeHtml(params.unsubscribePageUrl)}" style="color:#521B29;font-weight:600;">Unsubscribe anytime</a>.
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+function buildConfirmEmail(params) {
+  const safeUrl = escapeHtml(params.targetUrl);
+  const safeConfirm = escapeHtml(params.confirmPageUrl);
+  const subject = `Confirm your ${params.frequency} PageLens monitoring for ${params.targetUrl}`;
+  const bodyHtml = `
+    <p style="margin-top:0;">Please confirm that you want to receive <strong>${params.frequency}</strong> PageLens PDF audit reports and score-drop warnings for:</p>
+    <p style="padding:10px 14px;background:#F3EDE2;border:1px solid #DDD0C2;border-radius:8px;font-family:monospace;font-size:13px;word-break:break-all;">${safeUrl}</p>
+    <p style="margin:22px 0;">
+      <a href="${safeConfirm}" style="display:inline-block;padding:12px 20px;background:#521B29;color:#FFF9F0;text-decoration:none;border-radius:8px;font-weight:600;">Review &amp; Confirm Subscription</a>
+    </p>
+    <p style="font-size:12px;color:#5A3F47;">No reports will be sent until you open this link and click Confirm. If you did not request monitoring, you can safely ignore this message.</p>
+  `;
+  const text = [
+    `Confirm your ${params.frequency} PageLens monitoring for ${params.targetUrl}`,
+    "",
+    `Open this page and click Confirm to activate alerts:`,
+    params.confirmPageUrl,
+    "",
+    `No reports will be sent until you confirm.`,
+    `Unsubscribe: ${params.unsubscribePageUrl}`
+  ].join("\n");
+  return {
+    subject,
+    html: wrapEmailLayout({
+      heading: "Confirm your PageLens subscription",
+      preheader: `Confirm ${params.frequency} audit monitoring for ${params.targetUrl}`,
+      bodyHtml,
+      unsubscribePageUrl: params.unsubscribePageUrl
+    }),
+    text
+  };
+}
+function buildWelcomeEmail(params) {
+  const safeUrl = escapeHtml(params.targetUrl);
+  const subject = `PageLens monitoring active (${params.frequency}) \u2014 ${params.targetUrl}`;
+  const bodyHtml = `
+    <p style="margin-top:0;">Your <strong>${params.frequency}</strong> website monitoring is now confirmed for:</p>
+    <p style="padding:10px 14px;background:#F3EDE2;border:1px solid #DDD0C2;border-radius:8px;font-family:monospace;font-size:13px;word-break:break-all;">${safeUrl}</p>
+    <ul style="padding-left:18px;color:#4A2530;">
+      <li>Your first scheduled audit establishes your baseline score.</li>
+      <li>Each ${params.frequency} run includes a full 5-pillar PDF report attached to your email.</li>
+      <li>If your overall score drops by <strong>10 or more points</strong> under the same scoring version, we send an immediate warning email.</li>
+    </ul>
+    <p style="margin:20px 0 0;">
+      <a href="${escapeHtml(params.appUrl)}" style="display:inline-block;padding:10px 18px;background:#762B3C;color:#FFF9F0;text-decoration:none;border-radius:8px;font-weight:600;">Open PageLens Workbench</a>
+    </p>
+  `;
+  const text = [
+    `PageLens ${params.frequency} monitoring is now active for ${params.targetUrl}.`,
+    `Your first audit sets the baseline. Each ${params.frequency} report includes a PDF, and drops of 10+ points trigger a warning.`,
+    `Open PageLens: ${params.appUrl}`,
+    `Unsubscribe: ${params.unsubscribePageUrl}`
+  ].join("\n");
+  return {
+    subject,
+    html: wrapEmailLayout({
+      heading: "Monitoring is now active",
+      preheader: `${params.frequency} reports and score-drop alerts enabled`,
+      bodyHtml,
+      unsubscribePageUrl: params.unsubscribePageUrl
+    }),
+    text
+  };
+}
+function buildReportEmail(params) {
+  const { audit } = params;
+  const target = audit.targetUrl || audit.title;
+  const scoreDisplay = audit.overallScore === null ? "N/A" : `${audit.overallScore}/100 (${audit.overallGrade})`;
+  const subject = `[PageLens ${params.frequency === "daily" ? "Daily" : "Weekly"}] ${target} \u2014 Score ${scoreDisplay}`;
+  const pillarIds = ["uiux", "practicality", "aesthetics", "performance", "accessibility"];
+  const pillarRowsHtml = pillarIds.map((id) => {
+    const p = audit.pillars[id];
+    const val = p.score === null ? "N/A" : `${p.score}/100 (${p.grade})`;
+    return `<tr>
+        <td style="padding:8px 10px;border-bottom:1px solid #EAE1D3;font-weight:600;">${escapeHtml(p.name)}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #EAE1D3;text-align:right;font-family:monospace;">${escapeHtml(val)}</td>
+      </tr>`;
+  }).join("");
+  const deltaLine = params.isBaseline ? "Baseline scan recorded for future comparisons." : typeof params.previousScore === "number" && typeof audit.overallScore === "number" ? `Change vs previous scan: ${audit.overallScore - params.previousScore >= 0 ? "+" : ""}${audit.overallScore - params.previousScore} pts.` : "";
+  const fallbackHtml = audit.commentarySource === "fallback" ? `<p style="padding:10px 12px;background:#FFF4E5;border:1px solid #E5A93C;border-radius:8px;font-size:12px;color:#6E4108;">AI commentary was unavailable. This text was generated from rule-based checks. Scores are not affected.</p>` : "";
+  const bodyHtml = `
+    <p style="margin-top:0;">Here is your scheduled <strong>${params.frequency}</strong> audit for <strong>${escapeHtml(target)}</strong> (Rubric v${escapeHtml(audit.scoringVersion)}).</p>
+    <div style="padding:14px 16px;background:#F3EDE2;border:1px solid #DDD0C2;border-radius:10px;margin:14px 0;">
+      <div style="font-size:12px;color:#5A3F47;">Overall Score</div>
+      <div style="font-size:26px;font-weight:700;color:#521B29;">${escapeHtml(scoreDisplay)}</div>
+      ${deltaLine ? `<div style="font-size:12px;color:#4A2530;margin-top:4px;">${escapeHtml(deltaLine)}</div>` : ""}
+    </div>
+    ${fallbackHtml}
+    <p>${escapeHtml(audit.executiveSummary)}</p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:14px 0;font-size:13px;">
+      ${pillarRowsHtml}
+    </table>
+    <p style="font-size:12px;color:#5A3F47;">Your full PDF report is attached to this email.</p>
+    <p style="margin:18px 0 0;">
+      <a href="${escapeHtml(params.appUrl)}" style="display:inline-block;padding:10px 18px;background:#521B29;color:#FFF9F0;text-decoration:none;border-radius:8px;font-weight:600;">Run Live Check in PageLens</a>
+    </p>
+  `;
+  const text = [
+    `PageLens ${params.frequency} report for ${target}`,
+    `Overall Score: ${scoreDisplay} (Rubric v${audit.scoringVersion})`,
+    deltaLine,
+    "",
+    audit.executiveSummary,
+    "",
+    ...pillarIds.map((id) => {
+      const p = audit.pillars[id];
+      return `- ${p.name}: ${p.score === null ? "N/A" : `${p.score}/100 (${p.grade})`}`;
+    }),
+    "",
+    `Full PDF report attached.`,
+    `Open PageLens: ${params.appUrl}`,
+    `Unsubscribe: ${params.unsubscribePageUrl}`
+  ].filter(Boolean).join("\n");
+  return {
+    subject,
+    html: wrapEmailLayout({
+      heading: `Score ${scoreDisplay} \u2014 ${audit.title || target}`,
+      preheader: `${params.frequency} PageLens PDF report for ${target}`,
+      bodyHtml,
+      unsubscribePageUrl: params.unsubscribePageUrl
+    }),
+    text
+  };
+}
+function buildScoreDropEmail(params) {
+  const target = params.audit.targetUrl || params.audit.title;
+  const subject = `[Score Drop Alert -${params.drop} pts] ${target} fell from ${params.previousScore} to ${params.currentScore}`;
+  const topWins = (params.audit.quickWins || []).slice(0, 4);
+  const winsHtml = topWins.length ? `<ul style="padding-left:18px;color:#4A2530;">${topWins.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>` : "";
+  const bodyHtml = `
+    <p style="margin-top:0;">PageLens detected a score drop of <strong>${params.drop} points</strong> for <strong>${escapeHtml(target)}</strong> under Rubric v${escapeHtml(params.audit.scoringVersion)}:</p>
+    <div style="padding:14px 16px;background:#FFF1F2;border:1px solid #FECDD3;border-radius:10px;margin:14px 0;">
+      <div style="font-size:13px;color:#9F1239;font-weight:700;">Score fell ${params.previousScore} &rarr; ${params.currentScore} (-${params.drop} pts)</div>
+    </div>
+    ${topWins.length ? `<div style="font-weight:600;margin-bottom:6px;">Top recommended fixes:</div>${winsHtml}` : ""}
+    <p style="margin:18px 0 0;">
+      <a href="${escapeHtml(params.appUrl)}" style="display:inline-block;padding:10px 18px;background:#9F1239;color:#FFF9F0;text-decoration:none;border-radius:8px;font-weight:600;">Inspect Issues in PageLens</a>
+    </p>
+  `;
+  const text = [
+    `SCORE DROP ALERT: ${target}`,
+    `Overall score fell ${params.drop} points (${params.previousScore} -> ${params.currentScore}) on Rubric v${params.audit.scoringVersion}.`,
+    "",
+    ...topWins.length ? ["Top recommendations:", ...topWins.map((w, i) => `${i + 1}. ${w}`), ""] : [],
+    `Inspect in PageLens: ${params.appUrl}`,
+    `Unsubscribe: ${params.unsubscribePageUrl}`
+  ].join("\n");
+  return {
+    subject,
+    html: wrapEmailLayout({
+      heading: `Score Drop Warning (-${params.drop} pts)`,
+      preheader: `${target} dropped from ${params.previousScore} to ${params.currentScore}`,
+      bodyHtml,
+      unsubscribePageUrl: params.unsubscribePageUrl,
+      accentBg: "#9F1239"
+    }),
+    text
+  };
+}
+
+// server/mailer.ts
+import nodemailer from "nodemailer";
+var testMailSender = null;
+var cachedTransporter = null;
+var cachedUser = null;
+function getGmailCredentials() {
+  const user = process.env.GMAIL_USER?.trim();
+  const pass = process.env.GMAIL_APP_PASSWORD?.trim();
+  if (!user || !pass) {
+    throw badGateway(
+      "Gmail SMTP delivery is not configured (GMAIL_USER and GMAIL_APP_PASSWORD are required).",
+      "MAILER_NOT_CONFIGURED"
+    );
+  }
+  return { user, pass };
+}
+function getTransporter() {
+  const { user, pass } = getGmailCredentials();
+  if (!cachedTransporter || cachedUser !== user) {
+    cachedTransporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: { user, pass }
+    });
+    cachedUser = user;
+  }
+  return {
+    transporter: cachedTransporter,
+    fromAddress: `PageLens Monitor <${user}>`
+  };
+}
+async function sendMail(input) {
+  if (testMailSender) {
+    return testMailSender(input);
+  }
+  const { transporter, fromAddress } = getTransporter();
+  const headers = {};
+  if (input.oneClickUnsubscribeUrl) {
+    headers["List-Unsubscribe"] = `<${input.oneClickUnsubscribeUrl}>`;
+    headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click";
+  }
+  try {
+    const info = await transporter.sendMail({
+      from: fromAddress,
+      to: input.to,
+      subject: input.subject,
+      text: input.text,
+      html: input.html,
+      headers,
+      attachments: input.attachments?.map((att) => ({
+        filename: att.filename,
+        content: att.content,
+        contentType: att.contentType
+      }))
+    });
+    return { messageId: info.messageId || "sent" };
+  } catch (err) {
+    const msg = scrubSensitiveErrorText(err instanceof Error ? err.message : String(err));
+    throw badGateway(`Unable to deliver email (${msg}).`, "EMAIL_DELIVERY_FAILED");
+  }
+}
+
+// server/reportPdf.ts
+import { jsPDF } from "jspdf";
+import autoTable from "jspdf-autotable";
+var INK = [36, 16, 22];
+var BURGUNDY = [82, 27, 41];
+var MUTED = [90, 63, 71];
+var BORDER = [221, 208, 194];
+var EMERALD = [5, 150, 105];
+var AMBER = [180, 83, 9];
+var CRIMSON = [190, 18, 60];
+function scoreRgb(score) {
+  if (score === null) return MUTED;
+  if (score >= 78) return EMERALD;
+  if (score >= 58) return AMBER;
+  return CRIMSON;
+}
+function buildAuditReportPdfBuffer(audit, scoreDrop) {
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const margin = 14;
+  doc.setFillColor(...BURGUNDY);
+  doc.rect(0, 0, pageWidth, 42, "F");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  doc.setTextColor(255, 249, 240);
+  doc.text("PAGELENS SCHEDULED MONITORING REPORT", margin, 12);
+  doc.setFontSize(17);
+  doc.setTextColor(255, 255, 255);
+  const titleLines = doc.splitTextToSize(audit.title || "Website Audit", 132);
+  doc.text(titleLines.slice(0, 2), margin, 21);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(238, 222, 226);
+  const urlLine = audit.targetUrl || `Input mode: ${audit.inputMode}`;
+  doc.text(doc.splitTextToSize(urlLine, 132)[0] || "", margin, 32);
+  doc.text(
+    `Scanned ${new Date(audit.createdAt).toUTCString()} \xB7 Rubric v${audit.scoringVersion}`,
+    margin,
+    37
+  );
+  doc.setFillColor(...scoreRgb(audit.overallScore));
+  doc.roundedRect(156, 9, 40, 24, 2, 2, "F");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(19);
+  doc.setTextColor(255, 255, 255);
+  doc.text(audit.overallScore === null ? "N/A" : String(audit.overallScore), 176, 21, { align: "center" });
+  doc.setFontSize(8.5);
+  doc.text(
+    audit.overallScore === null ? "NOT SCORED" : `GRADE ${audit.overallGrade}`,
+    176,
+    28,
+    { align: "center" }
+  );
+  let y = 50;
+  if (scoreDrop) {
+    doc.setFillColor(255, 241, 242);
+    doc.setDrawColor(...CRIMSON);
+    doc.roundedRect(margin, y, 182, 13, 1.5, 1.5, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...CRIMSON);
+    doc.text(
+      `SCORE DROP WARNING: Overall score fell ${scoreDrop.drop} points (${scoreDrop.previousScore} -> ${scoreDrop.currentScore}) on Rubric v${audit.scoringVersion}.`,
+      margin + 4,
+      y + 8
+    );
+    y += 18;
+  }
+  if (audit.commentarySource === "fallback") {
+    const notice = "AI commentary was unavailable. This text was generated from rule-based checks. Scores are not affected.";
+    const noticeLines = doc.splitTextToSize(notice, 174);
+    const boxH = Math.max(11, 5 + noticeLines.length * 4);
+    doc.setFillColor(255, 249, 240);
+    doc.setDrawColor(...AMBER);
+    doc.roundedRect(margin, y, 182, boxH, 1.5, 1.5, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(...AMBER);
+    doc.text(noticeLines, margin + 4, y + 6);
+    y += boxH + 5;
+  }
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11.5);
+  doc.setTextColor(...INK);
+  doc.text(audit.verdictTitle || "Audit Summary", margin, y);
+  y += 5;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(...MUTED);
+  const summaryLines = doc.splitTextToSize(audit.executiveSummary || "No summary provided.", 182);
+  doc.text(summaryLines, margin, y);
+  y += summaryLines.length * 4.5 + 5;
+  const pillarOrder = ["uiux", "practicality", "aesthetics", "performance", "accessibility"];
+  const pillarRows = pillarOrder.map((id) => {
+    const p = audit.pillars[id];
+    const failedCount = (p.checks || []).filter((c) => c.status === "fail").length;
+    return [
+      p.name,
+      p.score === null ? "N/A" : `${p.score}/100 (${p.grade})`,
+      p.source.toUpperCase(),
+      failedCount === 0 ? "All applicable passed/warned" : `${failedCount} failed check(s)`
+    ];
+  });
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin },
+    head: [["Pillar", "Score", "Source", "Check Status"]],
+    body: pillarRows,
+    styles: {
+      fontSize: 8.5,
+      cellPadding: 2.5,
+      textColor: INK,
+      lineColor: BORDER,
+      lineWidth: 0.2
+    },
+    headStyles: {
+      fillColor: BURGUNDY,
+      textColor: [255, 255, 255],
+      fontStyle: "bold"
+    },
+    alternateRowStyles: {
+      fillColor: [250, 245, 238]
+    }
+  });
+  y = (doc.lastAutoTable?.finalY ?? y + 40) + 8;
+  const quickWins = (audit.quickWins || []).slice(0, 6);
+  if (quickWins.length > 0) {
+    if (y > 245) {
+      doc.addPage();
+      y = 18;
+    }
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.setTextColor(...INK);
+    doc.text("Priority Recommendations", margin, y);
+    y += 5;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...MUTED);
+    for (let i = 0; i < quickWins.length; i++) {
+      const lines = doc.splitTextToSize(`${i + 1}. ${quickWins[i]}`, 180);
+      if (y + lines.length * 4 > 280) {
+        doc.addPage();
+        y = 18;
+      }
+      doc.text(lines, margin, y);
+      y += lines.length * 4 + 1.5;
+    }
+  }
+  return Buffer.from(doc.output("arraybuffer"));
+}
+
+// server/subscriptions.ts
+var DAILY_EMAIL_QUOTA_CAP = 445;
+var SCORE_DROP_THRESHOLD = 10;
+var CRON_TIME_BUDGET_MS = 21e3;
+var CRON_BATCH_LIMIT = 4;
+var CRON_MAX_CONTINUATION_HOPS = 15;
+var subscribeRequestSchema = z2.object({
+  email: z2.string().trim().email("Enter a valid email address.").max(254),
+  url: z2.preprocess(
+    (val) => {
+      if (typeof val !== "string") return val;
+      const trimmed = val.trim();
+      if (!trimmed) return "";
+      return normalizeUrlInput(trimmed, { stripHash: true, allowLocalhost: false }) ?? trimmed;
+    },
+    z2.string().trim().min(3, "Enter a public website URL to monitor.").max(2048).refine(
+      (val) => {
+        const norm = normalizeUrlInput(val, { stripHash: true, allowLocalhost: false });
+        if (!norm) return false;
+        try {
+          const bareHost = new URL(norm).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+          if (bareHost === "localhost" || bareHost.endsWith(".localhost")) return false;
+          if (net4.isIP(bareHost) !== 0 && isBlockedIp(bareHost)) return false;
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: "Must be a valid public http or https URL." }
+    )
+  ),
+  frequency: z2.enum(["daily", "weekly"]).default("weekly")
+}).strict();
+var tokenActionSchema = z2.object({
+  token: z2.string().trim().min(16, "Invalid or missing verification token.").max(256)
+}).strict();
+function requireSupabaseConfig() {
+  const rawUrl = process.env.SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!rawUrl || !key) {
+    throw new AppHttpError(
+      503,
+      "Email monitoring requires Supabase to be configured (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY).",
+      "SUPABASE_REQUIRED"
+    );
+  }
+  const candidate = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+  let origin;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw new Error("bad protocol");
+    }
+    origin = parsed.origin;
+  } catch {
+    throw new AppHttpError(503, "SUPABASE_URL is invalid.", "SUPABASE_REQUIRED");
+  }
+  return { url: origin, key };
+}
+async function supabaseRest(pathAndQuery, init = {}) {
+  const cfg = requireSupabaseConfig();
+  const isOpaqueSecretKey = cfg.key.startsWith("sb_secret_");
+  const authHeaders = isOpaqueSecretKey ? { apikey: cfg.key } : { apikey: cfg.key, Authorization: `Bearer ${cfg.key}` };
+  const cleanPath = pathAndQuery.replace(/^\/+/, "");
+  const res = await fetch(`${cfg.url}/rest/v1/${cleanPath}`, {
+    ...init,
+    headers: {
+      ...authHeaders,
+      "Content-Type": "application/json",
+      Prefer: "return=representation",
+      ...init.headers ?? {}
+    }
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw badGateway(
+      `Subscription database error (${res.status}): ${scrubSensitiveErrorText(body).slice(0, 160)}`,
+      "SUPABASE_ERROR"
+    );
+  }
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : void 0;
+  return { data, headers: res.headers };
+}
+function generateOpaqueToken() {
+  return crypto5.randomBytes(32).toString("hex");
+}
+function getPeriodKey(date, frequency) {
+  const utcYear = date.getUTCFullYear();
+  const utcMonth = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const utcDay = String(date.getUTCDate()).padStart(2, "0");
+  if (frequency === "daily") {
+    return `daily:${utcYear}-${utcMonth}-${utcDay}`;
+  }
+  const target = new Date(Date.UTC(utcYear, date.getUTCMonth(), date.getUTCDate()));
+  const dayNum = target.getUTCDay() || 7;
+  target.setUTCDate(target.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(target.getUTCFullYear(), 0, 1));
+  const weekNum = Math.ceil(((target.getTime() - yearStart.getTime()) / 864e5 + 1) / 7);
+  return `weekly:${target.getUTCFullYear()}-W${String(weekNum).padStart(2, "0")}`;
+}
+function computeNextRunAt(fromDate, frequency) {
+  const next = new Date(
+    Date.UTC(fromDate.getUTCFullYear(), fromDate.getUTCMonth(), fromDate.getUTCDate(), 0, 0, 0, 0)
+  );
+  next.setUTCDate(next.getUTCDate() + (frequency === "daily" ? 1 : 7));
+  return next.toISOString();
+}
+function evaluateScoreDrop(params) {
+  const { previousScore, previousScoringVersion, currentScore, currentScoringVersion } = params;
+  if (typeof previousScore !== "number" || typeof currentScore !== "number" || !previousScoringVersion || previousScoringVersion !== currentScoringVersion) {
+    return { shouldWarn: false };
+  }
+  const drop = previousScore - currentScore;
+  if (drop >= SCORE_DROP_THRESHOLD) {
+    return {
+      shouldWarn: true,
+      previousScore,
+      currentScore,
+      drop
+    };
+  }
+  return { shouldWarn: false };
+}
+async function countSentEmailsLast24Hours(now = /* @__PURE__ */ new Date()) {
+  const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1e3).toISOString();
+  const { data, headers } = await supabaseRest(
+    `email_delivery_logs?select=id&status=eq.sent&sent_at=gte.${encodeURIComponent(cutoff)}`,
+    {
+      method: "GET",
+      headers: {
+        Prefer: "count=exact",
+        Range: "0-0"
+      }
+    }
+  );
+  const contentRange = headers.get("content-range");
+  if (contentRange) {
+    const match = /\/(\d+)$/.exec(contentRange.trim());
+    if (match) {
+      return Number(match[1]);
+    }
+  }
+  return Array.isArray(data) ? data.length : 0;
+}
+async function recordEmailDelivery(params) {
+  await supabaseRest("email_delivery_logs", {
+    method: "POST",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({
+      id: crypto5.randomUUID(),
+      subscription_id: params.subscriptionId,
+      recipient_email: params.recipientEmail,
+      email_type: params.emailType,
+      period_key: params.periodKey ?? null,
+      status: params.status ?? "sent",
+      sent_at: (/* @__PURE__ */ new Date()).toISOString()
+    })
+  });
+}
+async function hasSentReportForPeriod(subscriptionId, periodKey) {
+  const { data } = await supabaseRest(
+    `email_delivery_logs?select=id&subscription_id=eq.${encodeURIComponent(subscriptionId)}&email_type=eq.report&period_key=eq.${encodeURIComponent(periodKey)}&status=eq.sent&limit=1`,
+    { method: "GET" }
+  );
+  return Array.isArray(data) && data.length > 0;
+}
+async function createOrRenewSubscription(rawInput) {
+  const parsed = parseOrThrow(subscribeRequestSchema, rawInput);
+  const email = parsed.email.toLowerCase();
+  const targetUrl = parsed.url;
+  const normalizedUrl = normalizeAuditHistoryKey(targetUrl) || targetUrl.toLowerCase();
+  const sentLast24h = await countSentEmailsLast24Hours();
+  if (sentLast24h >= DAILY_EMAIL_QUOTA_CAP) {
+    throw new AppHttpError(
+      429,
+      "Daily email quota reached. Please try again in a few hours.",
+      "EMAIL_QUOTA_REACHED"
+    );
+  }
+  getAppBaseUrl();
+  const { data: existingRows } = await supabaseRest(
+    `email_subscriptions?select=*&email=eq.${encodeURIComponent(email)}&normalized_url=eq.${encodeURIComponent(normalizedUrl)}&limit=1`,
+    { method: "GET" }
+  );
+  const existing = Array.isArray(existingRows) ? existingRows[0] : void 0;
+  const confirmToken = generateOpaqueToken();
+  const unsubscribeToken = existing?.unsubscribe_token || generateOpaqueToken();
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  let subId;
+  if (existing) {
+    subId = existing.id;
+    await supabaseRest(
+      `email_subscriptions?id=eq.${encodeURIComponent(existing.id)}`,
+      {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          target_url: targetUrl,
+          frequency: parsed.frequency,
+          status: "pending",
+          confirm_token: confirmToken,
+          unsubscribe_token: unsubscribeToken,
+          unsubscribed_at: null,
+          processing_until: null,
+          updated_at: nowIso
+        })
+      }
+    );
+  } else {
+    subId = crypto5.randomUUID();
+    await supabaseRest("email_subscriptions", {
+      method: "POST",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        id: subId,
+        email,
+        target_url: targetUrl,
+        normalized_url: normalizedUrl,
+        frequency: parsed.frequency,
+        status: "pending",
+        confirm_token: confirmToken,
+        unsubscribe_token: unsubscribeToken,
+        created_at: nowIso,
+        updated_at: nowIso
+      })
+    });
+  }
+  const links = buildActionLinks({
+    confirmToken,
+    unsubscribeToken
+  });
+  const mail = buildConfirmEmail({
+    targetUrl,
+    frequency: parsed.frequency,
+    confirmPageUrl: links.confirmPageUrl,
+    unsubscribePageUrl: links.unsubscribePageUrl
+  });
+  await sendMail({
+    to: email,
+    subject: mail.subject,
+    html: mail.html,
+    text: mail.text,
+    oneClickUnsubscribeUrl: links.oneClickUnsubscribeUrl
+  });
+  await recordEmailDelivery({
+    subscriptionId: subId,
+    recipientEmail: email,
+    emailType: "confirm"
+  });
+  return {
+    status: "pending_confirmation",
+    email,
+    targetUrl,
+    frequency: parsed.frequency,
+    message: "Confirmation email sent. Open the link in your inbox and click Confirm to start monitoring."
+  };
+}
+async function confirmSubscriptionByToken(rawInput) {
+  const { token } = parseOrThrow(tokenActionSchema, rawInput);
+  const { data: rows } = await supabaseRest(
+    `email_subscriptions?select=*&confirm_token=eq.${encodeURIComponent(token)}&limit=1`,
+    { method: "GET" }
+  );
+  const sub = Array.isArray(rows) ? rows[0] : void 0;
+  if (!sub) {
+    throw notFound("Confirmation link is invalid, expired, or already used.", "INVALID_CONFIRM_TOKEN");
+  }
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  await supabaseRest(
+    `email_subscriptions?id=eq.${encodeURIComponent(sub.id)}`,
+    {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        status: "active",
+        confirm_token: null,
+        confirmed_at: nowIso,
+        next_run_at: sub.next_run_at || nowIso,
+        processing_until: null,
+        updated_at: nowIso
+      })
+    }
+  );
+  let welcomeSent = false;
+  const sentLast24h = await countSentEmailsLast24Hours();
+  if (sentLast24h < DAILY_EMAIL_QUOTA_CAP) {
+    const links = buildActionLinks({ unsubscribeToken: sub.unsubscribe_token });
+    const mail = buildWelcomeEmail({
+      targetUrl: sub.target_url,
+      frequency: sub.frequency,
+      appUrl: links.appUrl,
+      unsubscribePageUrl: links.unsubscribePageUrl
+    });
+    await sendMail({
+      to: sub.email,
+      subject: mail.subject,
+      html: mail.html,
+      text: mail.text,
+      oneClickUnsubscribeUrl: links.oneClickUnsubscribeUrl
+    });
+    await recordEmailDelivery({
+      subscriptionId: sub.id,
+      recipientEmail: sub.email,
+      emailType: "welcome"
+    });
+    welcomeSent = true;
+  }
+  return {
+    status: "active",
+    targetUrl: sub.target_url,
+    frequency: sub.frequency,
+    welcomeSent
+  };
+}
+async function unsubscribeByToken(rawInput) {
+  const { token } = parseOrThrow(tokenActionSchema, rawInput);
+  const { data: rows } = await supabaseRest(
+    `email_subscriptions?select=*&unsubscribe_token=eq.${encodeURIComponent(token)}&limit=1`,
+    { method: "GET" }
+  );
+  const sub = Array.isArray(rows) ? rows[0] : void 0;
+  if (!sub) {
+    throw notFound("Unsubscribe token is invalid.", "INVALID_UNSUBSCRIBE_TOKEN");
+  }
+  if (sub.status !== "unsubscribed") {
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    await supabaseRest(
+      `email_subscriptions?id=eq.${encodeURIComponent(sub.id)}`,
+      {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          status: "unsubscribed",
+          confirm_token: null,
+          unsubscribed_at: nowIso,
+          next_run_at: null,
+          processing_until: null,
+          updated_at: nowIso
+        })
+      }
+    );
+  }
+  return {
+    status: "unsubscribed",
+    targetUrl: sub.target_url
+  };
+}
+function assertValidCronSecret(authHeader) {
+  const expected = process.env.CRON_SECRET?.trim();
+  if (!expected) {
+    throw unauthorized("CRON_SECRET is not configured.", "CRON_SECRET_MISSING");
+  }
+  const match = /^Bearer\s+(.+)$/i.exec((authHeader || "").trim());
+  const provided = match ? match[1].trim() : "";
+  if (!provided) {
+    throw unauthorized("Missing Authorization Bearer token.", "UNAUTHORIZED_CRON");
+  }
+  const expectedBuf = Buffer.from(expected, "utf8");
+  const providedBuf = Buffer.from(provided, "utf8");
+  if (expectedBuf.length !== providedBuf.length || !crypto5.timingSafeEqual(expectedBuf, providedBuf)) {
+    throw unauthorized("Invalid cron authorization token.", "UNAUTHORIZED_CRON");
+  }
+}
+async function runScheduledReportsCron(opts = {}) {
+  const startedAt = Date.now();
+  const hop = Math.max(0, opts.hop ?? 0);
+  const now = opts.now ?? /* @__PURE__ */ new Date();
+  const appUrl = getAppBaseUrl();
+  const gradeUrl = opts.gradeUrlFn ?? (async (targetUrl) => executeGradePipeline({ mode: "url", url: targetUrl }, null));
+  let sentLast24h = await countSentEmailsLast24Hours(now);
+  let processed = 0;
+  let reportsSent = 0;
+  let warningsSent = 0;
+  let skippedDuplicate = 0;
+  let queuedByQuota = 0;
+  let errors = 0;
+  let hasMore = false;
+  let continuationDispatched = false;
+  const auditCache = /* @__PURE__ */ new Map();
+  while (Date.now() - startedAt < CRON_TIME_BUDGET_MS) {
+    if (sentLast24h >= DAILY_EMAIL_QUOTA_CAP) {
+      queuedByQuota += 1;
+      break;
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const { data: dueRows } = await supabaseRest(
+      `email_subscriptions?select=*&status=eq.active&next_run_at=lte.${encodeURIComponent(nowIso)}&or=(processing_until.is.null,processing_until.lt.${encodeURIComponent(nowIso)})&order=next_run_at.asc&limit=${CRON_BATCH_LIMIT}`,
+      { method: "GET" }
+    );
+    if (!Array.isArray(dueRows) || dueRows.length === 0) {
+      hasMore = false;
+      break;
+    }
+    for (const sub of dueRows) {
+      if (Date.now() - startedAt >= CRON_TIME_BUDGET_MS) {
+        hasMore = true;
+        break;
+      }
+      if (sentLast24h >= DAILY_EMAIL_QUOTA_CAP) {
+        queuedByQuota += 1;
+        hasMore = true;
+        break;
+      }
+      const lockUntil = new Date(Date.now() + 9e4).toISOString();
+      await supabaseRest(
+        `email_subscriptions?id=eq.${encodeURIComponent(sub.id)}`,
+        {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({ processing_until: lockUntil })
+        }
+      );
+      processed += 1;
+      const periodKey = getPeriodKey(now, sub.frequency);
+      const nextRunAt = computeNextRunAt(now, sub.frequency);
+      try {
+        const alreadySent = sub.last_sent_period === periodKey || await hasSentReportForPeriod(sub.id, periodKey);
+        if (alreadySent) {
+          skippedDuplicate += 1;
+          await supabaseRest(
+            `email_subscriptions?id=eq.${encodeURIComponent(sub.id)}`,
+            {
+              method: "PATCH",
+              headers: { Prefer: "return=minimal" },
+              body: JSON.stringify({
+                next_run_at: nextRunAt,
+                processing_until: null,
+                updated_at: (/* @__PURE__ */ new Date()).toISOString()
+              })
+            }
+          );
+          continue;
+        }
+        let audit = auditCache.get(sub.normalized_url);
+        if (!audit) {
+          audit = await gradeUrl(sub.target_url);
+          auditCache.set(sub.normalized_url, audit);
+        }
+        const isBaseline = sub.baseline_score === null || sub.last_score === null;
+        const dropEval = evaluateScoreDrop({
+          previousScore: sub.last_score,
+          previousScoringVersion: sub.last_scoring_version,
+          currentScore: audit.overallScore,
+          currentScoringVersion: audit.scoringVersion
+        });
+        const links = buildActionLinks({ unsubscribeToken: sub.unsubscribe_token });
+        const pdfBuffer = buildAuditReportPdfBuffer(
+          audit,
+          dropEval.shouldWarn ? {
+            previousScore: dropEval.previousScore,
+            currentScore: dropEval.currentScore,
+            drop: dropEval.drop
+          } : void 0
+        );
+        const reportMail = buildReportEmail({
+          audit,
+          frequency: sub.frequency,
+          isBaseline,
+          previousScore: sub.last_scoring_version === audit.scoringVersion ? sub.last_score : null,
+          appUrl,
+          unsubscribePageUrl: links.unsubscribePageUrl
+        });
+        await sendMail({
+          to: sub.email,
+          subject: reportMail.subject,
+          html: reportMail.html,
+          text: reportMail.text,
+          oneClickUnsubscribeUrl: links.oneClickUnsubscribeUrl,
+          attachments: [
+            {
+              filename: `pagelens-report-${periodKey.replace(":", "-")}.pdf`,
+              content: pdfBuffer,
+              contentType: "application/pdf"
+            }
+          ]
+        });
+        await recordEmailDelivery({
+          subscriptionId: sub.id,
+          recipientEmail: sub.email,
+          emailType: "report",
+          periodKey
+        });
+        sentLast24h += 1;
+        reportsSent += 1;
+        if (dropEval.shouldWarn && sentLast24h < DAILY_EMAIL_QUOTA_CAP) {
+          const dropMail = buildScoreDropEmail({
+            audit,
+            previousScore: dropEval.previousScore,
+            currentScore: dropEval.currentScore,
+            drop: dropEval.drop,
+            appUrl,
+            unsubscribePageUrl: links.unsubscribePageUrl
+          });
+          await sendMail({
+            to: sub.email,
+            subject: dropMail.subject,
+            html: dropMail.html,
+            text: dropMail.text,
+            oneClickUnsubscribeUrl: links.oneClickUnsubscribeUrl
+          });
+          await recordEmailDelivery({
+            subscriptionId: sub.id,
+            recipientEmail: sub.email,
+            emailType: "score_drop",
+            periodKey
+          });
+          sentLast24h += 1;
+          warningsSent += 1;
+        }
+        const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        await supabaseRest(
+          `email_subscriptions?id=eq.${encodeURIComponent(sub.id)}`,
+          {
+            method: "PATCH",
+            headers: { Prefer: "return=minimal" },
+            body: JSON.stringify({
+              baseline_score: isBaseline ? audit.overallScore : sub.baseline_score,
+              baseline_scoring_version: isBaseline ? audit.scoringVersion : sub.baseline_scoring_version,
+              last_score: audit.overallScore,
+              last_scoring_version: audit.scoringVersion,
+              last_run_at: updatedAt,
+              last_sent_period: periodKey,
+              next_run_at: nextRunAt,
+              processing_until: null,
+              updated_at: updatedAt
+            })
+          }
+        );
+      } catch (err) {
+        errors += 1;
+        const code = err instanceof AppHttpError ? err.code : "CRON_ITEM_ERROR";
+        console.warn(
+          `[cron/reports] Subscription ${sub.id} failed (${code}):`,
+          scrubSensitiveErrorText(err instanceof Error ? err.message : String(err))
+        );
+        const advanceOnUnscorable = err instanceof AppHttpError && (err.code === "NEEDS_RENDERING" || err.code === "INSUFFICIENT_CONTENT");
+        await supabaseRest(
+          `email_subscriptions?id=eq.${encodeURIComponent(sub.id)}`,
+          {
+            method: "PATCH",
+            headers: { Prefer: "return=minimal" },
+            body: JSON.stringify({
+              ...advanceOnUnscorable ? { next_run_at: nextRunAt } : {},
+              processing_until: null,
+              updated_at: (/* @__PURE__ */ new Date()).toISOString()
+            })
+          }
+        ).catch(() => {
+        });
+      }
+    }
+    if (hasMore) {
+      break;
+    }
+  }
+  if (hasMore && sentLast24h < DAILY_EMAIL_QUOTA_CAP && hop < CRON_MAX_CONTINUATION_HOPS) {
+    const cronSecret = process.env.CRON_SECRET?.trim();
+    if (cronSecret) {
+      const controller = new AbortController();
+      const t = setTimeout(() => controller.abort(), 1500);
+      try {
+        await fetch(`${appUrl}/api/cron/reports?hop=${hop + 1}`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${cronSecret}`,
+            "Content-Type": "application/json"
+          },
+          signal: controller.signal
+        });
+        continuationDispatched = true;
+      } catch {
+        continuationDispatched = true;
+      } finally {
+        clearTimeout(t);
+      }
+    }
+  }
+  return {
+    processed,
+    reportsSent,
+    warningsSent,
+    skippedDuplicate,
+    queuedByQuota,
+    errors,
+    hasMore,
+    continuationDispatched,
+    sentLast24h
   };
 }
 
@@ -8644,6 +10662,34 @@ async function handler(req, res) {
       sendJson(res, 200, rendered);
       return;
     }
+    if (pathname === "/api/screenshots") {
+      if (method !== "POST") {
+        sendJson(res, 405, {
+          error: "Method not allowed. Use POST /api/screenshots.",
+          code: "METHOD_NOT_ALLOWED"
+        });
+        return;
+      }
+      const session = await getSessionFromRequest(req);
+      const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+      const rl = await enforceRateLimit(
+        "screenshots",
+        clientIp,
+        session ? `org:${session.orgId}` : "anon"
+      );
+      res.setHeader("X-RateLimit-Limit", String(rl.limit));
+      res.setHeader("X-RateLimit-Remaining", String(rl.remaining));
+      const rawBody = await readJsonBody(req);
+      const parsed = parseOrThrow(screenshotRequestSchema, rawBody);
+      const result = await captureWebsiteScreenshots({
+        url: parsed.url,
+        viewports: parsed.viewports,
+        format: parsed.format,
+        includeGeminiSummary: parsed.includeGeminiSummary
+      });
+      sendJson(res, 200, result);
+      return;
+    }
     if (pathname === "/api/plagiarism") {
       if (method !== "POST") {
         sendJson(res, 405, { error: "Method not allowed. Use POST /api/plagiarism.", code: "METHOD_NOT_ALLOWED" });
@@ -8791,6 +10837,78 @@ async function handler(req, res) {
       res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
       res.setHeader("Content-Length", String(zipBuffer.length));
       sendBuffer(res, 200, zipBuffer);
+      return;
+    }
+    if (pathname === "/api/subscriptions") {
+      if (method !== "POST") {
+        sendJson(res, 405, {
+          error: "Method not allowed. Use POST /api/subscriptions.",
+          code: "METHOD_NOT_ALLOWED"
+        });
+        return;
+      }
+      const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+      const rl = await enforceRateLimit("auth", clientIp, "subscribe");
+      res.setHeader("X-RateLimit-Limit", String(rl.limit));
+      res.setHeader("X-RateLimit-Remaining", String(rl.remaining));
+      const rawBody = await readJsonBody(req);
+      const result = await createOrRenewSubscription(rawBody);
+      sendJson(res, 201, result);
+      return;
+    }
+    if (pathname === "/api/subscriptions/confirm") {
+      if (method !== "POST") {
+        sendJson(res, 405, {
+          error: "Method not allowed. Use POST /api/subscriptions/confirm.",
+          code: "METHOD_NOT_ALLOWED"
+        });
+        return;
+      }
+      const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+      await enforceRateLimit("auth", clientIp, "subscribe-confirm");
+      const rawBody = await readJsonBody(req);
+      const result = await confirmSubscriptionByToken(rawBody);
+      sendJson(res, 200, result);
+      return;
+    }
+    if (pathname === "/api/subscriptions/unsubscribe") {
+      if (method === "GET") {
+        const token = getQueryParam(req, urlParams, "token") || "";
+        const target = token ? `/?view=subscribe&action=unsubscribe&token=${encodeURIComponent(token)}` : "/?view=subscribe";
+        res.statusCode = 302;
+        res.setHeader("Location", target);
+        res.end();
+        return;
+      }
+      if (method !== "POST") {
+        sendJson(res, 405, {
+          error: "Method not allowed. Use POST /api/subscriptions/unsubscribe.",
+          code: "METHOD_NOT_ALLOWED"
+        });
+        return;
+      }
+      const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+      await enforceRateLimit("auth", clientIp, "subscribe-unsub");
+      const queryToken = getQueryParam(req, urlParams, "token");
+      const payload = queryToken ? { token: queryToken } : await readJsonBody(req);
+      const result = await unsubscribeByToken(payload);
+      sendJson(res, 200, result);
+      return;
+    }
+    if (pathname === "/api/cron/reports") {
+      if (method !== "GET" && method !== "POST") {
+        sendJson(res, 405, {
+          error: "Method not allowed. Use GET or POST /api/cron/reports.",
+          code: "METHOD_NOT_ALLOWED"
+        });
+        return;
+      }
+      assertValidCronSecret(readHeader2(req, "authorization"));
+      const hopParam = getQueryParam(req, urlParams, "hop");
+      const hopRaw = hopParam ? Number(hopParam) : 0;
+      const hop = Number.isFinite(hopRaw) && hopRaw >= 0 ? Math.floor(hopRaw) : 0;
+      const summary = await runScheduledReportsCron({ hop });
+      sendJson(res, 200, summary);
       return;
     }
     sendJson(res, 404, {

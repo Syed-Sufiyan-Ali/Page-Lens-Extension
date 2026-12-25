@@ -3,7 +3,9 @@ import crypto from 'node:crypto';
 import type {
   AuditRecord,
   AxeViolation,
+  CommentarySource,
   ExtractedPageMetrics,
+  FindingStatus,
   InputMode,
   OriginalityReport,
   OriginalityVerdict,
@@ -18,12 +20,17 @@ import type {
 import { SCORING_VERSION } from '../src/types/audit.ts';
 import { analyzeTextSignals } from './analyzer.ts';
 import { badGateway, scrubSensitiveErrorText } from './errors.ts';
-import { ORIGINALITY_DISCLAIMER, verifySentencesAgainstSource } from './originality.ts';
+import {
+  ORIGINALITY_DISCLAIMER,
+  WRITING_STYLE_NOTE,
+  verifySentencesAgainstSource,
+} from './originality.ts';
 import { redactSensitiveHtml, redactSensitiveText } from './redact.ts';
 import {
   computeAllDeterministicScores,
   computeDeterministicOriginalityScore,
 } from './scoring.ts';
+import { TAP_TARGET_APPROXIMATION_NOTE, TAP_TARGET_MIN_CSS_PX } from './tapTargets.ts';
 
 let cachedClient: GoogleGenAI | null = null;
 const DETERMINISTIC_SEED = 42;
@@ -210,7 +217,7 @@ function extractFallbackSentences(
       flag: matchedCliche ? 'ai-pattern' : isShortUi ? 'generic' : 'original',
       certainty: matchedCliche ? 'medium' : 'low',
       reason: matchedCliche
-        ? `Contains common template phrase "${matchedCliche}".`
+        ? `Contains stock phrase "${matchedCliche}".`
         : isShortUi
           ? 'Short headline or navigation excerpt sampled verbatim from page copy.'
           : 'Sentence rhythm and phrasing sampled verbatim from page copy.',
@@ -219,6 +226,82 @@ function extractFallbackSentences(
         : 'Keep concrete domain details clear and specific to the subject.',
     };
   });
+}
+
+export function buildWritingStyleSignals(params: {
+  wordCount: number;
+  burstinessRatio: number;
+  lexicalDiversity: number;
+  clicheHits: string[];
+  repeatedPhrases: string[];
+  webMatches: WebPassageMatch[];
+  searchProvider?: 'google-cse' | 'brave' | 'tavily' | 'serper' | 'none';
+}): Array<{ label: string; value: string; interpretation: string }> {
+  const {
+    wordCount,
+    burstinessRatio,
+    lexicalDiversity,
+    clicheHits,
+    repeatedPhrases,
+    webMatches,
+    searchProvider = 'none',
+  } = params;
+  const maxWebSimilarityPct = webMatches.reduce((max, m) => Math.max(max, m.similarityPct), 0);
+  const shortNote = wordCount < 30;
+
+  return [
+    {
+      label: 'Sentence variety',
+      value: shortNote ? 'Insufficient text' : `${burstinessRatio}/100`,
+      interpretation: shortNote
+        ? `Only ${wordCount} words provided; at least 30 words are needed for cadence measurement.`
+        : burstinessRatio >= 55
+          ? 'Varied sentence lengths and cadence across passages.'
+          : 'More uniform sentence lengths across passages.',
+    },
+    {
+      label: 'Vocabulary variety',
+      value: shortNote ? 'Insufficient text' : `${lexicalDiversity}% (MATTR-100)`,
+      interpretation: shortNote
+        ? 'Vocabulary diversity requires at least 30 words to sample.'
+        : lexicalDiversity >= 58
+          ? 'Healthy vocabulary variety across 100-word sliding windows.'
+          : 'Higher word repetition across sliding windows.',
+    },
+    {
+      label: 'Stock phrases',
+      value: `${clicheHits.length}`,
+      interpretation:
+        clicheHits.length === 0
+          ? 'No overused stock phrases matched.'
+          : `Matched stock phrasing: ${clicheHits.slice(0, 3).join(', ')}.`,
+    },
+    {
+      label: 'Repeated phrases',
+      value: `${repeatedPhrases.length}`,
+      interpretation:
+        repeatedPhrases.length === 0
+          ? 'No recurring 3-word phrases detected.'
+          : `Repeated 3-grams: ${repeatedPhrases.slice(0, 3).join(', ')}.`,
+    },
+    {
+      label: 'Web overlap',
+      value:
+        searchProvider === 'none'
+          ? webMatches.length
+            ? `${maxWebSimilarityPct}% max`
+            : 'Unchecked'
+          : webMatches.length
+            ? `${maxWebSimilarityPct}% max`
+            : '0 matches',
+      interpretation:
+        searchProvider === 'none' && webMatches.length === 0
+          ? 'Configure SEARCH_API_KEY to enable live web overlap checks.'
+          : webMatches.length
+            ? `${webMatches.length} external page(s) shared overlapping wording.`
+            : 'No high-overlap external web pages found for sampled passages.',
+    },
+  ];
 }
 
 function buildDeterministicFallbackAuditCommentary(
@@ -237,12 +320,15 @@ function buildDeterministicFallbackAuditCommentary(
 
   for (const id of pillarIds) {
     const det = scoreBundle.pillars[id];
-    const findings = det.checks.slice(0, 4).map((c) => {
+    const applicableCount = det.checks.filter((c) => c.status !== 'not-applicable').length;
+    const findings = det.checks.slice(0, 5).map((c) => {
       const fix =
-        c.status === 'pass'
-          ? 'Keep this check in place as the page evolves.'
-          : `Improve ${c.label.toLowerCase()} based on the measured evidence.`;
-      if (c.status !== 'pass' && quickWins.length < 5) {
+        c.status === 'not-applicable'
+          ? 'No action needed — no matching elements on this page.'
+          : c.status === 'pass'
+            ? 'Keep this check in place as the page evolves.'
+            : `Improve ${c.label.toLowerCase()} based on the measured evidence.`;
+      if ((c.status === 'warn' || c.status === 'fail') && quickWins.length < 5) {
         quickWins.push(`${det.shortName}: ${c.label} (${c.evidence})`);
       }
       return {
@@ -253,13 +339,16 @@ function buildDeterministicFallbackAuditCommentary(
       };
     });
     pillars[id] = {
-      summary: `${det.name} scored ${det.score}/100 (${det.grade}) based on ${det.checks.length} measured rubric checks.`,
+      summary:
+        det.score === null
+          ? `${det.name} is marked N/A because no checks in this pillar applied to this page.`
+          : `${det.name} scored ${det.score}/100 (${det.grade}) based on ${applicableCount} applicable rubric check(s).`,
       findings,
     };
   }
 
   if (quickWins.length === 0) {
-    quickWins.push('All primary deterministic checks passed — maintain performance budgets over time.');
+    quickWins.push('All applicable deterministic checks passed — maintain performance budgets over time.');
   }
 
   const fallbackSentences = extractFallbackSentences(
@@ -270,24 +359,31 @@ function buildDeterministicFallbackAuditCommentary(
 
   return {
     verdictTitle:
-      scoreBundle.overallScore >= 85
-        ? 'Strong technical baseline across core checks'
-        : scoreBundle.overallScore >= 65
-          ? 'Solid foundation with targeted fixes available'
-          : 'High-impact technical & UX fixes recommended',
-    executiveSummary: `Overall deterministic score is ${scoreBundle.overallScore}/100 (${scoreBundle.overallGrade}) across ${metrics.wordCount} words and ${metrics.domNodes} DOM nodes.`,
+      scoreBundle.overallScore === null
+        ? 'No applicable rubric checks could be scored'
+        : scoreBundle.overallScore >= 85
+          ? 'Strong technical baseline across core checks'
+          : scoreBundle.overallScore >= 65
+            ? 'Solid foundation with targeted fixes available'
+            : 'High-impact technical & UX fixes recommended',
+    executiveSummary:
+      scoreBundle.overallScore === null
+        ? `All core rubric checks were marked Not Applicable (N/A) for this page (${metrics.wordCount} words, ${metrics.domNodes} DOM nodes).`
+        : `Overall deterministic score is ${scoreBundle.overallScore}/100 (${scoreBundle.overallGrade}) across ${metrics.wordCount} words and ${metrics.domNodes} DOM nodes.`,
     quickWins,
     pillars,
     originality: {
       summary:
-        'Originality estimated deterministically from sentence burstiness, MATTR-100 lexical diversity, and cliché patterns.',
+        scoreBundle.originalityScore === null
+          ? `Too little visible text (${metrics.wordCount} words; minimum 30 words needed) to compute writing style signals.`
+          : 'Writing style signals computed deterministically from sentence variety, vocabulary variety, stock phrases, repeated phrases, and web overlap.',
       sentences: fallbackSentences,
     },
   };
 }
 
 function buildDeterministicFallbackPlagiarismCommentary(params: {
-  originalityScore: number;
+  originalityScore: number | null;
   verdict: OriginalityVerdict;
   sourceText?: string;
   stats: {
@@ -300,8 +396,9 @@ function buildDeterministicFallbackPlagiarismCommentary(params: {
     sentences: string[];
   };
   webMatches: WebPassageMatch[];
+  searchProvider?: 'google-cse' | 'brave' | 'tavily' | 'serper' | 'none';
 }): RawPlagiarismResponse {
-  const { originalityScore, verdict, stats, webMatches, sourceText } = params;
+  const { originalityScore, verdict, stats, webMatches, sourceText, searchProvider } = params;
   const sentences = extractFallbackSentences(
     sourceText || stats.sentences.join(' '),
     stats.clicheHits,
@@ -310,33 +407,19 @@ function buildDeterministicFallbackPlagiarismCommentary(params: {
   );
 
   return {
-    summary: `Deterministic originality heuristic scored ${originalityScore}% (${verdict}) across ${stats.wordCount} words.`,
-    signals: [
-      {
-        label: 'Sentence Burstiness',
-        value: `${stats.burstinessRatio}/100`,
-        interpretation:
-          stats.burstinessRatio >= 55
-            ? 'Varied sentence length rhythm consistent with natural writing.'
-            : 'More uniform sentence cadence observed across passages.',
-      },
-      {
-        label: 'Lexical Diversity (MATTR-100)',
-        value: `${stats.lexicalDiversity}%`,
-        interpretation:
-          stats.lexicalDiversity >= 58
-            ? 'Healthy vocabulary variety across 100-word sliding windows.'
-            : 'Higher vocabulary repetition detected across sliding windows.',
-      },
-      {
-        label: 'Cliché & Overlap Signals',
-        value: `${stats.clicheHits.length} clichés · ${webMatches.length} web matches`,
-        interpretation:
-          stats.clicheHits.length === 0 && webMatches.length === 0
-            ? 'No stock AI clichés or high-overlap web passages matched.'
-            : 'Review flagged clichés or external web matches in context.',
-      },
-    ],
+    summary:
+      originalityScore === null
+        ? `Text has ${stats.wordCount} words (minimum 30 required for a writing style score). ${WRITING_STYLE_NOTE}`
+        : `Writing style signals scored ${originalityScore}/100 (${verdict}) across ${stats.wordCount} words. ${WRITING_STYLE_NOTE}`,
+    signals: buildWritingStyleSignals({
+      wordCount: stats.wordCount,
+      burstinessRatio: stats.burstinessRatio,
+      lexicalDiversity: stats.lexicalDiversity,
+      clicheHits: stats.clicheHits,
+      repeatedPhrases: stats.repeatedPhrases,
+      webMatches,
+      searchProvider,
+    }),
     sentences,
   };
 }
@@ -349,12 +432,16 @@ function certaintyToDeterministicConfidence(value: unknown): number {
   return 65;
 }
 
-function verdictFromOriginalityScore(score: number, clicheCount: number): OriginalityVerdict {
-  if (clicheCount >= 4 && score < 65) return 'Possible Template-Heavy';
-  if (score >= 82) return 'Likely Human';
-  if (score >= 66) return 'Possible Light Assistance';
-  if (score >= 46) return 'Possible AI-Assisted';
-  return 'Likely AI-Generated';
+function verdictFromOriginalityScore(
+  score: number | null,
+  clicheCount: number,
+): OriginalityVerdict {
+  if (score === null) return 'Insufficient Text';
+  if (clicheCount >= 4 && score < 65) return 'Formulaic or Overlapping Style';
+  if (score >= 82) return 'Distinctive & Low Overlap';
+  if (score >= 66) return 'Varied Writing Style';
+  if (score >= 46) return 'Mixed Style Signals';
+  return 'Formulaic or Overlapping Style';
 }
 
 // Gemini does NOT output any numeric pillar or originality scores.
@@ -480,7 +567,7 @@ interface RawAuditResponse {
       summary: string;
       findings: Array<{
         title: string;
-        status: 'pass' | 'warn' | 'fail';
+        status: FindingStatus;
         detail: string;
         fix: string;
       }>;
@@ -529,9 +616,11 @@ function buildPillarMetricsMap(
       { label: 'Headings', value: `${metrics.headingCount} total`, hint: `${metrics.h1Count} H1` },
       { label: 'Controls', value: `${metrics.buttonCount} btn / ${metrics.linkCount} links` },
       {
-        label: 'Tap Targets',
+        label: `Tap Targets (≥${rendered?.tapTargetThresholdPx ?? TAP_TARGET_MIN_CSS_PX}px approx.)`,
         value: rendered
-          ? `${rendered.totalTapTargets - rendered.smallTapTargets}/${rendered.totalTapTargets} OK`
+          ? rendered.totalTapTargets === 0
+            ? 'N/A'
+            : `${rendered.totalTapTargets - rendered.smallTapTargets}/${rendered.totalTapTargets} OK`
           : metrics.hasViewport
             ? 'Viewport OK'
             : 'No viewport',
@@ -644,13 +733,13 @@ export async function runWebsiteAuditWithGemini(params: {
     maxWebSimilarityPct,
   });
 
-  const systemInstruction = `You are PageLens, a candid senior product designer, web performance engineer, accessibility auditor, and editorial originality reviewer.
+  const systemInstruction = `You are PageLens, a candid senior product designer, web performance engineer, accessibility auditor, and editorial writing-style reviewer.
 IMPORTANT: All numeric scores have already been computed deterministically by code. Do NOT invent or output numeric scores. Keep commentary crisp and concise.
 Your role is strictly to write:
 1. A crisp verdictTitle and 1-2 sentence executiveSummary grounded in the supplied measured data.
 2. 3-5 actionable quickWins strings.
-3. For each pillar (uiux, practicality, aesthetics, performance, accessibility): a 1-sentence summary and 2-3 findings (status: pass/warn/fail) citing ONLY real facts provided below.
-4. For originality: a concise cautious summary using probabilistic wording ("likely", "possible", never stating AI authorship as fact) and 3-5 representative sentences copied VERBATIM from VISIBLE TEXT EXCERPT. Never paraphrase or invent sentences — any quote not found verbatim in the source text will be automatically dropped.`;
+3. For each pillar (uiux, practicality, aesthetics, performance, accessibility): a 1-sentence summary and 2-3 findings (status: pass/warn/fail) citing ONLY real facts provided below. If a pillar is marked N/A, briefly note that its checks were not applicable.
+4. For writing style signals (originality): a concise summary describing sentence variety, vocabulary variety, stock phrases, repeated phrases, and web overlap. Never claim who or what wrote the text. Include 3-5 representative sentences copied VERBATIM from VISIBLE TEXT EXCERPT. Never paraphrase or invent sentences — any quote not found verbatim in the source text will be automatically dropped.`;
 
   const axeSummary = axeViolations?.length
     ? axeViolations
@@ -667,8 +756,9 @@ Your role is strictly to write:
       ? `Source: Google PageSpeed Insights\nMobile: score=${pageSpeed.mobile?.performanceScore ?? 'n/a'}, LCP=${pageSpeed.mobile?.lcpMs ?? 'n/a'}ms, CLS=${pageSpeed.mobile?.cls ?? 'n/a'}, ${pageSpeed.mobile?.metricType ?? 'TBT'}=${pageSpeed.mobile?.inpOrTbtMs ?? 'n/a'}ms, FCP=${pageSpeed.mobile?.fcpMs ?? 'n/a'}ms\nDesktop: score=${pageSpeed.desktop?.performanceScore ?? 'n/a'}, LCP=${pageSpeed.desktop?.lcpMs ?? 'n/a'}ms, CLS=${pageSpeed.desktop?.cls ?? 'n/a'}`
       : `Source: estimated fallback (${pageSpeed?.note || 'PageSpeed unavailable'})`;
 
+  const tapThreshold = renderedMetrics?.tapTargetThresholdPx ?? TAP_TARGET_MIN_CSS_PX;
   const renderedSummary = renderedMetrics
-    ? `Fonts (${renderedMetrics.fontFamilies.length}): ${renderedMetrics.fontFamilies.slice(0, 5).join(', ')}\nPalette colors sampled: ${renderedMetrics.paletteHexCount}\n4px spacing grid ratio: ${renderedMetrics.spacingOnGridRatio ?? 'n/a'}\nSmall tap targets: ${renderedMetrics.smallTapTargets}/${renderedMetrics.totalTapTargets}\nLow contrast nodes: ${renderedMetrics.lowContrastNodes}`
+    ? `Fonts (${renderedMetrics.fontFamilies.length}): ${renderedMetrics.fontFamilies.slice(0, 5).join(', ')}\nPalette colors sampled: ${renderedMetrics.paletteHexCount}\n4px spacing grid ratio: ${renderedMetrics.spacingOnGridRatio ?? 'n/a'}\nTap targets under ${tapThreshold}x${tapThreshold}px (${TAP_TARGET_APPROXIMATION_NOTE}): ${renderedMetrics.smallTapTargets}/${renderedMetrics.totalTapTargets}\nLow contrast nodes: ${renderedMetrics.lowContrastNodes}`
     : 'Not captured (standard HTML fetch)';
 
   const webMatchesSummary = webMatches.length
@@ -680,18 +770,20 @@ Your role is strictly to write:
       ? 'Web search not configured'
       : 'No high-overlap external web matches found';
 
+  const formatScoreLine = (s: number | null) => (s === null ? 'N/A' : `${s}/100`);
+
   const userPayload = `AUDIT MODE: ${inputMode}
 TARGET: ${targetUrl || params.title || metrics.title}
 SCORING VERSION: ${SCORING_VERSION}
 
 DETERMINISTIC RUBRIC RESULTS (DO NOT OVERRIDE):
-- Overall: ${scoreBundle.overallScore}/100 (${scoreBundle.overallGrade})
-- UI/UX: ${scoreBundle.pillars.uiux.score}/100 [${scoreBundle.pillars.uiux.source}]
-- Practicality: ${scoreBundle.pillars.practicality.score}/100 [${scoreBundle.pillars.practicality.source}]
-- Aesthetics: ${scoreBundle.pillars.aesthetics.score}/100 [${scoreBundle.pillars.aesthetics.source}]
-- Performance: ${scoreBundle.pillars.performance.score}/100 [${scoreBundle.pillars.performance.source}]
-- Accessibility: ${scoreBundle.pillars.accessibility.score}/100 [${scoreBundle.pillars.accessibility.source}]
-- Originality Heuristic: ${scoreBundle.originalityScore}% (possible AI signal: ${scoreBundle.aiProbability}%)
+- Overall: ${scoreBundle.overallScore === null ? 'N/A' : `${scoreBundle.overallScore}/100`} (${scoreBundle.overallGrade})
+- UI/UX: ${formatScoreLine(scoreBundle.pillars.uiux.score)} [${scoreBundle.pillars.uiux.source}]
+- Practicality: ${formatScoreLine(scoreBundle.pillars.practicality.score)} [${scoreBundle.pillars.practicality.source}]
+- Aesthetics: ${formatScoreLine(scoreBundle.pillars.aesthetics.score)} [${scoreBundle.pillars.aesthetics.source}]
+- Performance: ${formatScoreLine(scoreBundle.pillars.performance.score)} [${scoreBundle.pillars.performance.source}]
+- Accessibility: ${formatScoreLine(scoreBundle.pillars.accessibility.score)} [${scoreBundle.pillars.accessibility.source}]
+- Writing Style Signal Score: ${scoreBundle.originalityScore === null ? 'Insufficient text (<30 words)' : `${scoreBundle.originalityScore}/100`}
 
 MEASURED DOM METRICS:
 - Title: ${metrics.title}
@@ -713,10 +805,10 @@ MEASURED DOM METRICS:
 - ARIA/Role Attributes: ${metrics.ariaAttributeCount}
 - Word Count: ${metrics.wordCount}
 - Avg Sentence Length: ${metrics.avgSentenceLength} words
-- Burstiness Score: ${metrics.burstinessRatio}/100
-- Lexical Diversity (MATTR-100): ${metrics.lexicalDiversity}%
-- AI Cliche Hits: ${metrics.clicheHits.length ? metrics.clicheHits.join(', ') : 'none'}
-- Repeated 3-grams: ${metrics.repeatedPhrases.length ? metrics.repeatedPhrases.join(', ') : 'none'}
+- Sentence Variety (Burstiness): ${metrics.burstinessRatio}/100
+- Vocabulary Variety (MATTR-100): ${metrics.lexicalDiversity}%
+- Stock Phrases Matched: ${metrics.clicheHits.length ? metrics.clicheHits.join(', ') : 'none'}
+- Repeated Phrases (3-grams): ${metrics.repeatedPhrases.length ? metrics.repeatedPhrases.join(', ') : 'none'}
 
 PAGESPEED / CWV:
 ${psiSummary}
@@ -742,6 +834,7 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 3_500)}`;
   const fallbackCommentary = buildDeterministicFallbackAuditCommentary(scoreBundle, metrics);
 
   let aiResult: Partial<RawAuditResponse>;
+  let commentarySource: CommentarySource = 'gemini';
   try {
     aiResult = await createJsonInteraction<RawAuditResponse>({
       systemInstruction,
@@ -756,6 +849,7 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 3_500)}`;
       err instanceof Error ? scrubSensitiveErrorText(err.message) : 'upstream failure',
     );
     aiResult = fallbackCommentary;
+    commentarySource = 'fallback';
   }
 
   const metricMap = buildPillarMetricsMap(metrics, pageSpeed, axeViolations, renderedMetrics);
@@ -771,7 +865,10 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 3_500)}`;
 
   for (const id of pillarIds) {
     const det = scoreBundle.pillars[id];
-    const commentary = aiResult.pillars?.[id] ?? fallbackCommentary.pillars[id];
+    const commentary =
+      det.score === null
+        ? fallbackCommentary.pillars[id]
+        : (aiResult.pillars?.[id] ?? fallbackCommentary.pillars[id]);
     const rawFindings =
       Array.isArray(commentary?.findings) && commentary.findings.length > 0
         ? commentary.findings
@@ -782,9 +879,12 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 3_500)}`;
       .map((f, idx) => ({
         id: `${id}-${idx}`,
         title: typeof f.title === 'string' && f.title.trim() ? f.title.trim() : det.name,
-        status: (f.status === 'pass' || f.status === 'warn' || f.status === 'fail'
+        status: (f.status === 'pass' ||
+        f.status === 'warn' ||
+        f.status === 'fail' ||
+        f.status === 'not-applicable'
           ? f.status
-          : 'warn') as 'pass' | 'warn' | 'fail',
+          : 'warn') as FindingStatus,
         detail: typeof f.detail === 'string' && f.detail.trim() ? f.detail.trim() : det.calculationNote,
         fix:
           typeof f.fix === 'string' && f.fix.trim()
@@ -894,11 +994,11 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 3_500)}`;
     sourceUrl: targetUrl,
     wordCount: metrics.wordCount,
     originalityScore: scoreBundle.originalityScore,
-    aiProbability: scoreBundle.aiProbability,
     verdict,
     summary:
       aiResult.originality?.summary ||
-      'Copy originality estimated from rhythm variance, MATTR-100 lexical diversity, and phrasing checks.',
+      fallbackCommentary.originality.summary,
+    writingStyleNote: WRITING_STYLE_NOTE,
     burstinessScore: metrics.burstinessRatio,
     lexicalDiversity: metrics.lexicalDiversity,
     lexicalDiversityMethod: 'MATTR-100',
@@ -908,47 +1008,16 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 3_500)}`;
     searchProvider,
     droppedUnverifiedSentences: droppedCount,
     disclaimer: ORIGINALITY_DISCLAIMER,
-    signals: [
-      {
-        label: 'Sentence Burstiness',
-        value: `${metrics.burstinessRatio}/100`,
-        interpretation:
-          metrics.burstinessRatio >= 55
-            ? 'Higher rhythm variation (often seen in natural prose)'
-            : 'More uniform cadence (possible template or assisted draft)',
-      },
-      {
-        label: 'Lexical Diversity (MATTR-100)',
-        value: `${metrics.lexicalDiversity}%`,
-        interpretation:
-          metrics.lexicalDiversity >= 58
-            ? 'Length-normalised vocabulary variety is healthy'
-            : 'Repeated terminology across 100-word windows',
-      },
-      {
-        label: 'Web Passage Overlap',
-        value:
-          searchProvider === 'none'
-            ? 'Unchecked'
-            : webMatches.length
-              ? `${maxWebSimilarityPct}% max`
-              : '0 matches',
-        interpretation:
-          searchProvider === 'none'
-            ? 'Configure SEARCH_API_KEY to enable live web passage checks'
-            : webMatches.length
-              ? `${webMatches.length} external page(s) shared overlapping phrasing`
-              : 'No high-similarity external pages found for sampled passages',
-      },
-      {
-        label: 'Refined Cliché Hits',
-        value: `${metrics.clicheHits.length}`,
-        interpretation:
-          metrics.clicheHits.length === 0
-            ? 'No high-confidence stock phrases detected'
-            : `Matched: ${metrics.clicheHits.slice(0, 3).join(', ')}`,
-      },
-    ],
+    commentarySource,
+    signals: buildWritingStyleSignals({
+      wordCount: metrics.wordCount,
+      burstinessRatio: metrics.burstinessRatio,
+      lexicalDiversity: metrics.lexicalDiversity,
+      clicheHits: metrics.clicheHits,
+      repeatedPhrases: metrics.repeatedPhrases,
+      webMatches,
+      searchProvider,
+    }),
     sentences: verifiedSentences,
     rawTextPreview: metrics.extractedText.slice(0, 1400),
   };
@@ -969,6 +1038,7 @@ ${redactSensitiveHtml(htmlSnippet).slice(0, 3_500)}`;
     type: 'full',
     status: 'complete',
     scoringVersion: SCORING_VERSION,
+    commentarySource,
     createdAt,
     inputMode,
     targetUrl,
@@ -1019,7 +1089,7 @@ export async function runPlagiarismAuditWithGemini(params: {
     0,
   );
 
-  const { originalityScore, aiProbability } = computeDeterministicOriginalityScore({
+  const { originalityScore } = computeDeterministicOriginalityScore({
     wordCount: stats.wordCount,
     burstinessRatio: stats.burstinessRatio,
     mattrLexicalDiversity: stats.lexicalDiversity,
@@ -1030,24 +1100,25 @@ export async function runPlagiarismAuditWithGemini(params: {
 
   const verdict = verdictFromOriginalityScore(originalityScore, stats.clicheHits.length);
 
-  const systemInstruction = `You are PageLens Originality, a careful editorial reviewer.
-IMPORTANT: The originality heuristic score has already been computed deterministically in code. Do NOT output scores or verdicts.
+  const systemInstruction = `You are PageLens Writing Style Reviewer, a careful editorial analyst.
+IMPORTANT: The writing style score has already been computed deterministically in code. Do NOT output numeric scores or verdicts.
 Rules:
-- Use probabilistic, hedged language ("likely", "possible", "suggests") and never claim AI authorship or plagiarism as proven fact.
+- Describe writing style signals only: sentence variety, vocabulary variety, stock phrases, repeated phrases, and web overlap.
+- NEVER state or imply who or what wrote the text (these describe writing style and cannot tell authorship).
 - Quote 4-10 sentences VERBATIM from TEXT TO INSPECT. Any sentence not found verbatim in the source text will be automatically dropped.
-- For each sentence, assign flag ('original', 'generic', 'ai-pattern', or 'boilerplate'), certainty ('low', 'medium', or 'high' — never a number), a short evidence-based reason, and a human-voiced rewrite suggestion.
-- Provide 3-4 concise signal observations grounded in the supplied measurements.`;
+- For each sentence, assign flag ('original', 'generic', 'ai-pattern', or 'boilerplate'), certainty ('low', 'medium', or 'high' — never a number), a short evidence-based reason, and a clearer, specific rewrite suggestion.
+- Provide 4-5 concise signal observations covering sentence variety, vocabulary variety, stock phrases, repeated phrases, and web overlap.`;
 
   const userPayload = `SOURCE: ${params.sourceLabel || 'Pasted Copy'}
-DETERMINISTIC ORIGINALITY SCORE: ${originalityScore}% (possible AI signal: ${aiProbability}%, label: ${verdict})
-MEASURED TEXT SIGNALS:
+DETERMINISTIC WRITING STYLE SCORE: ${originalityScore === null ? 'Insufficient text (<30 words)' : `${originalityScore}/100`} (label: ${verdict})
+MEASURED WRITING STYLE SIGNALS:
 - Word count: ${stats.wordCount}
 - Average sentence length: ${stats.avgSentenceLength} words
-- Burstiness: ${stats.burstinessRatio}/100
-- Lexical diversity (MATTR-100): ${stats.lexicalDiversity}%
-- Refined AI cliché matches: ${stats.clicheHits.length ? stats.clicheHits.join(', ') : 'none'}
-- Repeated 3-grams: ${stats.repeatedPhrases.length ? stats.repeatedPhrases.join(', ') : 'none'}
-- Web passage matches: ${
+- Sentence variety (burstiness): ${stats.burstinessRatio}/100
+- Vocabulary variety (MATTR-100): ${stats.lexicalDiversity}%
+- Stock phrases matched: ${stats.clicheHits.length ? stats.clicheHits.join(', ') : 'none'}
+- Repeated phrases (3-grams): ${stats.repeatedPhrases.length ? stats.repeatedPhrases.join(', ') : 'none'}
+- Web overlap: ${
     webMatches.length
       ? webMatches.map((m) => `${m.similarityPct}% (${m.matchedUrl})`).join(', ')
       : searchProvider === 'none'
@@ -1064,9 +1135,11 @@ ${redactSensitiveText(text).slice(0, 6_000)}`;
     sourceText: text,
     stats,
     webMatches,
+    searchProvider,
   });
 
   let aiResult: Partial<RawPlagiarismResponse>;
+  let commentarySource: CommentarySource = 'gemini';
   try {
     aiResult = await createJsonInteraction<RawPlagiarismResponse>({
       systemInstruction,
@@ -1077,10 +1150,11 @@ ${redactSensitiveText(text).slice(0, 6_000)}`;
     });
   } catch (err) {
     console.warn(
-      '[gemini] Falling back to deterministic originality commentary:',
+      '[gemini] Falling back to deterministic writing style commentary:',
       err instanceof Error ? scrubSensitiveErrorText(err.message) : 'upstream failure',
     );
     aiResult = fallbackPlag;
+    commentarySource = 'fallback';
   }
 
   const rawSentences =
@@ -1134,7 +1208,8 @@ ${redactSensitiveText(text).slice(0, 6_000)}`;
           interpretation: typeof sig.interpretation === 'string' ? sig.interpretation : '',
         }))
     : [];
-  const safeSignals = aiSignals.length > 0 ? aiSignals : fallbackPlag.signals;
+  const safeSignals =
+    commentarySource === 'gemini' && aiSignals.length >= 4 ? aiSignals : fallbackPlag.signals;
 
   return {
     id: crypto.randomUUID(),
@@ -1143,12 +1218,12 @@ ${redactSensitiveText(text).slice(0, 6_000)}`;
     sourceUrl: params.sourceUrl,
     wordCount: stats.wordCount,
     originalityScore,
-    aiProbability,
     verdict,
     summary:
       typeof aiResult.summary === 'string' && aiResult.summary.trim()
         ? aiResult.summary.trim()
         : fallbackPlag.summary,
+    writingStyleNote: WRITING_STYLE_NOTE,
     burstinessScore: stats.burstinessRatio,
     lexicalDiversity: stats.lexicalDiversity,
     lexicalDiversityMethod: 'MATTR-100',
@@ -1158,6 +1233,7 @@ ${redactSensitiveText(text).slice(0, 6_000)}`;
     searchProvider,
     droppedUnverifiedSentences: droppedCount,
     disclaimer: ORIGINALITY_DISCLAIMER,
+    commentarySource,
     signals: safeSignals,
     sentences: verifiedSentences,
     rawTextPreview: text.slice(0, 1800),

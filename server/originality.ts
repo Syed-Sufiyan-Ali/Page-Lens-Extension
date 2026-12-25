@@ -1,8 +1,11 @@
 import type { SentenceAnalysis, WebPassageMatch } from '../src/types/audit.ts';
 import { redactSensitiveText } from './redact.ts';
 
+export const WRITING_STYLE_NOTE =
+  'These describe writing style. They cannot tell who or what wrote the text.';
+
 export const ORIGINALITY_DISCLAIMER =
-  'Heuristic estimate — not proof of plagiarism or AI authorship. Non-native phrasing, technical documentation, and legal templates can trigger false positives. Always review highlighted passages in context.';
+  'These describe writing style. They cannot tell who or what wrote the text. Technical documentation, legal copy, and templated marketing pages can score differently; review highlighted passages and web matches in context.';
 
 function normalizeForMatch(input: string): string {
   return input

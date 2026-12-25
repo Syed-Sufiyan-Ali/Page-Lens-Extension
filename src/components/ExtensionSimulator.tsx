@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   CheckCircle2,
   ExternalLink,
+  MinusCircle,
   PanelRight,
   ShieldCheck,
   Square,
@@ -86,26 +87,23 @@ export function ExtensionSimulator({
   const originCheck = audit ? resolveAiStudioOrigin(audit) : null;
 
   return (
-    <motion.aside
-      initial={{ opacity: 0.94, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={SPRING_CRISP}
-      className={`flex flex-col overflow-hidden rounded-2xl surface-plate transform-gpu ${
+    <aside
+      className={`flex flex-col overflow-hidden rounded-2xl surface-plate ${
         mode === 'popup'
-          ? 'mx-auto w-full max-w-[400px] shadow-[0_26px_58px_-22px_rgba(92,16,37,0.38)]'
+          ? 'mx-auto w-full max-w-[400px] shadow-[0_24px_48px_-20px_rgba(82,27,41,0.4)]'
           : 'w-full h-full'
       }`}
       aria-label="PageLens Chrome Extension Simulator"
     >
-      {/* Signature Warm Sunset Gradient Extension Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-[#4A0C1C] bg-gradient-to-r from-[#B4340A] via-[#5C1025] to-[#8A1C3A] px-4 py-3 text-[#FAF7F4] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]">
+      {/* Signature Deep Burgundy & Crimson 3D Extension Header */}
+      <div className="relative flex items-center justify-between gap-2 border-b border-[#340F19] bg-gradient-to-r from-[#340F19] via-[#521B29] to-[#762B3C] px-4 py-3 text-[#FFF9F0] shadow-[inset_0_1px_0_rgba(255,249,240,0.22)]">
         <div className="flex items-center gap-2.5 min-w-0">
           <ApertureMark size={24} spinning={isScanning} variant="inverted" />
           <div className="min-w-0">
-            <div className="truncate font-display text-sm font-semibold text-[#FAF7F4]">
+            <div className="truncate font-display text-sm font-semibold text-[#FFF9F0]">
               PageLens
             </div>
-            <div className="truncate text-[11px] text-[#F7E6EA]">
+            <div className="truncate font-mono text-[11px] text-[#F3EDE2]/80">
               {mode === 'popup' ? 'Popup · 400px view' : 'Side Panel view'}
             </div>
           </div>
@@ -117,7 +115,7 @@ export function ExtensionSimulator({
             onClick={onToggleSound}
             aria-label={soundEnabled ? 'Mute tactile sound cues' : 'Enable tactile sound cues'}
             title={soundEnabled ? 'Mute audio cues' : 'Enable audio cues'}
-            className="flex h-8 w-8 items-center justify-center rounded-md border border-[#FAF7F4]/25 text-[#FAF7F4]/85 transition-colors hover:bg-[#FAF7F4]/12 hover:text-[#FAF7F4] cursor-pointer"
+            className="flex h-8 w-8 items-center justify-center rounded-md border border-[#FFF9F0]/25 text-[#FFF9F0]/85 transition-colors hover:bg-[#FFF9F0]/14 hover:text-[#FFF9F0] cursor-pointer"
           >
             {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
           </button>
@@ -125,7 +123,7 @@ export function ExtensionSimulator({
           <button
             type="button"
             onClick={() => onModeChange(mode === 'sidepanel' ? 'popup' : 'sidepanel')}
-            className="flex items-center gap-1.5 rounded-md border border-[#FAF7F4]/25 px-2.5 py-1.5 text-[11px] font-medium text-[#FAF7F4] transition-colors hover:bg-[#FAF7F4]/12 whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1.5 rounded-md border border-[#FFF9F0]/25 px-2.5 py-1.5 text-[11px] font-medium text-[#FFF9F0] transition-colors hover:bg-[#FFF9F0]/14 whitespace-nowrap cursor-pointer"
             title="Switch extension window mode"
           >
             {mode === 'sidepanel' ? (
@@ -144,13 +142,13 @@ export function ExtensionSimulator({
       </div>
 
       {/* Extension Inner Tabs */}
-      <div className="border-b border-[#E2D4C9] bg-[#F4ECE3] px-3 pt-2.5 pb-2.5">
-        <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#EAE0D5] border border-[#E2D3C8] p-0.5 shadow-[inset_0_1px_3px_rgba(36,16,22,0.06)]">
+      <div className="border-b border-[#521B29]/12 bg-[#EAE1D3]/75 px-3 pt-2.5 pb-2.5">
+        <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#E4D8C9] border border-[#DDD0C2] p-0.5 shadow-[inset_0_1px_3px_rgba(36,16,22,0.06)]">
           {(
             [
               { id: 'grades', label: 'Grades' },
               { id: 'fixes', label: 'Quick Fixes' },
-              { id: 'ai', label: 'AI Check' },
+              { id: 'ai', label: 'Style Signals' },
             ] as Array<{ id: ExtTab; label: string }>
           ).map((tab) => {
             const active = extTab === tab.id;
@@ -160,14 +158,14 @@ export function ExtensionSimulator({
                 type="button"
                 onClick={() => setExtTab(tab.id)}
                 className={`relative rounded-md py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  active ? 'text-[#FAF7F4]' : 'text-[#5E4B50] hover:text-[#241016]'
+                  active ? 'text-[#FFF9F0]' : 'text-[#5A3F47] hover:text-[#241016]'
                 }`}
               >
                 {active && (
                   <motion.span
                     layoutId="extInnerTab"
                     transition={SPRING_CRISP}
-                    className="absolute inset-0 rounded-md bg-[#5C1025] shadow-sm"
+                    className="absolute inset-0 rounded-md bg-gradient-to-r from-[#521B29] to-[#762B3C] shadow-sm"
                   />
                 )}
                 <span className="relative z-10">{tab.label}</span>
@@ -177,8 +175,8 @@ export function ExtensionSimulator({
         </div>
       </div>
 
-      {/* Extension Body — subtle recessed background so grade dials and summary plates stand forward */}
-      <div className="flex flex-1 flex-col gap-4 overflow-y-auto bg-[#F7F1E9]/70 p-4">
+      {/* Extension Body — recessed cream surface so Soft Cream grade dials stand forward */}
+      <div className="flex flex-1 flex-col gap-4 overflow-y-auto bg-[#EFE7DA]/75 p-4">
         {errorMessage && (
           <motion.div
             initial={{ opacity: 0, y: -6 }}
@@ -286,12 +284,9 @@ export function ExtensionSimulator({
             </p>
             <div className="mt-6 w-full max-w-[240px] space-y-2">
               {[72, 90, 56].map((w, idx) => (
-                <motion.div
+                <div
                   key={idx}
-                  initial={{ opacity: 0.45 }}
-                  animate={{ opacity: [0.45, 0.9, 0.45] }}
-                  transition={{ repeat: Infinity, duration: 1.4, delay: idx * 0.2 }}
-                  className="h-2 rounded-full bg-[#E5D8CE]"
+                  className="h-2 animate-pulse rounded-full bg-[#E5D8CE]"
                   style={{ width: `${w}%` }}
                 />
               ))}
@@ -359,7 +354,7 @@ export function ExtensionSimulator({
                 Ready to grade
               </h3>
               <p className="mt-1.5 max-w-[280px] text-xs leading-relaxed text-[#5E4B50]">
-                Select a sample tab on the left or paste a website URL to populate all five grade dials and the AI originality check.
+                Select a sample tab on the left or paste a website URL to populate all five grade dials and writing style signals.
               </p>
             </div>
           )
@@ -374,6 +369,18 @@ export function ExtensionSimulator({
                 transition={{ duration: 0.2 }}
                 className="flex flex-col gap-4"
               >
+                {audit.commentarySource === 'fallback' && (
+                  <div
+                    role="status"
+                    className="flex items-start gap-2 rounded-lg border border-[#B45309]/35 bg-[#FFF9F0] px-3 py-2 text-[11px] leading-snug text-[#4A3828]"
+                  >
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309]" />
+                    <span>
+                      AI commentary was unavailable. This text was generated from rule-based checks. Scores are not affected.
+                    </span>
+                  </div>
+                )}
+
                 {/* Overall Composite Pedestal */}
                 <div className="flex items-center gap-4 rounded-xl surface-plate p-3.5">
                   <LuminousDial
@@ -409,8 +416,8 @@ export function ExtensionSimulator({
                           onClick={() => onSelectPillar(id)}
                           className={`flex flex-col items-center rounded-xl border px-1.5 py-2.5 transition-all duration-150 cursor-pointer ${
                             active
-                              ? 'border-[#5C1025] bg-[#FFFFFF] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_10px_22px_-14px_rgba(92,16,37,0.34)]'
-                              : 'border-[#E2D4C9] bg-[#FFFFFF]/80 hover:border-[#C7B0A5] hover:bg-[#FFFFFF]'
+                              ? 'border-[#521B29] bg-[#FFF9F0] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_12px_24px_-12px_rgba(82,27,41,0.38)]'
+                              : 'border-[#521B29]/12 bg-[#FFF9F0]/80 hover:border-[#762B3C]/40 hover:bg-[#FFF9F0]'
                           }`}
                         >
                           <LuminousDial
@@ -437,12 +444,12 @@ export function ExtensionSimulator({
                           onClick={() => onSelectPillar(id)}
                           className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all duration-150 cursor-pointer ${
                             active
-                              ? 'border-[#5C1025] bg-[#FFFFFF] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_10px_22px_-14px_rgba(92,16,37,0.34)]'
-                              : 'border-[#E2D4C9] bg-[#FFFFFF]/80 hover:border-[#C7B0A5] hover:bg-[#FFFFFF]'
+                              ? 'border-[#521B29] bg-[#FFF9F0] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_12px_24px_-12px_rgba(82,27,41,0.38)]'
+                              : 'border-[#521B29]/12 bg-[#FFF9F0]/80 hover:border-[#762B3C]/40 hover:bg-[#FFF9F0]'
                           }`}
                         >
                           <div className="min-w-0">
-                            <div className="truncate text-xs font-medium text-[#3A3430]">
+                            <div className="truncate text-xs font-medium text-[#4A2530]">
                               {pillar.shortName}
                             </div>
                             <div className={`text-[11px] font-semibold ${toneTextClass(pillar.score)}`}>
@@ -450,7 +457,7 @@ export function ExtensionSimulator({
                             </div>
                           </div>
                           <span className="font-mono text-lg font-semibold tabular-nums text-[#241016] shrink-0">
-                            {pillar.score}
+                            {pillar.score === null ? 'N/A' : pillar.score}
                           </span>
                         </button>
                       );
@@ -459,7 +466,7 @@ export function ExtensionSimulator({
                 </div>
 
                 {/* Selected Pillar Quick Summary */}
-                <div className="rounded-xl border border-[#E2D4C9] bg-[#FFFFFF] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+                <div className="rounded-xl border border-[#521B29]/14 bg-[#FFF9F0] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-xs font-semibold text-[#241016]">
                       {audit.pillars[selectedPillar].name}
@@ -469,32 +476,36 @@ export function ExtensionSimulator({
                         audit.pillars[selectedPillar].score,
                       )}`}
                     >
-                      {audit.pillars[selectedPillar].score}/100 ({audit.pillars[selectedPillar].grade})
+                      {audit.pillars[selectedPillar].score === null
+                        ? 'N/A (not applicable)'
+                        : `${audit.pillars[selectedPillar].score}/100 (${audit.pillars[selectedPillar].grade})`}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-[#5E4B50]">
+                  <p className="mt-1 text-xs leading-relaxed text-[#5A3F47]">
                     {audit.pillars[selectedPillar].summary}
                   </p>
                 </div>
 
-                {/* Embedded AI Originality Snapshot */}
+                {/* Embedded Writing Style Snapshot */}
                 <button
                   type="button"
                   onClick={onOpenOriginality}
-                  className="group relative flex items-center justify-between gap-3 overflow-hidden rounded-xl surface-burgundy p-3.5 text-left text-[#FAF7F4] transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer"
+                  className="group relative flex items-center justify-between gap-3 overflow-hidden rounded-xl surface-burgundy p-3.5 text-left text-[#FFF9F0] transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer"
                 >
                   <div className="min-w-0">
-                    <div className="text-[11px] text-[#F7E6EA]">AI Originality Checker</div>
+                    <div className="font-mono text-[11px] text-[#F3EDE2]/80">Writing style signals</div>
                     <div className="mt-0.5 flex items-baseline gap-2">
-                      <span className="font-mono text-base font-semibold tabular-nums text-[#FAF7F4]">
-                        {audit.originality.originalityScore}%
+                      <span className="font-mono text-base font-semibold tabular-nums text-[#FFF9F0]">
+                        {audit.originality.originalityScore === null
+                          ? 'N/A'
+                          : `${audit.originality.originalityScore}%`}
                       </span>
-                      <span className="truncate text-xs font-medium text-[#FBF2F4]">
+                      <span className="truncate text-xs font-medium text-[#F3EDE2]">
                         {audit.originality.verdict}
                       </span>
                     </div>
                   </div>
-                  <span className="flex items-center gap-1 text-xs font-semibold text-[#FAF7F4] whitespace-nowrap shrink-0">
+                  <span className="flex items-center gap-1 text-xs font-semibold text-[#FFF9F0] whitespace-nowrap shrink-0">
                     Inspect
                     <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                   </span>
@@ -511,7 +522,7 @@ export function ExtensionSimulator({
                 transition={{ duration: 0.2 }}
                 className="flex flex-col gap-3"
               >
-                <div className="flex flex-col gap-2.5 rounded-xl border border-[#DECFC2] bg-[#FFFFFF] p-3">
+                <div className="flex flex-col gap-2.5 rounded-xl border border-[#DDD0C2] bg-[#FFF9F0] p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="text-xs font-semibold text-[#241016]">
@@ -527,8 +538,8 @@ export function ExtensionSimulator({
                           </>
                         ) : (
                           <>
-                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#3B0A16]" />
-                            <span className="text-[#5E4B50]">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#521B29]" />
+                            <span className="text-[#5A3F47]">
                               Origin unverified · asks permission first
                             </span>
                           </>
@@ -539,27 +550,27 @@ export function ExtensionSimulator({
                   <button
                     type="button"
                     onClick={onOpenQuickFixesAiStudio}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-[#3B0A16] to-[#5C1025] px-3 py-2 text-xs font-semibold text-[#FAF7F4] transition-opacity hover:opacity-95 cursor-pointer"
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-[#521B29] to-[#762B3C] px-3 py-2 text-xs font-semibold text-[#FFF9F0] transition-opacity hover:opacity-95 cursor-pointer"
                   >
                     <span>Open Quick Fixes in AI Studio Chat</span>
                     <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                   </button>
                 </div>
 
-                <div className="text-xs font-medium text-[#5E4B50]">
+                <div className="text-xs font-medium text-[#5A3F47]">
                   Highest-leverage fixes surfaced from this scan
                 </div>
                 {audit.quickWins.length > 0 ? (
-                  <ul className="divide-y divide-[#EFE6DD] rounded-xl border border-[#E5D8CE] bg-[#FFFFFF]">
+                  <ul className="divide-y divide-[#DDD0C2]/70 rounded-xl border border-[#DDD0C2] bg-[#FFF9F0]">
                     {audit.quickWins.map((win, idx) => (
                       <motion.li
                         key={idx}
                         initial={{ opacity: 0, x: -6 }}
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ delay: idx * 0.05 }}
-                        className="flex items-start gap-2.5 p-3 text-xs leading-relaxed text-[#3A3430]"
+                        className="flex items-start gap-2.5 p-3 text-xs leading-relaxed text-[#4A2530]"
                       >
-                        <span className="font-mono text-[11px] font-semibold text-[#5C1025] tabular-nums">
+                        <span className="font-mono text-[11px] font-semibold text-[#521B29] tabular-nums">
                           0{idx + 1}
                         </span>
                         <span>{win}</span>
@@ -567,33 +578,36 @@ export function ExtensionSimulator({
                     ))}
                   </ul>
                 ) : (
-                  <div className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-3 text-xs text-[#5E4B50]">
+                  <div className="rounded-xl border border-[#DDD0C2] bg-[#FFF9F0] p-3 text-xs text-[#5A3F47]">
                     Run a full URL or HTML scan to see prioritized DOM fixes.
                   </div>
                 )}
 
                 <div className="mt-1 space-y-2">
-                  <div className="text-xs font-medium text-[#5E4B50]">
+                  <div className="text-xs font-medium text-[#5A3F47]">
                     {audit.pillars[selectedPillar].name} checklist
                   </div>
                   {audit.pillars[selectedPillar].findings.map((f) => (
                     <div
                       key={f.id}
-                      className="rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-3 text-xs"
+                      className="rounded-xl border border-[#DDD0C2] bg-[#FFF9F0] p-3 text-xs"
                     >
                       <div className="flex items-center gap-1.5 font-semibold text-[#241016]">
                         {f.status === 'pass' && (
                           <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
                         )}
                         {f.status === 'warn' && (
-                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#3B0A16]" />
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#B45309]" />
                         )}
                         {f.status === 'fail' && (
-                          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#C81E3A]" />
+                          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#BE123C]" />
+                        )}
+                        {f.status === 'not-applicable' && (
+                          <MinusCircle className="h-3.5 w-3.5 shrink-0 text-[#785B63]" />
                         )}
                         <span>{f.title}</span>
                       </div>
-                      <p className="mt-1 text-[#5E4B50]">{f.fix}</p>
+                      <p className="mt-1 text-[#5A3F47]">{f.fix}</p>
                     </div>
                   ))}
                 </div>
@@ -609,41 +623,65 @@ export function ExtensionSimulator({
                 transition={{ duration: 0.2 }}
                 className="flex flex-col gap-3"
               >
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E5D8CE] bg-[#FFFFFF] p-3.5">
+                {(audit.originality.commentarySource ?? audit.commentarySource) === 'fallback' && (
+                  <div
+                    role="status"
+                    className="flex items-start gap-2 rounded-lg border border-[#B45309]/35 bg-[#FFF9F0] px-3 py-2 text-[11px] leading-snug text-[#4A3828]"
+                  >
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309]" />
+                    <span>
+                      AI commentary was unavailable. This text was generated from rule-based checks. Scores are not affected.
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-[#DDD0C2] bg-[#FFF9F0] p-3.5">
                   <div>
-                    <div className="text-[11px] text-[#82776F]">Originality Score</div>
+                    <div className="font-mono text-[11px] text-[#785B63]">Writing style signals</div>
                     <div
                       className={`font-mono text-2xl font-semibold tabular-nums ${toneTextClass(
                         audit.originality.originalityScore,
                       )}`}
                     >
-                      {audit.originality.originalityScore}%
+                      {audit.originality.originalityScore === null
+                        ? 'N/A'
+                        : `${audit.originality.originalityScore}%`}
                     </div>
                     <div className="text-xs font-medium text-[#241016]">{audit.originality.verdict}</div>
                   </div>
-                  <div className="text-right text-xs text-[#5E4B50] space-y-1 font-mono tabular-nums">
-                    <div>AI Likelihood: {audit.originality.aiProbability}%</div>
-                    <div>Burstiness: {audit.originality.burstinessScore}/100</div>
-                    <div>Clichés: {audit.originality.clicheHits.length}</div>
+                  <div className="text-right text-[11px] text-[#5A3F47] space-y-1 font-mono tabular-nums">
+                    <div>Sentence variety: {audit.originality.burstinessScore}/100</div>
+                    <div>Vocab variety: {audit.originality.lexicalDiversity}%</div>
+                    <div>
+                      Stock {audit.originality.clicheHits.length} · Repeated {audit.originality.repeatedPhraseCount} · Overlap{' '}
+                      {audit.originality.webMatches?.length
+                        ? `${Math.max(...audit.originality.webMatches.map((m) => m.similarityPct))}%`
+                        : '0%'}
+                    </div>
                   </div>
                 </div>
 
-                <p className="text-xs leading-relaxed text-[#5E4B50]">
+                <p className="rounded-lg surface-recessed px-3 py-2 text-[11px] font-medium text-[#241016]">
+                  {audit.originality.writingStyleNote ||
+                    'These describe writing style. They cannot tell who or what wrote the text.'}
+                </p>
+
+                <p className="text-xs leading-relaxed text-[#5A3F47]">
                   {audit.originality.summary}
                 </p>
 
                 <button
                   type="button"
                   onClick={onOpenOriginality}
-                  className="w-full rounded-lg bg-[#5C1025] py-2.5 text-xs font-semibold text-[#FAF7F4] transition-colors hover:bg-[#3B0A16] cursor-pointer"
+                  className="w-full rounded-lg bg-gradient-to-r from-[#521B29] to-[#762B3C] py-2.5 text-xs font-semibold text-[#FFF9F0] transition-opacity hover:opacity-95 cursor-pointer"
                 >
-                  Open Full Sentence Highlighter
+                  Open Full Writing Style Highlighter
                 </button>
               </motion.div>
             )}
           </AnimatePresence>
         )}
       </div>
-    </motion.aside>
+    </aside>
   );
 }

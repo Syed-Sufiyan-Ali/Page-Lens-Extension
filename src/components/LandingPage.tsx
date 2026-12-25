@@ -227,7 +227,8 @@ export function LandingPage({
     step === 0 ? 0.06 : step > TOTAL_QUESTIONS ? 1 : step / TOTAL_QUESTIONS;
 
   return (
-    <div className="relative min-h-screen w-full overflow-x-clip bg-[#FBF7F2] text-[#241016]">
+    <div className="relative min-h-screen w-full overflow-x-clip bg-[#F3EDE2] text-[#241016]">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 workbench-grid opacity-35" />
       <AmbientField />
 
       <AnimatePresence mode="wait">
@@ -237,14 +238,14 @@ export function LandingPage({
             key="entry-gateway"
             initial={prefersReduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
-            exit={prefersReduced ? undefined : { opacity: 0, y: -12 }}
-            transition={{ duration: 0.28, ease: EASE_EDITORIAL }}
-            className="relative z-10 mx-auto flex min-h-screen w-full max-w-[1320px] flex-col justify-between px-6 py-7 sm:px-10 sm:py-9 will-change-transform"
+            exit={prefersReduced ? undefined : { opacity: 0 }}
+            transition={{ duration: 0.16, ease: EASE_EDITORIAL }}
+            className="relative z-10 mx-auto flex min-h-screen w-full max-w-[1320px] flex-col justify-between px-6 py-7 sm:px-10 sm:py-9"
           >
             {/* Whisper-quiet top corner bar: wordmark + SFX toggle only */}
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <Logo size={26} className="rounded-md shadow-[0_4px_12px_-4px_rgba(59,10,22,0.35)]" />
+                <Logo size={28} className="rounded-md shadow-[0_6px_16px_-4px_rgba(82,27,41,0.38)]" />
                 <span className="font-display text-lg font-semibold tracking-tight text-[#241016]">
                   PageLens
                 </span>
@@ -254,10 +255,10 @@ export function LandingPage({
                 type="button"
                 onClick={onToggleSound}
                 title="Toggle subtle interface sound"
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-medium text-[#7A6369] transition-colors hover:border-[#E5D8CE] hover:bg-[#FFFFFF]/70 hover:text-[#241016] cursor-pointer"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#521B29]/15 bg-[#FFF9F0] px-3 py-1.5 text-xs font-medium text-[#5A3F47] transition-colors hover:border-[#521B29]/45 hover:text-[#241016] cursor-pointer"
               >
                 {soundEnabled ? (
-                  <Volume2 className="h-3.5 w-3.5 text-[#5C1025]" />
+                  <Volume2 className="h-3.5 w-3.5 text-[#521B29]" />
                 ) : (
                   <VolumeX className="h-3.5 w-3.5" />
                 )}
@@ -265,66 +266,77 @@ export function LandingPage({
               </button>
             </div>
 
-            {/* Central Dual-Portal Choice — Asymmetrical Layered Entrance */}
+            {/* Central Dual-Portal Choice — Holographic Dimensional Entrance */}
             <div className="my-auto py-8 sm:py-12">
               <motion.div
                 initial={prefersReduced ? false : { opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.35, ease: EASE_EDITORIAL }}
-                className="mb-8 sm:mb-10 flex items-center justify-center gap-4 text-xs font-medium tracking-[0.04em] text-[#7A6369]"
+                className="mb-8 sm:mb-10 flex items-center justify-center gap-4 font-mono text-xs tracking-[0.04em] text-[#785B63]"
               >
-                <span className="h-px w-10 bg-gradient-to-r from-transparent to-[#CCB7AE]" />
+                <span className="h-px w-12 bg-gradient-to-r from-transparent to-[#762B3C]/45" />
                 <span>Choose your entrance</span>
-                <span className="h-px w-10 bg-gradient-to-l from-transparent to-[#CCB7AE]" />
+                <span className="h-px w-12 bg-gradient-to-l from-transparent to-[#762B3C]/45" />
               </motion.div>
 
-              <div className="relative mx-auto max-w-[1020px]">
-                {/* Subtle recessed plinth behind the stepped portals for foreground/background depth */}
+              <div className="relative mx-auto max-w-[1040px]">
+                {/* Holographic optical reticle behind the dual portals */}
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 600 300"
+                  className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[360px] w-[720px] -translate-x-1/2 -translate-y-1/2 opacity-45 hidden md:block"
+                  fill="none"
+                >
+                  <circle cx="300" cy="150" r="142" stroke="#521B29" strokeOpacity="0.14" strokeWidth="1" strokeDasharray="3 7" />
+                  <circle cx="300" cy="150" r="104" stroke="#762B3C" strokeOpacity="0.12" strokeWidth="1" />
+                  <line x1="20" y1="150" x2="580" y2="150" stroke="#521B29" strokeOpacity="0.08" strokeWidth="1" />
+                </svg>
+
+                {/* Recessed HUD plinth behind the stepped portals for foreground/background depth */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -inset-3 hidden rounded-[28px] surface-recessed opacity-65 md:block"
-                />
+                  className="pointer-events-none absolute -inset-3.5 hidden rounded-[28px] surface-recessed opacity-75 md:block"
+                >
+                  <span className="absolute left-3 top-3 h-3 w-3 border-l border-t border-[#521B29]/25" />
+                  <span className="absolute right-3 top-3 h-3 w-3 border-r border-t border-[#521B29]/25" />
+                  <span className="absolute left-3 bottom-3 h-3 w-3 border-l border-b border-[#521B29]/25" />
+                  <span className="absolute right-3 bottom-3 h-3 w-3 border-r border-b border-[#521B29]/25" />
+                </div>
 
                 <div className="relative grid gap-5 sm:gap-7 md:grid-cols-2 md:items-stretch">
-                  {/* Portal 01: Hop in for a Survey (elevated alabaster plate, stepped slightly up) */}
-                  <motion.button
+                  {/* Portal 01: Hop in for a Survey (Soft Cream #FFF9F0 elevated plate) */}
+                  <button
                     type="button"
-                    initial={prefersReduced ? false : { opacity: 0, y: 18 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.44, delay: 0.05, ease: EASE_EDITORIAL }}
-                    whileHover={prefersReduced ? undefined : { y: -5 }}
-                    whileTap={prefersReduced ? undefined : { scale: 0.985 }}
                     onClick={() => {
                       playMechanicalReload(soundEnabled);
                       setStep(0);
                       setDirection(1);
                       setMode('survey');
                     }}
-                    className="group relative flex min-h-[270px] sm:min-h-[360px] md:-translate-y-2.5 flex-col justify-between overflow-hidden rounded-2xl surface-plate-interactive p-7 sm:p-10 text-left will-change-transform transform-gpu cursor-pointer"
+                    className="group relative flex min-h-[270px] sm:min-h-[368px] md:-translate-y-2.5 flex-col justify-between overflow-hidden rounded-2xl surface-plate-interactive p-7 sm:p-10 text-left hover:-translate-y-1 md:hover:-translate-y-3.5 active:scale-[0.985] cursor-pointer"
                   >
+                    {/* HUD corner ticks */}
+                    <span aria-hidden="true" className="pointer-events-none absolute left-3 top-3 h-2.5 w-2.5 border-l border-t border-[#521B29]/30 transition-colors group-hover:border-[#521B29]" />
+                    <span aria-hidden="true" className="pointer-events-none absolute right-3 bottom-3 h-2.5 w-2.5 border-r border-b border-[#521B29]/30 transition-colors group-hover:border-[#521B29]" />
+
                     {/* Fine optical arc filigree in top right */}
                     <svg
                       aria-hidden="true"
-                      viewBox="0 0 220 220"
-                      className="pointer-events-none absolute -right-14 -top-14 h-56 w-56 text-[#5C1025]/[0.06] transition-transform duration-500 ease-out group-hover:scale-105 group-hover:text-[#5C1025]/[0.11]"
+                      viewBox="0 0 240 240"
+                      className="pointer-events-none absolute -right-14 -top-14 h-64 w-64 text-[#521B29]/[0.08] transition-colors duration-300 group-hover:text-[#762B3C]/[0.15]"
                       fill="none"
                     >
-                      <circle cx="110" cy="110" r="88" stroke="currentColor" strokeWidth="1" />
-                      <circle cx="110" cy="110" r="58" stroke="currentColor" strokeWidth="1" strokeDasharray="4 6" />
+                      <circle cx="120" cy="120" r="96" stroke="currentColor" strokeWidth="1" />
+                      <circle cx="120" cy="120" r="68" stroke="currentColor" strokeWidth="1" strokeDasharray="4 6" />
+                      <circle cx="120" cy="120" r="40" stroke="currentColor" strokeWidth="1" strokeDasharray="2 4" />
                     </svg>
 
-                    {/* Subtle warm blush wash on hover */}
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#FBF2F4]/80 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-                    />
-
                     <div className="relative z-10 flex items-center justify-between">
-                      <span className="font-mono text-xs tabular-nums tracking-wider text-[#7A6369]">
+                      <span className="font-mono text-xs tabular-nums tracking-wider text-[#785B63]">
                         01 · Optional
                       </span>
-                      <span className="mx-4 h-px flex-1 bg-[#EADFD7] transition-colors duration-300 group-hover:bg-[#5C1025]/35" />
-                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E2D4C9] bg-[#FBF7F2] text-[#5C1025] shadow-sm transition-all duration-300 group-hover:translate-x-1 group-hover:border-[#5C1025] group-hover:bg-[#5C1025] group-hover:text-[#FFFFFF]">
+                      <span className="mx-4 h-px flex-1 bg-[#DDD0C2] transition-colors duration-200 group-hover:bg-[#762B3C]/45" />
+                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#521B29]/25 bg-[#F3EDE2] text-[#521B29] shadow-sm transition-all duration-200 group-hover:translate-x-1 group-hover:border-[#521B29] group-hover:bg-[#521B29] group-hover:text-[#FFF9F0]">
                         <ArrowRight className="h-4 w-4" />
                       </span>
                     </div>
@@ -336,68 +348,62 @@ export function LandingPage({
                       >
                         Hop in for a Survey
                       </h1>
-                      <p className="max-w-xs text-sm leading-relaxed text-[#5E4B50]">
+                      <p className="max-w-xs text-sm leading-relaxed text-[#5A3F47]">
                         Share a quick two-minute introduction.
                       </p>
                     </div>
-                  </motion.button>
+                  </button>
 
-                  {/* Portal 02: Go Straight to Work (deep layered burgundy slab, stepped slightly down) */}
-                  <motion.button
+                  {/* Portal 02: Go Straight to Work (Deep Burgundy #521B29 -> Crimson #762B3C command slab) */}
+                  <button
                     type="button"
-                    initial={prefersReduced ? false : { opacity: 0, y: 18 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.44, delay: 0.12, ease: EASE_EDITORIAL }}
-                    whileHover={prefersReduced ? undefined : { y: -5 }}
-                    whileTap={prefersReduced ? undefined : { scale: 0.985 }}
                     onClick={() => handleGoStraightToWork('')}
-                    className="group relative flex min-h-[270px] sm:min-h-[360px] md:translate-y-2.5 flex-col justify-between overflow-hidden rounded-2xl surface-burgundy p-7 sm:p-10 text-left text-[#FBF7F2] transition-shadow duration-300 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_30px_64px_-24px_rgba(43,6,16,0.75)] will-change-transform transform-gpu cursor-pointer"
+                    className="group relative flex min-h-[270px] sm:min-h-[368px] md:translate-y-2.5 flex-col justify-between overflow-hidden rounded-2xl surface-burgundy p-7 sm:p-10 text-left text-[#FFF9F0] transition-[transform,box-shadow] duration-200 hover:-translate-y-1 md:hover:translate-y-1 hover:shadow-[inset_0_1px_0_rgba(255,249,240,0.28),0_26px_54px_-20px_rgba(52,15,25,0.68)] active:scale-[0.985] cursor-pointer"
                   >
-                    {/* Fine optical arc filigree on dark surface */}
+                    {/* HUD corner ticks */}
+                    <span aria-hidden="true" className="pointer-events-none absolute left-3 top-3 h-2.5 w-2.5 border-l border-t border-[#FFF9F0]/30 transition-colors group-hover:border-[#FFF9F0]/70" />
+                    <span aria-hidden="true" className="pointer-events-none absolute right-3 bottom-3 h-2.5 w-2.5 border-r border-b border-[#FFF9F0]/30 transition-colors group-hover:border-[#FFF9F0]/70" />
+
+                    {/* Fine optical arc filigree on burgundy surface */}
                     <svg
                       aria-hidden="true"
-                      viewBox="0 0 220 220"
-                      className="pointer-events-none absolute -right-14 -top-14 h-56 w-56 text-[#FBF7F2]/[0.07] transition-transform duration-500 ease-out group-hover:scale-105 group-hover:text-[#FBF7F2]/[0.12]"
+                      viewBox="0 0 240 240"
+                      className="pointer-events-none absolute -right-14 -top-14 h-64 w-64 text-[#FFF9F0]/[0.09] transition-colors duration-300 group-hover:text-[#FFF9F0]/[0.16]"
                       fill="none"
                     >
-                      <circle cx="110" cy="110" r="88" stroke="currentColor" strokeWidth="1" />
-                      <circle cx="110" cy="110" r="58" stroke="currentColor" strokeWidth="1" strokeDasharray="4 6" />
+                      <circle cx="120" cy="120" r="96" stroke="currentColor" strokeWidth="1" />
+                      <circle cx="120" cy="120" r="68" stroke="currentColor" strokeWidth="1" strokeDasharray="4 6" />
+                      <circle cx="120" cy="120" r="40" stroke="currentColor" strokeWidth="1" strokeDasharray="2 4" />
                     </svg>
 
-                    {/* GPU specular sweep */}
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/12 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-full"
-                    />
-
                     <div className="relative z-10 flex items-center justify-between">
-                      <span className="font-mono text-xs tabular-nums tracking-wider text-[#EBD8DD]/85">
+                      <span className="font-mono text-xs tabular-nums tracking-wider text-[#F3EDE2]/85">
                         02 · Direct
                       </span>
-                      <span className="mx-4 h-px flex-1 bg-[#FFFFFF]/18 transition-colors duration-300 group-hover:bg-[#FFFFFF]/38" />
-                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#FFFFFF]/25 bg-[#FFFFFF]/8 text-[#FBF7F2] transition-all duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:border-[#FFFFFF]/65 group-hover:bg-[#FFFFFF] group-hover:text-[#3B0A16]">
+                      <span className="mx-4 h-px flex-1 bg-[#FFF9F0]/22 transition-colors duration-200 group-hover:bg-[#FFF9F0]/48" />
+                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#FFF9F0]/30 bg-[#FFF9F0]/10 text-[#FFF9F0] transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:border-[#FFF9F0]/80 group-hover:bg-[#FFF9F0] group-hover:text-[#521B29]">
                         <ArrowUpRight className="h-4 w-4" />
                       </span>
                     </div>
 
                     <div className="relative z-10 space-y-2.5 pt-10">
                       <h2
-                        className="font-display font-semibold leading-[1.06] tracking-[-0.025em] text-[#FBF7F2]"
+                        className="font-display font-semibold leading-[1.06] tracking-[-0.025em] text-[#FFF9F0]"
                         style={{ fontSize: 'clamp(1.9rem, 3.2vw, 2.75rem)' }}
                       >
                         Go Straight to Work
                       </h2>
-                      <p className="max-w-xs text-sm leading-relaxed text-[#EBD8DD]">
+                      <p className="max-w-xs text-sm leading-relaxed text-[#F3EDE2]/90">
                         Enter the workspace immediately.
                       </p>
                     </div>
-                  </motion.button>
+                  </button>
                 </div>
               </div>
             </div>
 
             {/* Quiet bottom hairline signature */}
-            <div className="flex items-center justify-center text-[11px] text-[#8E757D]">
+            <div className="flex items-center justify-center font-mono text-[11px] text-[#785B63]">
               <span>Minimal Digital Entrance · PageLens</span>
             </div>
           </motion.div>
@@ -405,11 +411,11 @@ export function LandingPage({
           /* ===================== DEDICATED SURVEY EXPERIENCE ===================== */
           <motion.div
             key="survey-experience"
-            initial={prefersReduced ? false : { opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={prefersReduced ? undefined : { opacity: 0, y: -10 }}
-            transition={{ duration: 0.26, ease: EASE_EDITORIAL }}
-            className="relative z-10 mx-auto flex min-h-screen w-full max-w-[920px] flex-col justify-between px-4 py-6 sm:px-8 sm:py-10 will-change-transform"
+            initial={prefersReduced ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={prefersReduced ? undefined : { opacity: 0 }}
+            transition={{ duration: 0.16, ease: EASE_EDITORIAL }}
+            className="relative z-10 mx-auto flex min-h-screen w-full max-w-[920px] flex-col justify-between px-4 py-6 sm:px-8 sm:py-10"
           >
             {/* Top Survey Header & Progress Indicator */}
             <div className="w-full">
@@ -420,13 +426,13 @@ export function LandingPage({
                     playTick(soundEnabled);
                     setMode('gateway');
                   }}
-                  className="inline-flex items-center gap-2 text-xs font-medium text-[#5E4B50] transition-colors hover:text-[#241016] cursor-pointer"
+                  className="inline-flex items-center gap-2 text-xs font-medium text-[#5A3F47] transition-colors hover:text-[#241016] cursor-pointer"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   <span>Entrance</span>
                 </button>
 
-                <span className="font-mono text-xs text-[#7A6369]">
+                <span className="font-mono text-xs text-[#785B63]">
                   {step === 0
                     ? 'Introduction'
                     : step > TOTAL_QUESTIONS
@@ -437,15 +443,15 @@ export function LandingPage({
                 <button
                   type="button"
                   onClick={() => handleGoStraightToWork('')}
-                  className="text-xs font-semibold text-[#5C1025] hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
+                  className="text-xs font-semibold text-[#521B29] hover:text-[#762B3C] hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
                 >
                   Go Straight to Work
                 </button>
               </div>
 
-              <div className="mt-3.5 h-[2px] w-full overflow-hidden bg-[#E5D8CE]">
+              <div className="mt-3.5 h-[3px] w-full overflow-hidden rounded-full bg-[#DDD0C2]">
                 <motion.div
-                  className="h-full origin-left bg-[#5C1025] will-change-transform"
+                  className="h-full origin-left bg-gradient-to-r from-[#521B29] to-[#762B3C] will-change-transform"
                   initial={false}
                   animate={{ scaleX: progressRatio }}
                   transition={SPRING_CRISP}
@@ -455,7 +461,13 @@ export function LandingPage({
 
             {/* Central Single-Question Conversational Stage */}
             <div className="my-auto py-6 sm:py-10">
-              <div className="surface-plate rounded-2xl p-6 sm:p-10 md:p-12">
+              <div className="relative overflow-hidden surface-plate rounded-2xl p-6 sm:p-10 md:p-12">
+              {/* HUD corner markers */}
+              <span aria-hidden="true" className="pointer-events-none absolute left-3 top-3 h-2.5 w-2.5 border-l border-t border-[#521B29]/25" />
+              <span aria-hidden="true" className="pointer-events-none absolute right-3 top-3 h-2.5 w-2.5 border-r border-t border-[#521B29]/25" />
+              <span aria-hidden="true" className="pointer-events-none absolute left-3 bottom-3 h-2.5 w-2.5 border-l border-b border-[#521B29]/25" />
+              <span aria-hidden="true" className="pointer-events-none absolute right-3 bottom-3 h-2.5 w-2.5 border-r border-b border-[#521B29]/25" />
+              <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#762B3C]/45 to-transparent" />
               <AnimatePresence mode="wait" custom={direction}>
                 {/* STEP 0: WELCOMING INTRO */}
                 {step === 0 && (
@@ -466,9 +478,9 @@ export function LandingPage({
                     initial="enter"
                     animate="center"
                     exit="exit"
-                    className="mx-auto max-w-2xl text-center space-y-6 will-change-transform"
+                    className="mx-auto max-w-2xl text-center space-y-6"
                   >
-                    <p className="text-xs font-medium tracking-[0.04em] text-[#7A6369]">
+                    <p className="font-mono text-xs tracking-[0.04em] text-[#785B63]">
                       Welcome to PageLens
                     </p>
                     <MaskedHeadline
@@ -476,7 +488,7 @@ export function LandingPage({
                       className="justify-center font-display font-semibold leading-[1.08] text-[#241016]"
                       style={{ fontSize: 'clamp(2rem, 3.8vw, 3.1rem)' }}
                     />
-                    <p className="mx-auto max-w-md text-sm leading-relaxed text-[#5E4B50]">
+                    <p className="mx-auto max-w-md text-sm leading-relaxed text-[#5A3F47]">
                       Eight conversational questions—one screen at a time. Skip anything you prefer, or step right into the workspace whenever you’re ready.
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -486,7 +498,7 @@ export function LandingPage({
                           playMechanicalReload(soundEnabled);
                           goToStep(1);
                         }}
-                        className="rounded-xl bg-[#5C1025] px-7 py-3.5 text-sm font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] whitespace-nowrap cursor-pointer"
+                        className="rounded-xl bg-gradient-to-r from-[#521B29] to-[#762B3C] px-7 py-3.5 text-sm font-semibold text-[#FFF9F0] shadow-[0_12px_28px_-10px_rgba(82,27,41,0.55)] hover:from-[#340F19] hover:to-[#521B29] whitespace-nowrap cursor-pointer"
                       >
                         <span>Start Survey</span>
                         <ArrowRight className="h-4 w-4" />
@@ -494,7 +506,7 @@ export function LandingPage({
                       <button
                         type="button"
                         onClick={() => handleGoStraightToWork('')}
-                        className="rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] px-5 py-3.5 text-sm font-medium text-[#241016] transition-colors hover:border-[#241016] whitespace-nowrap cursor-pointer"
+                        className="rounded-xl border border-[#DDD0C2] bg-[#FFF9F0] px-5 py-3.5 text-sm font-medium text-[#241016] transition-colors hover:border-[#521B29] whitespace-nowrap cursor-pointer"
                       >
                         Skip to Workspace
                       </button>
@@ -511,7 +523,7 @@ export function LandingPage({
                     initial="enter"
                     animate="center"
                     exit="exit"
-                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                    className="mx-auto max-w-2xl space-y-7"
                   >
                     <div className="space-y-2">
                       <span className="font-mono text-xs text-[#7A6369]">Question 01</span>
@@ -527,12 +539,9 @@ export function LandingPage({
                       {HEARD_FROM_OPTIONS.map((option) => {
                         const selected = answers.heardFrom === option;
                         return (
-                          <motion.button
+                          <button
                             key={option}
                             type="button"
-                            whileHover={prefersReduced ? undefined : { y: -2 }}
-                            whileTap={prefersReduced ? undefined : { scale: 0.985 }}
-                            transition={SPRING_CRISP}
                             onClick={() => {
                               playTick(soundEnabled);
                               setAnswers((p) => ({ ...p, heardFrom: option }));
@@ -540,15 +549,15 @@ export function LandingPage({
                                 goToStep(2);
                               }
                             }}
-                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-4 text-left text-sm font-medium transition-colors cursor-pointer ${
+                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-4 text-left text-sm font-medium transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.985] cursor-pointer ${
                               selected
-                                ? 'border-[#5C1025] bg-[#FBF2F4] text-[#241016]'
-                                : 'border-[#E5D8CE] bg-[#FFFFFF] text-[#3F2930] hover:border-[#241016]'
+                                ? 'border-[#521B29] bg-[#FAF1EE] text-[#241016] shadow-[0_8px_22px_-12px_rgba(82,27,41,0.35)]'
+                                : 'border-[#DDD0C2] bg-[#FFF9F0] text-[#4A2530] hover:border-[#521B29]/55'
                             }`}
                           >
                             <span>{option}</span>
                             {selected && <Check className="h-4 w-4 shrink-0 text-[#5C1025]" />}
-                          </motion.button>
+                          </button>
                         );
                       })}
                     </div>
@@ -566,7 +575,7 @@ export function LandingPage({
                             setAnswers((p) => ({ ...p, heardFromOther: e.target.value }))
                           }
                           placeholder="Tell us briefly where you heard about us..."
-                          className="w-full rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] px-4 py-3 text-sm text-[#241016] placeholder-[#9D858D] focus:border-[#5C1025] focus:outline-none"
+                          className="w-full rounded-xl border border-[#DDD0C2] bg-[#FFF9F0] px-4 py-3 text-sm text-[#241016] placeholder-[#8E757D] focus:border-[#521B29] focus:outline-none"
                         />
                       </motion.div>
                     )}
@@ -597,7 +606,7 @@ export function LandingPage({
                     initial="enter"
                     animate="center"
                     exit="exit"
-                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                    className="mx-auto max-w-2xl space-y-7"
                   >
                     <div className="space-y-2">
                       <span className="font-mono text-xs text-[#7A6369]">Question 02</span>
@@ -673,7 +682,7 @@ export function LandingPage({
                     initial="enter"
                     animate="center"
                     exit="exit"
-                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                    className="mx-auto max-w-2xl space-y-7"
                   >
                     <div className="space-y-2">
                       <span className="font-mono text-xs text-[#7A6369]">Question 03</span>
@@ -737,7 +746,7 @@ export function LandingPage({
                     initial="enter"
                     animate="center"
                     exit="exit"
-                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                    className="mx-auto max-w-2xl space-y-7"
                   >
                     <div className="space-y-2">
                       <span className="font-mono text-xs text-[#7A6369]">Question 04</span>
@@ -753,25 +762,22 @@ export function LandingPage({
                       {INDUSTRIES.map((ind) => {
                         const selected = answers.industry === ind;
                         return (
-                          <motion.button
+                          <button
                             key={ind}
                             type="button"
-                            whileHover={prefersReduced ? undefined : { y: -2 }}
-                            whileTap={prefersReduced ? undefined : { scale: 0.985 }}
-                            transition={SPRING_CRISP}
                             onClick={() => {
                               playTick(soundEnabled);
                               setAnswers((p) => ({ ...p, industry: ind }));
                             }}
-                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-medium transition-colors cursor-pointer ${
+                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-medium transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.985] cursor-pointer ${
                               selected
-                                ? 'border-[#5C1025] bg-[#FBF2F4] text-[#241016]'
-                                : 'border-[#E5D8CE] bg-[#FFFFFF] text-[#3F2930] hover:border-[#241016]'
+                                ? 'border-[#521B29] bg-[#FAF1EE] text-[#241016] shadow-[0_8px_22px_-12px_rgba(82,27,41,0.35)]'
+                                : 'border-[#DDD0C2] bg-[#FFF9F0] text-[#4A2530] hover:border-[#521B29]/55'
                             }`}
                           >
                             <span>{ind}</span>
                             {selected && <Check className="h-4 w-4 shrink-0 text-[#5C1025]" />}
-                          </motion.button>
+                          </button>
                         );
                       })}
                     </div>
@@ -812,7 +818,7 @@ export function LandingPage({
                     initial="enter"
                     animate="center"
                     exit="exit"
-                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                    className="mx-auto max-w-2xl space-y-7"
                   >
                     <div className="space-y-2">
                       <span className="font-mono text-xs text-[#7A6369]">Question 05</span>
@@ -873,7 +879,7 @@ export function LandingPage({
                     initial="enter"
                     animate="center"
                     exit="exit"
-                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                    className="mx-auto max-w-2xl space-y-7"
                   >
                     <div className="space-y-2">
                       <span className="font-mono text-xs text-[#7A6369]">Question 06</span>
@@ -892,18 +898,15 @@ export function LandingPage({
                       {BRINGS_OPTIONS.map((item) => {
                         const selected = answers.bringsYouHere.includes(item);
                         return (
-                          <motion.button
+                          <button
                             key={item}
                             type="button"
                             aria-pressed={selected}
-                            whileHover={prefersReduced ? undefined : { y: -2 }}
-                            whileTap={prefersReduced ? undefined : { scale: 0.985 }}
-                            transition={SPRING_CRISP}
                             onClick={() => toggleMulti('bringsYouHere', item)}
-                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-4 text-left text-sm font-medium transition-colors cursor-pointer ${
+                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-4 text-left text-sm font-medium transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.985] cursor-pointer ${
                               selected
-                                ? 'border-[#5C1025] bg-[#FBF2F4] text-[#241016]'
-                                : 'border-[#E5D8CE] bg-[#FFFFFF] text-[#3F2930] hover:border-[#241016]'
+                                ? 'border-[#521B29] bg-[#FAF1EE] text-[#241016] shadow-[0_8px_22px_-12px_rgba(82,27,41,0.35)]'
+                                : 'border-[#DDD0C2] bg-[#FFF9F0] text-[#4A2530] hover:border-[#521B29]/55'
                             }`}
                           >
                             <span>{item}</span>
@@ -916,7 +919,7 @@ export function LandingPage({
                             >
                               <Check className="h-3.5 w-3.5" />
                             </span>
-                          </motion.button>
+                          </button>
                         );
                       })}
                     </div>
@@ -947,7 +950,7 @@ export function LandingPage({
                     initial="enter"
                     animate="center"
                     exit="exit"
-                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                    className="mx-auto max-w-2xl space-y-7"
                   >
                     <div className="space-y-2">
                       <span className="font-mono text-xs text-[#7A6369]">Question 07</span>
@@ -966,18 +969,15 @@ export function LandingPage({
                       {ACHIEVE_GOALS.map((goal) => {
                         const selected = answers.goals.includes(goal);
                         return (
-                          <motion.button
+                          <button
                             key={goal}
                             type="button"
                             aria-pressed={selected}
-                            whileHover={prefersReduced ? undefined : { y: -1 }}
-                            whileTap={prefersReduced ? undefined : { scale: 0.99 }}
-                            transition={SPRING_CRISP}
                             onClick={() => toggleMulti('goals', goal)}
-                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-medium transition-colors cursor-pointer ${
+                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-medium transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.99] cursor-pointer ${
                               selected
-                                ? 'border-[#5C1025] bg-[#FBF2F4] text-[#241016]'
-                                : 'border-[#E5D8CE] bg-[#FFFFFF] text-[#3F2930] hover:border-[#241016]'
+                                ? 'border-[#521B29] bg-[#FAF1EE] text-[#241016] shadow-[0_8px_22px_-12px_rgba(82,27,41,0.35)]'
+                                : 'border-[#DDD0C2] bg-[#FFF9F0] text-[#4A2530] hover:border-[#521B29]/55'
                             }`}
                           >
                             <span>{goal}</span>
@@ -990,7 +990,7 @@ export function LandingPage({
                             >
                               <Check className="h-3.5 w-3.5" />
                             </span>
-                          </motion.button>
+                          </button>
                         );
                       })}
                     </div>
@@ -1029,7 +1029,7 @@ export function LandingPage({
                     initial="enter"
                     animate="center"
                     exit="exit"
-                    className="mx-auto max-w-2xl space-y-7 will-change-transform"
+                    className="mx-auto max-w-2xl space-y-7"
                   >
                     <div className="space-y-2">
                       <span className="font-mono text-xs text-[#7A6369]">Question 08</span>
@@ -1045,25 +1045,22 @@ export function LandingPage({
                       {PRIOR_INTERACTION_OPTIONS.map((item) => {
                         const selected = answers.priorInteraction === item;
                         return (
-                          <motion.button
+                          <button
                             key={item}
                             type="button"
-                            whileHover={prefersReduced ? undefined : { y: -2 }}
-                            whileTap={prefersReduced ? undefined : { scale: 0.985 }}
-                            transition={SPRING_CRISP}
                             onClick={() => {
                               playTick(soundEnabled);
                               setAnswers((p) => ({ ...p, priorInteraction: item }));
                             }}
-                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-medium transition-colors cursor-pointer ${
+                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-medium transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.985] cursor-pointer ${
                               selected
-                                ? 'border-[#5C1025] bg-[#FBF2F4] text-[#241016]'
-                                : 'border-[#E5D8CE] bg-[#FFFFFF] text-[#3F2930] hover:border-[#241016]'
+                                ? 'border-[#521B29] bg-[#FAF1EE] text-[#241016] shadow-[0_8px_22px_-12px_rgba(82,27,41,0.35)]'
+                                : 'border-[#DDD0C2] bg-[#FFF9F0] text-[#4A2530] hover:border-[#521B29]/55'
                             }`}
                           >
                             <span>{item}</span>
                             {selected && <Check className="h-4 w-4 shrink-0 text-[#5C1025]" />}
-                          </motion.button>
+                          </button>
                         );
                       })}
                     </div>
@@ -1115,9 +1112,9 @@ export function LandingPage({
                       e.preventDefault();
                       handleGoStraightToWork();
                     }}
-                    className="mx-auto max-w-xl text-center space-y-6 will-change-transform"
+                    className="mx-auto max-w-xl text-center space-y-6"
                   >
-                    <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#059669]">
+                    <p className="font-mono text-xs font-medium text-[#059669]">
                       Survey Complete
                     </p>
                     <MaskedHeadline
@@ -1125,13 +1122,13 @@ export function LandingPage({
                       className="justify-center font-display font-semibold leading-[1.08] text-[#241016]"
                       style={{ fontSize: 'clamp(2rem, 3.8vw, 3rem)' }}
                     />
-                    <p className="mx-auto max-w-md text-sm leading-relaxed text-[#5E4B50]">
+                    <p className="mx-auto max-w-md text-sm leading-relaxed text-[#5A3F47]">
                       We appreciate you taking a moment to share your perspective. Drop a website URL below to start grading right away, or head straight into the workspace.
                     </p>
 
                     {/* Clean unboxed summary line of key answers if provided */}
                     {(answers.role || answers.industry || answers.goals.length > 0) && (
-                      <div className="mx-auto flex max-w-lg flex-wrap items-center justify-center gap-x-2.5 gap-y-1 border-y border-[#E5D8CE] py-3 text-xs text-[#5E4B50]">
+                      <div className="mx-auto flex max-w-lg flex-wrap items-center justify-center gap-x-2.5 gap-y-1 border-y border-[#DDD0C2] py-3 text-xs text-[#5A3F47]">
                         {answers.role && <span>{answers.role}</span>}
                         {answers.role && answers.industry && <span aria-hidden="true">·</span>}
                         {answers.industry && <span>{answers.industry}</span>}
@@ -1159,7 +1156,7 @@ export function LandingPage({
                           if (urlError) setUrlError(null);
                         }}
                         placeholder="https://yourwebsite.com (optional)"
-                        className="w-full rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] px-4 py-3.5 text-sm text-[#241016] placeholder-[#9D858D] focus:border-[#5C1025] focus:outline-none"
+                        className="w-full rounded-xl border border-[#DDD0C2] bg-[#FFF9F0] px-4 py-3.5 text-sm text-[#241016] placeholder-[#8E757D] focus:border-[#521B29] focus:outline-none"
                       />
                       {urlError && (
                         <p role="alert" className="text-xs font-medium text-[#BE123C]">
@@ -1171,7 +1168,7 @@ export function LandingPage({
                     <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                       <MagneticButton
                         type="submit"
-                        className="rounded-xl bg-[#5C1025] px-7 py-3.5 text-sm font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] whitespace-nowrap cursor-pointer"
+                        className="rounded-xl bg-gradient-to-r from-[#521B29] to-[#762B3C] px-7 py-3.5 text-sm font-semibold text-[#FFF9F0] shadow-[0_12px_28px_-10px_rgba(82,27,41,0.55)] hover:from-[#340F19] hover:to-[#521B29] whitespace-nowrap cursor-pointer"
                       >
                         <span>Enter Workspace</span>
                         <ArrowRight className="h-4 w-4" />
@@ -1183,7 +1180,7 @@ export function LandingPage({
                           playTick(soundEnabled);
                           goToStep(1);
                         }}
-                        className="rounded-xl border border-[#D6C2B8] bg-[#FFFFFF] px-5 py-3.5 text-sm font-medium text-[#241016] transition-colors hover:border-[#241016] whitespace-nowrap cursor-pointer"
+                        className="rounded-xl border border-[#DDD0C2] bg-[#FFF9F0] px-5 py-3.5 text-sm font-medium text-[#241016] transition-colors hover:border-[#521B29] whitespace-nowrap cursor-pointer"
                       >
                         Edit Answers
                       </button>
@@ -1195,7 +1192,7 @@ export function LandingPage({
             </div>
 
             {/* Quiet Bottom Survey Footer */}
-            <div className="flex items-center justify-between text-[11px] text-[#8E757D]">
+            <div className="flex items-center justify-between font-mono text-[11px] text-[#785B63]">
               <span>PageLens · Quick Intake</span>
               <span>All questions optional</span>
             </div>
@@ -1218,11 +1215,11 @@ function SurveyNav({
   nextLabel?: string;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5D8CE] pt-5">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#DDD0C2] pt-5">
       <button
         type="button"
         onClick={onBack}
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5E4B50] transition-colors hover:text-[#241016] cursor-pointer"
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5A3F47] transition-colors hover:text-[#241016] cursor-pointer"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         <span>Back</span>
@@ -1232,14 +1229,14 @@ function SurveyNav({
         <button
           type="button"
           onClick={onSkip}
-          className="text-xs font-medium text-[#7A6369] transition-colors hover:text-[#241016] cursor-pointer"
+          className="text-xs font-medium text-[#785B63] transition-colors hover:text-[#241016] cursor-pointer"
         >
           Skip
         </button>
         <MagneticButton
           type="button"
           onClick={onNext}
-          className="rounded-xl bg-[#5C1025] px-5 py-2.5 text-xs font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] whitespace-nowrap cursor-pointer"
+          className="rounded-xl bg-gradient-to-r from-[#521B29] to-[#762B3C] px-5 py-2.5 text-xs font-semibold text-[#FFF9F0] hover:from-[#340F19] hover:to-[#521B29] whitespace-nowrap cursor-pointer"
         >
           <span>{nextLabel}</span>
           <ArrowRight className="h-3.5 w-3.5" />

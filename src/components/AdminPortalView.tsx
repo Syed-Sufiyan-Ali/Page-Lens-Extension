@@ -123,24 +123,24 @@ export function AdminPortalView({
           <button
             type="button"
             onClick={onBackHome}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5E4B50] transition-colors hover:text-[#241016] cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5A3F47] transition-colors hover:text-[#521B29] cursor-pointer"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to PageLens</span>
           </button>
-          <span className="font-mono text-[11px] text-[#7A6369]">/admin/sufiyan</span>
+          <span className="font-mono text-[11px] text-[#785B63]">/admin/sufiyan</span>
         </div>
 
         <div className="rounded-2xl surface-plate p-6 sm:p-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#3B0A16] text-[#FBF7F2] shadow-sm">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#521B29] to-[#762B3C] text-[#FFF9F0] shadow-sm">
               <Lock className="h-4.5 w-4.5" />
             </div>
             <div>
               <h1 className="font-display text-xl font-semibold text-[#241016]">
                 {setupRequired ? 'Initialize Admin Access' : 'Admin Password Required'}
               </h1>
-              <p className="text-xs text-[#5E4B50]">
+              <p className="text-xs text-[#5A3F47]">
                 {setupRequired
                   ? 'Set up the primary admin password once to lock workspace controls.'
                   : 'Enter your admin credentials to unlock organization controls.'}
@@ -161,7 +161,7 @@ export function AdminPortalView({
                   value={orgId}
                   onChange={(e) => setOrgId(e.target.value)}
                   placeholder="default"
-                  className="mt-1 w-full rounded-lg border border-[#D6C2B8] bg-[#FBF7F2] px-3 py-2 font-mono text-sm text-[#241016] focus:border-[#5C1025] focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] px-3 py-2 font-mono text-sm text-[#241016] focus:border-[#521B29] focus:outline-none"
                 />
               </div>
             )}
@@ -178,7 +178,7 @@ export function AdminPortalView({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="admin@pagelens.app"
-                className="mt-1 w-full rounded-lg border border-[#D6C2B8] bg-[#FBF7F2] px-3 py-2 text-sm text-[#241016] focus:border-[#5C1025] focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] px-3 py-2 text-sm text-[#241016] focus:border-[#521B29] focus:outline-none"
               />
             </div>
 
@@ -196,12 +196,12 @@ export function AdminPortalView({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={setupRequired ? 'Create password (min 12 characters)' : 'Enter admin password'}
-                className="mt-1 w-full rounded-lg border border-[#D6C2B8] bg-[#FBF7F2] px-3 py-2 text-sm text-[#241016] focus:border-[#5C1025] focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] px-3 py-2 text-sm text-[#241016] focus:border-[#521B29] focus:outline-none"
               />
             </div>
 
             {error && (
-              <div className="rounded-lg border border-[#DC2626]/25 bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B]">
+              <div className="rounded-lg border border-[#BE123C]/25 bg-[#FFF5F6] px-3 py-2 text-xs text-[#BE123C]">
                 {error}
               </div>
             )}
@@ -209,7 +209,7 @@ export function AdminPortalView({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full rounded-lg bg-[#5C1025] px-4 py-2.5 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#3B0A16] disabled:opacity-60 cursor-pointer"
+              className="w-full rounded-lg bg-gradient-to-r from-[#521B29] to-[#762B3C] px-4 py-2.5 text-sm font-semibold text-[#FFF9F0] shadow-[0_12px_24px_-12px_rgba(82,27,41,0.5)] transition-all hover:brightness-110 disabled:opacity-60 cursor-pointer"
             >
               {submitting
                 ? setupRequired
@@ -231,7 +231,7 @@ export function AdminPortalView({
         <button
           type="button"
           onClick={onBackHome}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5E4B50] transition-colors hover:text-[#241016] cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5A3F47] transition-colors hover:text-[#521B29] cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>Back to PageLens</span>
@@ -241,7 +241,7 @@ export function AdminPortalView({
           <button
             type="button"
             onClick={onOpenHistory}
-            className="rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#241016] hover:border-[#241016] cursor-pointer"
+            className="rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] px-3 py-1.5 text-xs font-medium text-[#241016] hover:border-[#521B29] cursor-pointer"
           >
             Open History
           </button>
@@ -249,7 +249,7 @@ export function AdminPortalView({
             type="button"
             onClick={handleSignOut}
             disabled={submitting}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DC2626]/30 bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2] cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#BE123C]/30 bg-[#FFF5F6] px-3 py-1.5 text-xs font-semibold text-[#BE123C] hover:bg-[#FEE2E2] cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span>Sign Out</span>
@@ -258,12 +258,12 @@ export function AdminPortalView({
       </div>
 
       {/* Session Overview */}
-      <section className="rounded-2xl surface-burgundy p-6 text-[#FBF7F2]">
+      <section className="rounded-2xl surface-burgundy p-6 text-[#FFF9F0]">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <ShieldCheck className="h-6 w-6 text-[#6EE7B7]" />
             <div>
-              <div className="font-mono text-xs text-[#F3C4CE]">
+              <div className="font-mono text-xs text-[#EEDEE2]">
                 Admin Session Active · /admin/sufiyan
               </div>
               <h1 className="font-display text-2xl font-semibold">
@@ -281,12 +281,12 @@ export function AdminPortalView({
           </div>
         </div>
 
-        <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-[#FBF7F2]/15 pt-4 text-xs">
+        <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-[#FFF9F0]/15 pt-4 text-xs">
           <button
             type="button"
             onClick={handleRetentionPurge}
             disabled={runningRetention}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#FBF7F2] px-3.5 py-2 font-semibold text-[#3B0A16] hover:bg-[#F3ECE2] disabled:opacity-60 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#FFF9F0] px-3.5 py-2 font-semibold text-[#521B29] hover:bg-[#F3EDE2] disabled:opacity-60 cursor-pointer"
           >
             <Trash2 className="h-3.5 w-3.5" />
             <span>{runningRetention ? 'Running cleanup...' : `Purge older than ${retentionDays}d`}</span>
@@ -295,7 +295,7 @@ export function AdminPortalView({
             href="/api/health"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#FBF7F2]/30 px-3.5 py-2 font-medium text-[#FBF7F2] hover:bg-[#FFFFFF]/10"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#FFF9F0]/30 px-3.5 py-2 font-medium text-[#FFF9F0] hover:bg-[#FFF9F0]/10"
           >
             <Activity className="h-3.5 w-3.5" />
             <span>API Health</span>
@@ -305,7 +305,7 @@ export function AdminPortalView({
 
       {/* Organization Audit Log */}
       <section className="overflow-x-auto rounded-2xl surface-plate">
-        <div className="flex items-center justify-between border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-[#DDD0C2] bg-[#EAE1D3]/80 px-5 py-3.5">
           <div className="flex items-center gap-2 text-sm font-semibold text-[#241016]">
             <ShieldCheck className="h-4 w-4 text-[#059669]" />
             <span>Organization Audit Log ({session.orgId})</span>
@@ -319,7 +319,7 @@ export function AdminPortalView({
                 setLoadingLogs(false);
               });
             }}
-            className="inline-flex items-center gap-1 text-xs font-medium text-[#5E4B50] hover:text-[#241016] cursor-pointer"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#5A3F47] hover:text-[#521B29] cursor-pointer"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span>Refresh</span>
@@ -327,26 +327,26 @@ export function AdminPortalView({
         </div>
 
         {loadingLogs ? (
-          <p className="px-5 py-8 text-xs text-[#7A6369]">Loading audit events...</p>
+          <p className="px-5 py-8 text-xs text-[#785B63]">Loading audit events...</p>
         ) : auditLogs.length === 0 ? (
-          <p className="px-5 py-8 text-xs text-[#7A6369]">No organization events recorded yet.</p>
+          <p className="px-5 py-8 text-xs text-[#785B63]">No organization events recorded yet.</p>
         ) : (
           <table className="w-full min-w-[640px] border-collapse text-left text-xs">
-            <thead className="bg-[#F3ECE2] text-[#5E4B50]">
-              <tr className="border-b border-[#E5D8CE]">
+            <thead className="bg-[#EAE1D3]/55 text-[#5A3F47]">
+              <tr className="border-b border-[#DDD0C2]">
                 <th className="px-5 py-2.5">Action</th>
                 <th className="px-4 py-2.5">Actor</th>
                 <th className="px-4 py-2.5">Target</th>
                 <th className="px-5 py-2.5 text-right">Time</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#EFECE6]">
+            <tbody className="divide-y divide-[#EAE1D3]">
               {auditLogs.map((ev) => (
-                <tr key={ev.id} className="hover:bg-[#FBF7F2]">
+                <tr key={ev.id} className="hover:bg-[#F3EDE2]/65">
                   <td className="px-5 py-3 font-mono font-medium text-[#241016]">{ev.action}</td>
-                  <td className="px-4 py-3 text-[#4A1A26]">{ev.actor}</td>
-                  <td className="px-4 py-3 text-[#5E4B50] max-w-[260px] truncate">{ev.target || '—'}</td>
-                  <td className="px-5 py-3 text-right font-mono text-[#7A6369] whitespace-nowrap">
+                  <td className="px-4 py-3 text-[#4A2530]">{ev.actor}</td>
+                  <td className="px-4 py-3 text-[#5A3F47] max-w-[260px] truncate">{ev.target || '—'}</td>
+                  <td className="px-5 py-3 text-right font-mono text-[#785B63] whitespace-nowrap">
                     {new Date(ev.createdAt).toLocaleString()}
                   </td>
                 </tr>

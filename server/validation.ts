@@ -95,6 +95,49 @@ export const renderRequestSchema = z
   })
   .strict();
 
+export const screenshotRequestSchema = z
+  .object({
+    url: z.preprocess(
+      (val) => {
+        if (typeof val !== 'string') return val;
+        const trimmed = val.trim();
+        if (!trimmed) return '';
+        return normalizeUrlInput(trimmed, { stripHash: true, allowLocalhost: false }) ?? trimmed;
+      },
+      z
+        .string()
+        .trim()
+        .min(3, 'Enter a website or public profile URL to capture.')
+        .max(2048)
+        .refine(
+          (val) => {
+            const norm = normalizeUrlInput(val, { stripHash: true, allowLocalhost: false });
+            if (!norm) return false;
+            try {
+              const bareHost = new URL(norm).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+              if (bareHost === 'localhost' || bareHost.endsWith('.localhost')) return false;
+              if (net.isIP(bareHost) !== 0 && isBlockedIp(bareHost)) return false;
+              return true;
+            } catch {
+              return false;
+            }
+          },
+          { message: 'Must be a valid public http or https URL.' },
+        ),
+    ),
+    permissionGranted: z.literal(true, {
+      error: 'Confirm that this page is public and you have permission to capture screenshots.',
+    }),
+    viewports: z
+      .array(z.enum(['desktop', 'mobile', 'fullpage']))
+      .min(1, 'Select at least one screenshot viewport.')
+      .max(3)
+      .default(['desktop', 'mobile']),
+    format: z.enum(['png', 'jpeg']).default('jpeg'),
+    includeGeminiSummary: z.boolean().optional().default(false),
+  })
+  .strict();
+
 export const plagiarismRequestSchema = z
   .object({
     text: z.string().trim().min(40, 'Paste at least 40 characters of text to analyze.').max(120_000),

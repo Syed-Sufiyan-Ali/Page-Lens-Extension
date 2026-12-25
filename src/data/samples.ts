@@ -111,7 +111,7 @@ export const SAMPLE_SITES: SampleSitePreset[] = [
     name: 'SynergyFlow AI',
     url: 'https://synergyflow-demo.example',
     tagline: 'Over-templated AI SaaS page loaded with stock buzzwords and DOM issues',
-    badgeLabel: 'AI-Slop Stress Test',
+    badgeLabel: 'Stock-Copy Stress Test',
     previewTheme: 'generic-ai',
     copyText:
       "In today's fast-paced digital landscape, businesses must seamlessly unlock the power of next-generation intelligence to stay ahead of the curve. SynergyFlow AI is a revolutionary game-changer designed to elevate your workflow and empower your team with holistic, cutting-edge synergy. Delve into a comprehensive suite of robust solutions that effortlessly navigate the complexities of modern collaboration. Furthermore, our meticulously crafted platform stands as a testament to transformative innovation, fostering a vibrant ecosystem where productivity knows no bounds. Moreover, it is important to note that teams leverage our paradigm shift to unleash unprecedented growth. In conclusion, embark on your journey today and harness the power of the future.",

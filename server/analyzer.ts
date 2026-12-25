@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio';
 import type { AiStudioOriginCheck, ExtractedPageMetrics } from '../src/types/audit.ts';
 
-// High-confidence synthetic phrases only (removed common editorial words that caused false positives:
+// High-confidence formulaic stock phrases only (removed common editorial words that caused false positives:
 // "vibrant", "leverage", "holistic", "beacon", "robust solution", "comprehensive suite").
 export const AI_CLICHE_PATTERNS = [
   'delve into',
@@ -341,6 +341,17 @@ export function extractPageMetrics(
 
   const links = $('a');
   const buttons = $('button');
+  const extraRoleButtons = $('[role="button"]').filter((_, el) => {
+    const tag = (el.tagName || '').toLowerCase();
+    return tag !== 'button' && tag !== 'a';
+  }).length;
+  const allVisibleFormFields = $('input, select, textarea').filter((_, el) => {
+    const type = ($(el).attr('type') || '').toLowerCase();
+    return type !== 'hidden';
+  }).length;
+  const meaningfulElementCount =
+    imageCount + links.length + buttons.length + extraRoleButtons + allVisibleFormFields;
+
   let emptyInteractiveCount = 0;
   const hasSvgAccessibleLabel = ($el: cheerio.Cheerio<any>) => {
     const svgAria = ($el.find('svg[aria-label]').attr('aria-label') || '').trim();
@@ -426,6 +437,7 @@ export function extractPageMetrics(
     inputsMissingLabel,
     linkCount: links.length,
     buttonCount: buttons.length,
+    meaningfulElementCount,
     emptyInteractiveCount,
     hasSkipLink,
     ariaAttributeCount,

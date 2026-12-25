@@ -24,7 +24,15 @@ import { findCompetitorsForUrl } from './competitors.ts';
 import { applyCorsHeaders, applySecurityHeaders, isHttpsRequest } from './headers.ts';
 import { enforceRateLimit, extractClientIp } from './ratelimit.ts';
 import { renderPageWithBrowser } from './renderer.ts';
+import { captureWebsiteScreenshots } from './screenshots.ts';
 import { fetchSitemapUrls, parseSitemapXml } from './sitemap.ts';
+import {
+  assertValidCronSecret,
+  confirmSubscriptionByToken,
+  createOrRenewSubscription,
+  runScheduledReportsCron,
+  unsubscribeByToken,
+} from './subscriptions.ts';
 import {
   auditLogQuerySchema,
   authLoginSchema,
@@ -35,6 +43,7 @@ import {
   parseOrThrow,
   renderRequestSchema,
   retentionRequestSchema,
+  screenshotRequestSchema,
   sitemapRequestSchema,
   trendsQuerySchema,
 } from './validation.ts';
@@ -337,6 +346,36 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       return;
     }
 
+    if (pathname === '/api/screenshots') {
+      if (method !== 'POST') {
+        sendJson(res, 405, {
+          error: 'Method not allowed. Use POST /api/screenshots.',
+          code: 'METHOD_NOT_ALLOWED',
+        });
+        return;
+      }
+      const session = await getSessionFromRequest(req);
+      const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+      const rl = await enforceRateLimit(
+        'screenshots',
+        clientIp,
+        session ? `org:${session.orgId}` : 'anon',
+      );
+      res.setHeader('X-RateLimit-Limit', String(rl.limit));
+      res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
+
+      const rawBody = await readJsonBody(req);
+      const parsed = parseOrThrow(screenshotRequestSchema, rawBody);
+      const result = await captureWebsiteScreenshots({
+        url: parsed.url,
+        viewports: parsed.viewports,
+        format: parsed.format,
+        includeGeminiSummary: parsed.includeGeminiSummary,
+      });
+      sendJson(res, 200, result);
+      return;
+    }
+
     if (pathname === '/api/plagiarism') {
       if (method !== 'POST') {
         sendJson(res, 405, { error: 'Method not allowed. Use POST /api/plagiarism.', code: 'METHOD_NOT_ALLOWED' });
@@ -499,6 +538,87 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.setHeader('Content-Length', String(zipBuffer.length));
       sendBuffer(res, 200, zipBuffer);
+      return;
+    }
+
+    if (pathname === '/api/subscriptions') {
+      if (method !== 'POST') {
+        sendJson(res, 405, {
+          error: 'Method not allowed. Use POST /api/subscriptions.',
+          code: 'METHOD_NOT_ALLOWED',
+        });
+        return;
+      }
+      const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+      const rl = await enforceRateLimit('auth', clientIp, 'subscribe');
+      res.setHeader('X-RateLimit-Limit', String(rl.limit));
+      res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
+
+      const rawBody = await readJsonBody(req);
+      const result = await createOrRenewSubscription(rawBody);
+      sendJson(res, 201, result);
+      return;
+    }
+
+    if (pathname === '/api/subscriptions/confirm') {
+      if (method !== 'POST') {
+        sendJson(res, 405, {
+          error: 'Method not allowed. Use POST /api/subscriptions/confirm.',
+          code: 'METHOD_NOT_ALLOWED',
+        });
+        return;
+      }
+      const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+      await enforceRateLimit('auth', clientIp, 'subscribe-confirm');
+
+      const rawBody = await readJsonBody(req);
+      const result = await confirmSubscriptionByToken(rawBody);
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (pathname === '/api/subscriptions/unsubscribe') {
+      if (method === 'GET') {
+        const token = getQueryParam(req, urlParams, 'token') || '';
+        const target = token
+          ? `/?view=subscribe&action=unsubscribe&token=${encodeURIComponent(token)}`
+          : '/?view=subscribe';
+        res.statusCode = 302;
+        res.setHeader('Location', target);
+        res.end();
+        return;
+      }
+      if (method !== 'POST') {
+        sendJson(res, 405, {
+          error: 'Method not allowed. Use POST /api/subscriptions/unsubscribe.',
+          code: 'METHOD_NOT_ALLOWED',
+        });
+        return;
+      }
+      const clientIp = extractClientIp(req.headers, req.socket?.remoteAddress);
+      await enforceRateLimit('auth', clientIp, 'subscribe-unsub');
+
+      const queryToken = getQueryParam(req, urlParams, 'token');
+      const payload = queryToken ? { token: queryToken } : await readJsonBody(req);
+      const result = await unsubscribeByToken(payload);
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (pathname === '/api/cron/reports') {
+      if (method !== 'GET' && method !== 'POST') {
+        sendJson(res, 405, {
+          error: 'Method not allowed. Use GET or POST /api/cron/reports.',
+          code: 'METHOD_NOT_ALLOWED',
+        });
+        return;
+      }
+      assertValidCronSecret(readHeader(req, 'authorization'));
+      const hopParam = getQueryParam(req, urlParams, 'hop');
+      const hopRaw = hopParam ? Number(hopParam) : 0;
+      const hop = Number.isFinite(hopRaw) && hopRaw >= 0 ? Math.floor(hopRaw) : 0;
+      const summary = await runScheduledReportsCron({ hop });
+      sendJson(res, 200, summary);
       return;
     }
 

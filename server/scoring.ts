@@ -7,12 +7,13 @@ import type {
   RenderedStyleMetrics,
 } from '../src/types/audit.ts';
 import { SCORING_VERSION, scoreToGrade } from '../src/types/audit.ts';
+import { TAP_TARGET_APPROXIMATION_NOTE, TAP_TARGET_MIN_CSS_PX } from './tapTargets.ts';
 
 export interface DeterministicPillarScore {
   id: PillarId;
   name: string;
   shortName: string;
-  score: number;
+  score: number | null;
   grade: ReturnType<typeof scoreToGrade>;
   checks: PillarCheck[];
   calculationNote: string;
@@ -21,11 +22,10 @@ export interface DeterministicPillarScore {
 
 export interface DeterministicScoreBundle {
   scoringVersion: string;
-  overallScore: number;
+  overallScore: number | null;
   overallGrade: ReturnType<typeof scoreToGrade>;
   pillars: Record<PillarId, DeterministicPillarScore>;
-  originalityScore: number;
-  aiProbability: number;
+  originalityScore: number | null;
 }
 
 function clamp(n: number, min = 0, max = 100): number {
@@ -57,6 +57,23 @@ function ratioCheck(params: {
   };
 }
 
+function notApplicableCheck(params: {
+  id: string;
+  label: string;
+  weight: number;
+  evidence: string;
+}): PillarCheck {
+  return {
+    id: params.id,
+    label: params.label,
+    weight: 0,
+    passed: false,
+    status: 'not-applicable',
+    evidence: params.evidence,
+    pointsEarned: 0,
+  };
+}
+
 function finalizePillar(
   id: PillarId,
   name: string,
@@ -65,16 +82,23 @@ function finalizePillar(
   source: 'measured' | 'estimated' | 'mixed',
   extraNote?: string,
 ): DeterministicPillarScore {
-  const totalWeight = checks.reduce((sum, c) => sum + c.weight, 0);
-  const earned = checks.reduce((sum, c) => sum + c.pointsEarned, 0);
-  const score = totalWeight > 0 ? clamp((earned / totalWeight) * 100) : 0;
+  const applicable = checks.filter((c) => c.status !== 'not-applicable');
+  const excluded = checks.filter((c) => c.status === 'not-applicable');
+  const totalWeight = applicable.reduce((sum, c) => sum + c.weight, 0);
+  const earned = applicable.reduce((sum, c) => sum + c.pointsEarned, 0);
+  const score = totalWeight > 0 ? clamp((earned / totalWeight) * 100) : null;
 
-  const breakdown = checks
+  const breakdown = applicable
     .map((c) => `${c.id}:${c.pointsEarned.toFixed(1)}/${c.weight}`)
     .join(', ');
+  const excludedNote = excluded.length
+    ? ` Excluded N/A [${excluded.map((c) => c.id).join(', ')}].`
+    : '';
   const calculationNote =
-    `v${SCORING_VERSION} weighted rubric (${source}): sum(${earned.toFixed(1)}) / ${totalWeight} × 100 = ${score}. ` +
-    `Checks [${breakdown}].${extraNote ? ` ${extraNote}` : ''}`;
+    score === null
+      ? `v${SCORING_VERSION} weighted rubric (${source}): no applicable checks — pillar marked N/A.${excludedNote}${extraNote ? ` ${extraNote}` : ''}`
+      : `v${SCORING_VERSION} weighted rubric (${source}): sum(${earned.toFixed(1)}) / ${totalWeight} × 100 = ${score}. ` +
+        `Checks [${breakdown}].${excludedNote}${extraNote ? ` ${extraNote}` : ''}`;
 
   return {
     id,
@@ -106,16 +130,27 @@ function scoreUiUx(
   );
 
   // 2. Single primary H1 & heading structure (20 pts)
-  const h1Ratio = m.h1Count === 1 ? 1 : m.h1Count > 1 ? 0.55 : 0;
-  checks.push(
-    ratioCheck({
-      id: 'single-h1',
-      label: 'Exactly one primary H1 heading',
-      weight: 20,
-      ratio: h1Ratio,
-      evidence: `Detected ${m.h1Count} H1 tag(s) across ${m.headingCount} total headings.`,
-    }),
-  );
+  if (m.headingCount === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: 'single-h1',
+        label: 'Exactly one primary H1 heading',
+        weight: 20,
+        evidence: 'No heading elements found on page (not applicable).',
+      }),
+    );
+  } else {
+    const h1Ratio = m.h1Count === 1 ? 1 : m.h1Count > 1 ? 0.55 : 0;
+    checks.push(
+      ratioCheck({
+        id: 'single-h1',
+        label: 'Exactly one primary H1 heading',
+        weight: 20,
+        ratio: h1Ratio,
+        evidence: `Detected ${m.h1Count} H1 tag(s) across ${m.headingCount} total headings.`,
+      }),
+    );
+  }
 
   // 3. Semantic navigation landmarks (15 pts)
   const navLandmarks = ['header', 'nav', 'main', 'footer'].filter((tag) =>
@@ -134,17 +169,28 @@ function scoreUiUx(
   );
 
   // 4. Interactive controls have accessible text (20 pts)
-  const interactiveTotal = Math.max(1, m.linkCount + m.buttonCount);
-  const emptyRatio = m.emptyInteractiveCount / interactiveTotal;
-  checks.push(
-    ratioCheck({
-      id: 'labeled-controls',
-      label: 'Links and buttons have clear labels',
-      weight: 20,
-      ratio: m.linkCount + m.buttonCount === 0 ? 0.7 : Math.max(0, 1 - emptyRatio * 2),
-      evidence: `${m.emptyInteractiveCount} unlabeled control(s) out of ${m.linkCount} links and ${m.buttonCount} buttons.`,
-    }),
-  );
+  if (m.linkCount + m.buttonCount === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: 'labeled-controls',
+        label: 'Links and buttons have clear labels',
+        weight: 20,
+        evidence: 'No links or buttons detected on page (not applicable).',
+      }),
+    );
+  } else {
+    const interactiveTotal = m.linkCount + m.buttonCount;
+    const emptyRatio = m.emptyInteractiveCount / interactiveTotal;
+    checks.push(
+      ratioCheck({
+        id: 'labeled-controls',
+        label: 'Links and buttons have clear labels',
+        weight: 20,
+        ratio: Math.max(0, 1 - emptyRatio * 2),
+        evidence: `${m.emptyInteractiveCount} unlabeled control(s) out of ${m.linkCount} links and ${m.buttonCount} buttons.`,
+      }),
+    );
+  }
 
   // 5. Readable content density (10 pts)
   const wordRatio =
@@ -159,16 +205,45 @@ function scoreUiUx(
     }),
   );
 
-  // 6. Tap-target sizing (15 pts — measured if extension sent renderedMetrics, else DOM proxy)
-  if (rendered && rendered.totalTapTargets > 0) {
-    const validTargets = Math.max(0, rendered.totalTapTargets - rendered.smallTapTargets);
+  // 6. Tap-target sizing (15 pts — WCAG 2.2 AA 2.5.8 automated approx. if rendered, else skip link proxy)
+  if (rendered) {
+    const threshold = rendered.tapTargetThresholdPx ?? TAP_TARGET_MIN_CSS_PX;
+    if (rendered.totalTapTargets === 0) {
+      checks.push(
+        notApplicableCheck({
+          id: 'tap-targets',
+          label: `Interactive tap targets meet ≥${threshold}×${threshold} CSS px (automated approx.)`,
+          weight: 15,
+          evidence: `No visible interactive tap targets detected (not applicable). ${TAP_TARGET_APPROXIMATION_NOTE}`,
+        }),
+      );
+    } else {
+      const validTargets = Math.max(0, rendered.totalTapTargets - rendered.smallTapTargets);
+      const inlineEx = rendered.exemptInlineTapTargets ?? 0;
+      const spacingEx = rendered.exemptSpacingTapTargets ?? 0;
+      const exemptParts: string[] = [];
+      if (inlineEx > 0) exemptParts.push(`${inlineEx} inline text`);
+      if (spacingEx > 0) exemptParts.push(`${spacingEx} spaced ≥${threshold}px`);
+      const exemptText = exemptParts.length
+        ? ` (exempted under SC 2.5.8: ${exemptParts.join(', ')})`
+        : '';
+      checks.push(
+        ratioCheck({
+          id: 'tap-targets',
+          label: `Interactive tap targets meet ≥${threshold}×${threshold} CSS px (automated approx.)`,
+          weight: 15,
+          ratio: validTargets / rendered.totalTapTargets,
+          evidence: `${rendered.smallTapTargets} of ${rendered.totalTapTargets} measured tap targets were under ${threshold}×${threshold} CSS px without an inline/spacing exception${exemptText}. ${TAP_TARGET_APPROXIMATION_NOTE}`,
+        }),
+      );
+    }
+  } else if (m.linkCount + m.buttonCount === 0) {
     checks.push(
-      ratioCheck({
-        id: 'tap-targets',
-        label: 'Interactive tap targets meet ≥40px touch guidance',
+      notApplicableCheck({
+        id: 'skip-link',
+        label: 'Keyboard skip navigation link available',
         weight: 15,
-        ratio: validTargets / rendered.totalTapTargets,
-        evidence: `${rendered.smallTapTargets} of ${rendered.totalTapTargets} measured tap targets were undersized (<40×40px).`,
+        evidence: 'No interactive links or buttons present to test skip navigation (not applicable).',
       }),
     );
   } else {
@@ -180,7 +255,7 @@ function scoreUiUx(
         ratio: m.hasSkipLink ? 1 : m.landmarks.includes('main') ? 0.65 : 0.25,
         evidence: m.hasSkipLink
           ? 'Skip-to-content link present.'
-          : 'No skip link detected (extension also measures actual tap target sizes).',
+          : 'No skip link detected (extension/rendered scan also checks 24×24 CSS px tap targets).',
       }),
     );
   }
@@ -191,7 +266,9 @@ function scoreUiUx(
     'UI/UX',
     checks,
     rendered ? 'measured' : 'mixed',
-    rendered ? 'Includes rendered tap-target geometry.' : 'Estimated without rendered tap-target geometry.',
+    rendered
+      ? 'Includes automated 24×24 CSS px tap-target approximation (WCAG 2.2 AA SC 2.5.8).'
+      : 'Estimated without rendered tap-target geometry.',
   );
 }
 
@@ -261,22 +338,26 @@ function scorePracticality(m: ExtractedPageMetrics): DeterministicPillarScore {
   );
 
   // 6. Clean form labeling if forms exist (10 pts)
-  const formRatio =
-    m.formInputs === 0
-      ? 1
-      : Math.max(0, 1 - m.inputsMissingLabel / m.formInputs);
-  checks.push(
-    ratioCheck({
-      id: 'form-usability',
-      label: 'Form fields properly labeled for users',
-      weight: 10,
-      ratio: formRatio,
-      evidence:
-        m.formInputs === 0
-          ? 'No text/select form inputs present (full credit).'
-          : `${m.formInputs - m.inputsMissingLabel}/${m.formInputs} form input(s) have labels.`,
-    }),
-  );
+  if (m.formInputs === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: 'form-usability',
+        label: 'Form fields properly labeled for users',
+        weight: 10,
+        evidence: 'No text/select form inputs present (not applicable).',
+      }),
+    );
+  } else {
+    checks.push(
+      ratioCheck({
+        id: 'form-usability',
+        label: 'Form fields properly labeled for users',
+        weight: 10,
+        ratio: Math.max(0, 1 - m.inputsMissingLabel / m.formInputs),
+        evidence: `${m.formInputs - m.inputsMissingLabel}/${m.formInputs} form input(s) have labels.`,
+      }),
+    );
+  }
 
   return finalizePillar('practicality', 'Practicality', 'Practicality', checks, 'measured');
 }
@@ -288,85 +369,155 @@ function scoreAesthetics(
   const checks: PillarCheck[] = [];
 
   // 1. Heading hierarchy cleanliness (20 pts)
-  const skipRatio = m.headingSkips === 0 ? 1 : m.headingSkips === 1 ? 0.6 : Math.max(0, 1 - m.headingSkips * 0.3);
-  checks.push(
-    ratioCheck({
-      id: 'heading-hierarchy',
-      label: 'Sequential heading hierarchy without level skips',
-      weight: 20,
-      ratio: skipRatio,
-      evidence: `${m.headingSkips} skipped heading level jump(s) across ${m.headingCount} headings.`,
-    }),
-  );
+  if (m.headingCount === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: 'heading-hierarchy',
+        label: 'Sequential heading hierarchy without level skips',
+        weight: 20,
+        evidence: 'No heading elements found on page (not applicable).',
+      }),
+    );
+  } else {
+    const skipRatio = m.headingSkips === 0 ? 1 : m.headingSkips === 1 ? 0.6 : Math.max(0, 1 - m.headingSkips * 0.3);
+    checks.push(
+      ratioCheck({
+        id: 'heading-hierarchy',
+        label: 'Sequential heading hierarchy without level skips',
+        weight: 20,
+        ratio: skipRatio,
+        evidence: `${m.headingSkips} skipped heading level jump(s) across ${m.headingCount} headings.`,
+      }),
+    );
+  }
 
   // 2. DOM nesting restraint (15 pts)
-  const depthRatio = m.maxDomDepth <= 16 ? 1 : m.maxDomDepth <= 24 ? 0.72 : m.maxDomDepth <= 34 ? 0.45 : 0.2;
-  checks.push(
-    ratioCheck({
-      id: 'dom-nesting',
-      label: 'Restrained DOM nesting depth (≤16 levels ideal)',
-      weight: 15,
-      ratio: depthRatio,
-      evidence: `Maximum DOM nesting depth is ${m.maxDomDepth} levels.`,
-    }),
-  );
+  if (m.maxDomDepth <= 0) {
+    checks.push(
+      notApplicableCheck({
+        id: 'dom-nesting',
+        label: 'Restrained DOM nesting depth (≤16 levels ideal)',
+        weight: 15,
+        evidence: 'No DOM element hierarchy detected (not applicable).',
+      }),
+    );
+  } else {
+    const depthRatio = m.maxDomDepth <= 16 ? 1 : m.maxDomDepth <= 24 ? 0.72 : m.maxDomDepth <= 34 ? 0.45 : 0.2;
+    checks.push(
+      ratioCheck({
+        id: 'dom-nesting',
+        label: 'Restrained DOM nesting depth (≤16 levels ideal)',
+        weight: 15,
+        ratio: depthRatio,
+        evidence: `Maximum DOM nesting depth is ${m.maxDomDepth} levels.`,
+      }),
+    );
+  }
 
   if (rendered) {
     // 3. Font family discipline (20 pts — 1 to 3 families)
     const fontCount = rendered.fontFamilies.length;
-    const fontRatio = fontCount >= 1 && fontCount <= 3 ? 1 : fontCount === 4 ? 0.65 : fontCount === 0 ? 0.5 : 0.3;
-    checks.push(
-      ratioCheck({
-        id: 'font-discipline',
-        label: 'Restrained font pairing (1–3 families)',
-        weight: 20,
-        ratio: fontRatio,
-        evidence: `${fontCount} computed font family/families detected: ${rendered.fontFamilies.slice(0, 4).join(', ') || 'none'}.`,
-      }),
-    );
+    if (fontCount === 0) {
+      checks.push(
+        notApplicableCheck({
+          id: 'font-discipline',
+          label: 'Restrained font pairing (1–3 families)',
+          weight: 20,
+          evidence: 'No computed font families sampled (not applicable).',
+        }),
+      );
+    } else {
+      const fontRatio = fontCount >= 1 && fontCount <= 3 ? 1 : fontCount === 4 ? 0.65 : 0.3;
+      checks.push(
+        ratioCheck({
+          id: 'font-discipline',
+          label: 'Restrained font pairing (1–3 families)',
+          weight: 20,
+          ratio: fontRatio,
+          evidence: `${fontCount} computed font family/families detected: ${rendered.fontFamilies.slice(0, 4).join(', ')}.`,
+        }),
+      );
+    }
 
     // 4. Palette restraint (15 pts — 2 to 10 distinct colors)
-    const paletteRatio =
-      rendered.paletteHexCount >= 2 && rendered.paletteHexCount <= 10
-        ? 1
-        : rendered.paletteHexCount <= 14
-          ? 0.7
-          : 0.35;
-    checks.push(
-      ratioCheck({
-        id: 'color-palette',
-        label: 'Cohesive colour palette count (≤10 distinct tones)',
-        weight: 15,
-        ratio: paletteRatio,
-        evidence: `${rendered.paletteHexCount} distinct colour values sampled from rendered elements.`,
-      }),
-    );
+    if (rendered.paletteHexCount === 0) {
+      checks.push(
+        notApplicableCheck({
+          id: 'color-palette',
+          label: 'Cohesive colour palette count (≤10 distinct tones)',
+          weight: 15,
+          evidence: 'No visible colour palette values sampled (not applicable).',
+        }),
+      );
+    } else {
+      const paletteRatio =
+        rendered.paletteHexCount >= 2 && rendered.paletteHexCount <= 10
+          ? 1
+          : rendered.paletteHexCount <= 14
+            ? 0.7
+            : 0.35;
+      checks.push(
+        ratioCheck({
+          id: 'color-palette',
+          label: 'Cohesive colour palette count (≤10 distinct tones)',
+          weight: 15,
+          ratio: paletteRatio,
+          evidence: `${rendered.paletteHexCount} distinct colour values sampled from rendered elements.`,
+        }),
+      );
+    }
 
     // 5. Spacing scale consistency (15 pts)
-    const gridRatio = rendered.spacingOnGridRatio ?? 0.65;
-    checks.push(
-      ratioCheck({
-        id: 'spacing-consistency',
-        label: 'Consistent 4px/8px spacing rhythm',
-        weight: 15,
-        ratio: gridRatio,
-        evidence: `${Math.round(gridRatio * 100)}% of sampled spacing values align to a 4px rhythm.`,
-      }),
-    );
+    if (rendered.spacingValuesPx.length === 0 && typeof rendered.spacingOnGridRatio !== 'number') {
+      checks.push(
+        notApplicableCheck({
+          id: 'spacing-consistency',
+          label: 'Consistent 4px/8px spacing rhythm',
+          weight: 15,
+          evidence: 'No computed element spacing values sampled (not applicable).',
+        }),
+      );
+    } else {
+      const gridRatio = rendered.spacingOnGridRatio ?? 0.65;
+      checks.push(
+        ratioCheck({
+          id: 'spacing-consistency',
+          label: 'Consistent 4px/8px spacing rhythm',
+          weight: 15,
+          ratio: gridRatio,
+          evidence: `${Math.round(gridRatio * 100)}% of sampled spacing values align to a 4px rhythm.`,
+        }),
+      );
+    }
 
     // 6. Body font legibility + text contrast (15 pts)
-    const bodySize = rendered.bodyFontSizePx ?? 16;
-    const sizeOk = bodySize >= 14 && bodySize <= 20 ? 1 : bodySize >= 12 ? 0.65 : 0.3;
-    const contrastPenalty = Math.min(0.7, rendered.lowContrastNodes * 0.1);
-    checks.push(
-      ratioCheck({
-        id: 'type-legibility-contrast',
-        label: 'Readable body font size & computed text contrast',
-        weight: 15,
-        ratio: Math.max(0, sizeOk - contrastPenalty),
-        evidence: `Body size ${bodySize}px; ${rendered.lowContrastNodes} low-contrast text node(s) detected${rendered.minContrastRatio ? ` (min ${rendered.minContrastRatio}:1)` : ''}.`,
-      }),
-    );
+    if (
+      rendered.bodyFontSizePx == null &&
+      rendered.fontFamilies.length === 0 &&
+      rendered.lowContrastNodes === 0
+    ) {
+      checks.push(
+        notApplicableCheck({
+          id: 'type-legibility-contrast',
+          label: 'Readable body font size & computed text contrast',
+          weight: 15,
+          evidence: 'No rendered body text nodes sampled (not applicable).',
+        }),
+      );
+    } else {
+      const bodySize = rendered.bodyFontSizePx ?? 16;
+      const sizeOk = bodySize >= 14 && bodySize <= 20 ? 1 : bodySize >= 12 ? 0.65 : 0.3;
+      const contrastPenalty = Math.min(0.7, rendered.lowContrastNodes * 0.1);
+      checks.push(
+        ratioCheck({
+          id: 'type-legibility-contrast',
+          label: 'Readable body font size & computed text contrast',
+          weight: 15,
+          ratio: Math.max(0, sizeOk - contrastPenalty),
+          evidence: `Body size ${bodySize}px; ${rendered.lowContrastNodes} low-contrast text node(s) detected${rendered.minContrastRatio ? ` (min ${rendered.minContrastRatio}:1)` : ''}.`,
+        }),
+      );
+    }
 
     return finalizePillar(
       'aesthetics',
@@ -399,17 +550,28 @@ function scoreAesthetics(
     }),
   );
 
-  checks.push(
-    ratioCheck({
-      id: 'template-cliche-check',
-      label: 'Copy avoids repetitive template cliché density',
-      weight: 20,
-      ratio: m.clicheHits.length === 0 ? 1 : m.clicheHits.length <= 2 ? 0.65 : 0.25,
-      evidence: m.clicheHits.length
-        ? `${m.clicheHits.length} template cliché phrase(s): ${m.clicheHits.slice(0, 4).join(', ')}.`
-        : 'No template cliché phrases matched.',
-    }),
-  );
+  if (m.wordCount < 30) {
+    checks.push(
+      notApplicableCheck({
+        id: 'template-cliche-check',
+        label: 'Copy avoids repetitive stock phrase density',
+        weight: 20,
+        evidence: `Only ${m.wordCount} visible word(s) present (under 30 words — not applicable).`,
+      }),
+    );
+  } else {
+    checks.push(
+      ratioCheck({
+        id: 'template-cliche-check',
+        label: 'Copy avoids repetitive stock phrase density',
+        weight: 20,
+        ratio: m.clicheHits.length === 0 ? 1 : m.clicheHits.length <= 2 ? 0.65 : 0.25,
+        evidence: m.clicheHits.length
+          ? `${m.clicheHits.length} stock phrase(s): ${m.clicheHits.slice(0, 4).join(', ')}.`
+          : 'No stock template phrases matched.',
+      }),
+    );
+  }
 
   return finalizePillar(
     'aesthetics',
@@ -542,21 +704,32 @@ function scorePerformance(
     }),
   );
 
-  checks.push(
-    ratioCheck({
-      id: 'est-lazy-images',
-      label: 'Image lazy-loading coverage (estimated)',
-      weight: 15,
-      ratio:
-        m.imageCount <= 2
-          ? 1
-          : Math.min(1, m.imagesLazyLoaded / Math.max(1, m.imageCount - 1)),
-      evidence:
-        m.imageCount <= 2
-          ? `${m.imageCount} image tag(s) present (hero images should load eagerly).`
-          : `${m.imagesLazyLoaded}/${m.imageCount} images use loading="lazy" (first image kept eager for LCP).`,
-    }),
-  );
+  if (m.imageCount === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: 'est-lazy-images',
+        label: 'Image lazy-loading coverage (estimated)',
+        weight: 15,
+        evidence: 'No <img> elements found (not applicable).',
+      }),
+    );
+  } else {
+    checks.push(
+      ratioCheck({
+        id: 'est-lazy-images',
+        label: 'Image lazy-loading coverage (estimated)',
+        weight: 15,
+        ratio:
+          m.imageCount <= 2
+            ? 1
+            : Math.min(1, m.imagesLazyLoaded / Math.max(1, m.imageCount - 1)),
+        evidence:
+          m.imageCount <= 2
+            ? `${m.imageCount} image tag(s) present (hero images should load eagerly).`
+            : `${m.imagesLazyLoaded}/${m.imageCount} images use loading="lazy" (first image kept eager for LCP).`,
+      }),
+    );
+  }
 
   checks.push(
     ratioCheck({
@@ -606,36 +779,48 @@ function scoreAccessibility(
   );
 
   // 2. Image alt attributes (20 pts)
-  const altRatio =
-    m.imageCount === 0 ? 1 : Math.max(0, 1 - m.imagesMissingAlt / m.imageCount);
-  checks.push(
-    ratioCheck({
-      id: 'image-alt',
-      label: 'Images provide alt attributes',
-      weight: 20,
-      ratio: altRatio,
-      evidence:
-        m.imageCount === 0
-          ? 'No <img> elements found.'
-          : `${m.imageCount - m.imagesMissingAlt}/${m.imageCount} images include an alt attribute.`,
-    }),
-  );
+  if (m.imageCount === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: 'image-alt',
+        label: 'Images provide alt attributes',
+        weight: 20,
+        evidence: 'No <img> elements found (not applicable).',
+      }),
+    );
+  } else {
+    checks.push(
+      ratioCheck({
+        id: 'image-alt',
+        label: 'Images provide alt attributes',
+        weight: 20,
+        ratio: Math.max(0, 1 - m.imagesMissingAlt / m.imageCount),
+        evidence: `${m.imageCount - m.imagesMissingAlt}/${m.imageCount} images include an alt attribute.`,
+      }),
+    );
+  }
 
   // 3. Form labels (15 pts)
-  const labelRatio =
-    m.formInputs === 0 ? 1 : Math.max(0, 1 - m.inputsMissingLabel / m.formInputs);
-  checks.push(
-    ratioCheck({
-      id: 'input-labels',
-      label: 'Form controls have associated labels',
-      weight: 15,
-      ratio: labelRatio,
-      evidence:
-        m.formInputs === 0
-          ? 'No form controls detected.'
-          : `${m.formInputs - m.inputsMissingLabel}/${m.formInputs} form controls labeled.`,
-    }),
-  );
+  if (m.formInputs === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: 'input-labels',
+        label: 'Form controls have associated labels',
+        weight: 15,
+        evidence: 'No form controls detected (not applicable).',
+      }),
+    );
+  } else {
+    checks.push(
+      ratioCheck({
+        id: 'input-labels',
+        label: 'Form controls have associated labels',
+        weight: 15,
+        ratio: Math.max(0, 1 - m.inputsMissingLabel / m.formInputs),
+        evidence: `${m.formInputs - m.inputsMissingLabel}/${m.formInputs} form controls labeled.`,
+      }),
+    );
+  }
 
   // 4. axe-core violations & contrast checks (35 pts when axe ran, else fallback checks)
   const hasAxe = Array.isArray(axeViolations);
@@ -667,16 +852,27 @@ function scoreAccessibility(
       }),
     );
   } else {
-    const skipRatio = m.headingSkips === 0 ? 1 : Math.max(0, 1 - m.headingSkips * 0.35);
-    checks.push(
-      ratioCheck({
-        id: 'a11y-heading-order',
-        label: 'Sequential heading order',
-        weight: 20,
-        ratio: skipRatio,
-        evidence: `${m.headingSkips} heading level skip(s).`,
-      }),
-    );
+    if (m.headingCount === 0) {
+      checks.push(
+        notApplicableCheck({
+          id: 'a11y-heading-order',
+          label: 'Sequential heading order',
+          weight: 20,
+          evidence: 'No headings detected (not applicable).',
+        }),
+      );
+    } else {
+      const skipRatio = m.headingSkips === 0 ? 1 : Math.max(0, 1 - m.headingSkips * 0.35);
+      checks.push(
+        ratioCheck({
+          id: 'a11y-heading-order',
+          label: 'Sequential heading order',
+          weight: 20,
+          ratio: skipRatio,
+          evidence: `${m.headingSkips} heading level skip(s).`,
+        }),
+      );
+    }
     checks.push(
       ratioCheck({
         id: 'a11y-aria-landmarks',
@@ -700,12 +896,18 @@ function scoreAccessibility(
         evidence: `${rendered.lowContrastNodes} element(s) fell below WCAG contrast guidance${rendered.minContrastRatio ? ` (lowest ${rendered.minContrastRatio}:1)` : ''}.`,
       }),
     );
+  } else if (m.linkCount + m.buttonCount === 0) {
+    checks.push(
+      notApplicableCheck({
+        id: 'interactive-names',
+        label: 'Interactive elements expose accessible names',
+        weight: 15,
+        evidence: 'No links or buttons detected on page (not applicable).',
+      }),
+    );
   } else {
-    const interactiveTotal = Math.max(1, m.linkCount + m.buttonCount);
-    const labelOkRatio =
-      m.linkCount + m.buttonCount === 0
-        ? 0.8
-        : Math.max(0, 1 - (m.emptyInteractiveCount / interactiveTotal) * 2.5);
+    const interactiveTotal = m.linkCount + m.buttonCount;
+    const labelOkRatio = Math.max(0, 1 - (m.emptyInteractiveCount / interactiveTotal) * 2.5);
     checks.push(
       ratioCheck({
         id: 'interactive-names',
@@ -730,9 +932,10 @@ function scoreAccessibility(
 }
 
 /**
- * Deterministic originality heuristic (never delegated to an LLM score).
- * Combines MATTR-100 lexical diversity, burstiness variation, refined cliché hits,
- * repeated 3-grams, and optional web-search passage similarity.
+ * Deterministic writing style & overlap heuristic (never delegated to an LLM score).
+ * Combines MATTR-100 vocabulary variety, sentence variety, stock phrases,
+ * repeated 3-grams, and optional web-search passage overlap.
+ * Returns originalityScore: null when fewer than 30 words are supplied.
  */
 export function computeDeterministicOriginalityScore(params: {
   wordCount: number;
@@ -741,7 +944,7 @@ export function computeDeterministicOriginalityScore(params: {
   clicheCount: number;
   repeatedPhraseCount: number;
   maxWebSimilarityPct?: number;
-}): { originalityScore: number; aiProbability: number } {
+}): { originalityScore: number | null } {
   const {
     wordCount,
     burstinessRatio,
@@ -751,24 +954,24 @@ export function computeDeterministicOriginalityScore(params: {
     maxWebSimilarityPct = 0,
   } = params;
 
-  if (wordCount === 0) {
-    return { originalityScore: 50, aiProbability: 50 };
+  if (wordCount < 30) {
+    return { originalityScore: null };
   }
 
-  // Baseline starts at 88 for natural prose and applies documented deductions/bonuses
+  // Baseline starts at 88 for varied, distinctive prose and applies documented deductions/bonuses
   let score = 88;
 
-  // Low burstiness (< 45) indicates uniform cadence often seen in generated drafts
+  // Low sentence variety (< 45) indicates uniform cadence
   if (burstinessRatio < 30) score -= 18;
   else if (burstinessRatio < 45) score -= 10;
   else if (burstinessRatio >= 62) score += 5;
 
-  // Length-normalised MATTR-100 lexical diversity
+  // Length-normalised MATTR-100 vocabulary variety
   if (mattrLexicalDiversity < 45) score -= 16;
   else if (mattrLexicalDiversity < 55) score -= 8;
   else if (mattrLexicalDiversity >= 68) score += 4;
 
-  // High-confidence synthetic cliché patterns (refined list without false-positive common words)
+  // Stock phrases (refined list without false-positive common words)
   score -= Math.min(32, clicheCount * 8);
 
   // Repeated 3-gram phrases
@@ -780,8 +983,7 @@ export function computeDeterministicOriginalityScore(params: {
   else if (maxWebSimilarityPct >= 25) score -= 10;
 
   const originalityScore = clamp(score, 5, 99);
-  const aiProbability = clamp(100 - originalityScore, 1, 95);
-  return { originalityScore, aiProbability };
+  return { originalityScore };
 }
 
 export function computeAllDeterministicScores(params: {
@@ -799,13 +1001,18 @@ export function computeAllDeterministicScores(params: {
   const performance = scorePerformance(metrics, pageSpeed);
   const accessibility = scoreAccessibility(metrics, axeViolations, renderedMetrics);
 
-  // Equal 20% weighting across all 5 core pillars
-  const overallScore = clamp(
-    (uiux.score + practicality.score + aesthetics.score + performance.score + accessibility.score) /
-      5,
+  // Equal weighting across applicable core pillars (excluding N/A pillars)
+  const applicablePillars = [uiux, practicality, aesthetics, performance, accessibility].filter(
+    (p): p is DeterministicPillarScore & { score: number } => typeof p.score === 'number',
   );
+  const overallScore =
+    applicablePillars.length > 0
+      ? clamp(
+          applicablePillars.reduce((sum, p) => sum + p.score, 0) / applicablePillars.length,
+        )
+      : null;
 
-  const { originalityScore, aiProbability } = computeDeterministicOriginalityScore({
+  const { originalityScore } = computeDeterministicOriginalityScore({
     wordCount: metrics.wordCount,
     burstinessRatio: metrics.burstinessRatio,
     mattrLexicalDiversity: metrics.lexicalDiversity,
@@ -826,6 +1033,5 @@ export function computeAllDeterministicScores(params: {
       accessibility,
     },
     originalityScore,
-    aiProbability,
   };
 }

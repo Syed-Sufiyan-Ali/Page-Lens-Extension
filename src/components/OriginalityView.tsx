@@ -4,7 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { SAMPLE_SITES } from '../data/samples';
 import { buildAuthHeaders } from '../lib/auth';
 import type { OriginalityReport, SentenceAnalysis, SpanFlag } from '../types/audit';
-import { LuminousDial, MagneticButton, SPRING_CRISP, toneTextClass } from './LensMotion';
+import { MetricBar } from './DashboardCharts';
+import { LuminousDial, MagneticButton, SPRING_CRISP, toneHex, toneTextClass } from './LensMotion';
 
 interface OriginalityViewProps {
   initialReport: OriginalityReport | null;
@@ -17,27 +18,27 @@ const FLAG_META: Record<
   { label: string; colorClass: string; underlineClass: string }
 > = {
   original: {
-    label: 'Likely human-voiced',
+    label: 'Varied natural phrasing',
     colorClass: 'text-[#059669]',
     underlineClass: 'decoration-[#059669]/45 hover:bg-[#059669]/8',
   },
   generic: {
     label: 'Possible generic phrasing',
-    colorClass: 'text-[#9A5A13]',
+    colorClass: 'text-[#B45309]',
     underlineClass:
-      'decoration-[#9A5A13]/65 underline underline-offset-4 bg-[#9A5A13]/6 hover:bg-[#9A5A13]/12',
+      'decoration-[#B45309]/65 underline underline-offset-4 bg-[#B45309]/6 hover:bg-[#B45309]/12',
   },
   'ai-pattern': {
-    label: 'Possible AI pattern',
-    colorClass: 'text-[#B42318]',
+    label: 'Stock or formulaic phrasing',
+    colorClass: 'text-[#BE123C]',
     underlineClass:
-      'decoration-[#B42318]/75 underline underline-offset-4 bg-[#B42318]/8 hover:bg-[#B42318]/14',
+      'decoration-[#BE123C]/75 underline underline-offset-4 bg-[#BE123C]/8 hover:bg-[#BE123C]/14',
   },
   boilerplate: {
     label: 'Possible boilerplate',
-    colorClass: 'text-[#9A5A13]',
+    colorClass: 'text-[#B45309]',
     underlineClass:
-      'decoration-[#9A5A13]/65 underline underline-offset-4 bg-[#9A5A13]/6 hover:bg-[#9A5A13]/12',
+      'decoration-[#B45309]/65 underline underline-offset-4 bg-[#B45309]/6 hover:bg-[#B45309]/12',
   },
 };
 
@@ -147,18 +148,18 @@ export function OriginalityView({
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5D8CE] pb-5">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#DDD0C2] pb-5">
         <div>
           <h1 className="font-display text-3xl font-semibold text-[#241016]">
-            Originality & Web Passage Checker
+            Writing Style Signals &amp; Web Passage Checker
           </h1>
-          <p className="mt-1.5 max-w-2xl text-sm text-[#5E4B50]">
-            Deterministic linguistic scoring using MATTR-100 lexical diversity, burstiness variation, refined phrase checks, optional live web overlap search, and verified verbatim sentence quotes.
+          <p className="mt-1.5 max-w-2xl text-sm text-[#5A3F47]">
+            Deterministic writing style signals covering sentence variety, vocabulary variety, stock phrases, repeated phrases, optional live web overlap search, and verified verbatim sentence quotes.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-xs">
-          <span className="text-[#7A6369]">Load sample</span>
+          <span className="font-mono text-[#785B63]">Load sample</span>
           <button
             type="button"
             onClick={() => {
@@ -169,9 +170,9 @@ export function OriginalityView({
             }}
             className="font-medium text-[#059669] hover:underline underline-offset-4 cursor-pointer"
           >
-            Human craft sample
+            Editorial craft sample
           </button>
-          <span className="text-[#D6C2B8]">·</span>
+          <span className="text-[#DDD0C2]">·</span>
           <button
             type="button"
             onClick={() => {
@@ -180,7 +181,7 @@ export function OriginalityView({
               setSourceLabel(`${s.name} Copy`);
               runCheck(s.copyText, `${s.name} Copy`);
             }}
-            className="font-medium text-[#B42318] hover:underline underline-offset-4 cursor-pointer"
+            className="font-medium text-[#BE123C] hover:underline underline-offset-4 cursor-pointer"
           >
             Template-heavy sample
           </button>
@@ -206,10 +207,10 @@ export function OriginalityView({
               value={sourceLabel}
               onChange={(e) => setSourceLabel(e.target.value)}
               placeholder="Label this draft (optional, e.g. Homepage Hero Copy)"
-              className="w-full rounded-lg border border-[#D6C2B8] bg-[#FBF7F2] px-3.5 py-2 text-sm text-[#241016] placeholder-[#948E86] focus:border-[#241016] focus:outline-none"
+              className="w-full rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] px-3.5 py-2 text-sm text-[#241016] placeholder-[#9D858D] focus:border-[#521B29] focus:outline-none"
             />
           </div>
-          <span className="font-mono text-xs text-[#7A6369] tabular-nums">
+          <span className="font-mono text-xs text-[#785B63] tabular-nums">
             {text.trim() ? text.trim().split(/\s+/).length : 0} words
           </span>
         </div>
@@ -223,12 +224,12 @@ export function OriginalityView({
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder="Paste at least two or three sentences here to compute MATTR-100 diversity, burstiness, web overlap matches, and verified sentence highlights..."
-          className="w-full rounded-lg border border-[#D6C2B8] bg-[#FBF7F2] p-3.5 text-sm leading-relaxed text-[#241016] placeholder-[#948E86] focus:border-[#241016] focus:outline-none"
+          className="w-full rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] p-3.5 text-sm leading-relaxed text-[#241016] placeholder-[#9D858D] focus:border-[#521B29] focus:outline-none"
         />
 
         {error && (
           <div
-            className="flex items-start gap-2 rounded-lg border border-[#B42318]/30 bg-[#B42318]/8 p-3 text-xs text-[#B42318]"
+            className="flex items-start gap-2 rounded-lg border border-[#BE123C]/30 bg-[#FFF5F6] p-3 text-xs text-[#BE123C]"
             role="alert"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -237,13 +238,13 @@ export function OriginalityView({
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs text-[#7A6369]">
-            Originality checks are kept separate from 5-pillar site grades in History.
+          <span className="text-xs text-[#785B63]">
+            Writing style checks are kept separate from 5-pillar site grades in History.
           </span>
           <MagneticButton
             type="submit"
             disabled={isLoading}
-            className="flex items-center gap-2 rounded-lg bg-[#241016] px-5 py-2.5 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#4A1A26] disabled:opacity-60 whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#521B29] to-[#762B3C] px-5 py-2.5 text-sm font-semibold text-[#FFF9F0] shadow-[0_14px_28px_-14px_rgba(82,27,41,0.55)] transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap cursor-pointer"
           >
             {isLoading ? (
               <>
@@ -251,7 +252,7 @@ export function OriginalityView({
                 <span>Analyzing...</span>
               </>
             ) : (
-              <span>Run Originality Check</span>
+              <span>Run Writing Style Check</span>
             )}
           </MagneticButton>
         </div>
@@ -268,65 +269,96 @@ export function OriginalityView({
             transition={SPRING_CRISP}
             className="space-y-6"
           >
-            {/* False-positive disclaimer */}
-            <div className="flex items-start gap-2.5 rounded-xl surface-recessed px-4 py-3 text-xs text-[#5E4B50]">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#5E4B50]" />
-              <span>
-                {report.disclaimer ||
-                  'Heuristic estimate — not proof of plagiarism or AI authorship. Non-native phrasing, technical documentation, and legal boilerplate can trigger false positives.'}
-              </span>
+            {report.commentarySource === 'fallback' && (
+              <div
+                role="status"
+                className="flex items-start gap-2.5 rounded-xl border border-[#B45309]/35 bg-[#FFF9F0] px-4 py-3 text-xs text-[#4A3828]"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
+                <span>
+                  AI commentary was unavailable. This text was generated from rule-based checks. Scores are not affected.
+                </span>
+              </div>
+            )}
+
+            {/* Writing style scope note */}
+            <div className="flex items-start gap-2.5 rounded-xl surface-recessed px-4 py-3 text-xs text-[#5A3F47]">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#521B29]" />
+              <div className="space-y-0.5">
+                <p className="font-semibold text-[#241016]">
+                  {report.writingStyleNote || 'These describe writing style. They cannot tell who or what wrote the text.'}
+                </p>
+                <p>
+                  {report.disclaimer ||
+                    'Writing style heuristic only — technical documentation, non-native phrasing, and standard disclaimers can lower variety scores.'}
+                </p>
+              </div>
             </div>
 
             {/* Score Summary Strip */}
-            <div className="grid gap-6 rounded-2xl surface-plate p-6 md:grid-cols-[auto_1fr_auto] md:items-center">
+            <div className="relative grid gap-6 rounded-2xl surface-plate p-6 md:grid-cols-[auto_1fr_220px] md:items-center">
+              <span className="pointer-events-none absolute top-2.5 left-2.5 h-2.5 w-2.5 border-t border-l border-[#521B29]/30" />
+              <span className="pointer-events-none absolute right-2.5 bottom-2.5 h-2.5 w-2.5 border-r border-b border-[#521B29]/30" />
+
               <LuminousDial
                 score={report.originalityScore}
-                label="Heuristic"
+                grade={report.originalityScore === null ? 'N/A' : undefined}
+                label="Style Score"
                 size={112}
                 strokeWidth={8}
                 subtitle={report.verdict}
               />
 
               <div className="space-y-2">
-                <div className={`text-xs font-semibold ${toneTextClass(report.originalityScore)}`}>
-                  {report.verdict} · {report.aiProbability}% possible synthetic signal
+                <div className={`font-mono text-xs font-semibold ${toneTextClass(report.originalityScore)}`}>
+                  Writing style signals · {report.verdict}
+                  {report.originalityScore === null ? ' (too little text to score)' : ''}
                 </div>
                 <h2 className="font-display text-xl font-semibold text-[#241016]">
                   {report.sourceLabel}
                 </h2>
-                <p className="text-sm leading-relaxed text-[#5E4B50]">{report.summary}</p>
-                {report.clicheHits.length > 0 && (
-                  <p className="text-xs font-medium text-[#9A5A13]">
-                    Matched phrases: {report.clicheHits.join(' · ')}
+                <p className="text-sm leading-relaxed text-[#5A3F47]">{report.summary}</p>
+                {report.clicheHits?.length > 0 && (
+                  <p className="text-xs font-medium text-[#B45309]">
+                    Stock phrases: {report.clicheHits.join(' · ')}
                   </p>
                 )}
                 {typeof report.droppedUnverifiedSentences === 'number' &&
                   report.droppedUnverifiedSentences > 0 && (
-                    <p className="text-[11px] text-[#7A6369]">
+                    <p className="text-[11px] text-[#785B63]">
                       Quote verification removed {report.droppedUnverifiedSentences} unverified quote(s) that did not appear verbatim in your source text.
                     </p>
                   )}
               </div>
 
-              <div className="grid grid-cols-3 gap-4 border-t border-[#E5D8CE] pt-4 md:grid-cols-1 md:border-t-0 md:border-l md:pl-6 md:pt-0">
-                <div>
-                  <div className="text-xs text-[#7A6369]">Burstiness</div>
-                  <div className="font-mono text-lg font-semibold tabular-nums text-[#241016]">
-                    {report.burstinessScore}/100
+              <div className="grid grid-cols-3 gap-4 border-t border-[#DDD0C2] pt-4 md:grid-cols-1 md:border-t-0 md:border-l md:pl-6 md:pt-0">
+                <div className="space-y-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs text-[#785B63]">Sentence variety</span>
+                    <span className="font-mono text-sm font-semibold tabular-nums text-[#241016]">
+                      {report.burstinessScore}/100
+                    </span>
                   </div>
+                  <MetricBar value={report.burstinessScore} color={toneHex(report.burstinessScore)} />
                 </div>
-                <div>
-                  <div className="text-xs text-[#7A6369]">
-                    {report.lexicalDiversityMethod || 'MATTR-100'}
+                <div className="space-y-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs text-[#785B63]">
+                      Vocabulary ({report.lexicalDiversityMethod || 'MATTR-100'})
+                    </span>
+                    <span className="font-mono text-sm font-semibold tabular-nums text-[#241016]">
+                      {report.lexicalDiversity}%
+                    </span>
                   </div>
-                  <div className="font-mono text-lg font-semibold tabular-nums text-[#241016]">
-                    {report.lexicalDiversity}%
-                  </div>
+                  <MetricBar value={report.lexicalDiversity} color={toneHex(report.lexicalDiversity)} delay={0.06} />
                 </div>
-                <div>
-                  <div className="text-xs text-[#7A6369]">Repeated 3-grams</div>
-                  <div className="font-mono text-lg font-semibold tabular-nums text-[#241016]">
-                    {report.repeatedPhraseCount}
+                <div className="space-y-0.5 text-xs">
+                  <div className="text-[#785B63]">Stock / repeated / overlap</div>
+                  <div className="font-mono text-sm font-semibold tabular-nums text-[#241016]">
+                    {report.clicheHits?.length ?? 0} stock · {report.repeatedPhraseCount ?? 0} repeated ·{' '}
+                    {report.webMatches?.length
+                      ? `${Math.max(...report.webMatches.map((m) => m.similarityPct))}% web`
+                      : '0% web'}
                   </div>
                 </div>
               </div>
@@ -334,9 +366,9 @@ export function OriginalityView({
 
             {/* Live Web Passage Overlap Matches */}
             <div className="overflow-hidden rounded-2xl surface-plate">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DDD0C2] bg-[#EAE1D3]/80 px-5 py-3 text-xs">
                 <span className="font-semibold text-[#241016]">Web Passage Overlap Search</span>
-                <span className="font-mono text-[#7A6369]">
+                <span className="font-mono text-[#785B63]">
                   {report.searchProvider === 'tavily'
                     ? 'Tavily Search'
                     : report.searchProvider === 'serper'
@@ -349,32 +381,32 @@ export function OriginalityView({
                 </span>
               </div>
               {report.webMatches && report.webMatches.length > 0 ? (
-                <ul className="divide-y divide-[#EFECE6]">
+                <ul className="divide-y divide-[#EAE1D3]">
                   {report.webMatches.map((m) => (
-                    <li key={m.matchedUrl} className="space-y-1 px-5 py-3.5 text-sm transition-colors hover:bg-[#FAF7F3]">
+                    <li key={m.matchedUrl} className="space-y-1 px-5 py-3.5 text-sm transition-colors hover:bg-[#F3EDE2]/65">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <a
                           href={m.matchedUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 font-medium text-[#241016] hover:text-[#5C1025]"
+                          className="inline-flex items-center gap-1.5 font-medium text-[#241016] hover:text-[#521B29]"
                         >
                           <span>{m.title}</span>
                           <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                         </a>
-                        <span className="font-mono text-xs font-semibold tabular-nums text-[#B42318]">
+                        <span className="font-mono text-xs font-semibold tabular-nums text-[#BE123C]">
                           {m.similarityPct}% similarity
                         </span>
                       </div>
-                      <p className="text-xs text-[#5E4B50]">{m.snippet}</p>
-                      <div className="truncate font-mono text-[11px] text-[#7A6369]">
+                      <p className="text-xs text-[#5A3F47]">{m.snippet}</p>
+                      <div className="truncate font-mono text-[11px] text-[#785B63]">
                         {m.matchedUrl}
                       </div>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <div className="px-5 py-4 text-xs text-[#7A6369]">
+                <div className="px-5 py-4 text-xs text-[#785B63]">
                   {report.searchProvider === 'none'
                     ? 'No external search API key configured yet. Add SEARCH_API_KEY (and optional SEARCH_ENGINE_ID for Google CSE) in environment variables to compare passages against live web results.'
                     : 'No external web pages crossed the 30% passage overlap threshold for the sampled phrases.'}
@@ -385,16 +417,16 @@ export function OriginalityView({
             {/* Sentence Highlighter + Inspector Split */}
             <div className="grid gap-6 lg:grid-cols-12 items-stretch">
               <div className="flex flex-col overflow-hidden rounded-2xl surface-plate lg:col-span-7">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DDD0C2] bg-[#EAE1D3]/80 px-5 py-3 text-xs">
                   <span className="font-semibold text-[#241016]">Verified Verbatim Sentences</span>
-                  <span className="text-[#7A6369]">
+                  <span className="text-[#785B63]">
                     Click a sentence to inspect reasoning & rewrite
                   </span>
                 </div>
 
                 <div className="flex-1 p-5 space-y-2.5">
                   {report.sentences.length === 0 ? (
-                    <p className="text-sm text-[#7A6369]">
+                    <p className="text-sm text-[#785B63]">
                       No verbatim sentence matches passed quote verification for this input.
                     </p>
                   ) : (
@@ -408,8 +440,8 @@ export function OriginalityView({
                           onClick={() => setSelectedId(s.id)}
                           className={`block w-full rounded-lg border px-3.5 py-2.5 text-left text-sm leading-relaxed transition-colors cursor-pointer ${
                             active
-                              ? 'border-[#241016] bg-[#FBF7F2] text-[#241016]'
-                              : `border-transparent text-[#4A1A26] ${meta.underlineClass}`
+                              ? 'border-[#521B29] bg-[#FFF9F0] text-[#241016] shadow-[0_8px_20px_-14px_rgba(82,27,41,0.35)]'
+                              : `border-transparent text-[#4A2530] ${meta.underlineClass}`
                           }`}
                         >
                           <span>{s.text}</span>
@@ -424,7 +456,7 @@ export function OriginalityView({
               </div>
 
               <div className="flex flex-col rounded-2xl surface-plate p-5 sm:p-6 lg:col-span-5">
-                <div className="text-xs font-semibold text-[#5E4B50]">Sentence Inspector</div>
+                <div className="text-xs font-semibold text-[#5A3F47]">Sentence Inspector</div>
                 {selectedSentence ? (
                   <div className="mt-4 flex flex-1 flex-col justify-between gap-5">
                     <div className="space-y-4">
@@ -433,20 +465,20 @@ export function OriginalityView({
                           {FLAG_META[selectedSentence.flag].label} ·{' '}
                           <span className="font-mono tabular-nums">{selectedSentence.confidence}%</span> heuristic confidence
                         </div>
-                        <p className="mt-2 rounded-lg border border-[#E2D4C9] bg-[#FBF7F2] p-3 text-sm leading-relaxed text-[#241016]">
+                        <p className="mt-2 rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] p-3 text-sm leading-relaxed text-[#241016]">
                           {selectedSentence.text}
                         </p>
                       </div>
 
                       <div>
-                        <div className="text-xs font-medium text-[#5E4B50]">Observation</div>
-                        <p className="mt-1 text-sm leading-relaxed text-[#4A1A26]">
+                        <div className="text-xs font-medium text-[#5A3F47]">Observation</div>
+                        <p className="mt-1 text-sm leading-relaxed text-[#4A2530]">
                           {selectedSentence.reason}
                         </p>
                       </div>
 
                       <div>
-                        <div className="text-xs font-semibold text-[#5C1025]">
+                        <div className="text-xs font-semibold text-[#521B29]">
                           Suggested rewrite
                         </div>
                         <p className="mt-1.5 rounded-lg surface-recessed p-3 text-sm leading-relaxed text-[#241016]">
@@ -458,7 +490,7 @@ export function OriginalityView({
                     <button
                       type="button"
                       onClick={() => handleCopyRewrite(selectedSentence)}
-                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#241016] py-2.5 text-xs font-semibold text-[#FFFFFF] transition-colors hover:bg-[#4A1A26] cursor-pointer"
+                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#521B29] to-[#762B3C] py-2.5 text-xs font-semibold text-[#FFF9F0] transition-all hover:brightness-110 cursor-pointer"
                     >
                       {copiedId === selectedSentence.id ? (
                         <>
@@ -474,30 +506,33 @@ export function OriginalityView({
                     </button>
                   </div>
                 ) : (
-                  <p className="mt-4 text-sm text-[#7A6369]">
+                  <p className="mt-4 text-sm text-[#785B63]">
                     Select a verified sentence on the left to inspect its notes and rewrite.
                   </p>
                 )}
               </div>
             </div>
 
-            {/* Signal Diagnostics Table */}
-            {report.signals.length > 0 && (
+            {/* Writing Style Signals Breakdown */}
+            {report.signals && report.signals.length > 0 && (
               <div className="overflow-hidden rounded-2xl surface-plate">
-                <div className="border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-semibold text-[#241016]">
-                  Linguistic Signals Breakdown
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DDD0C2] bg-[#EAE1D3]/80 px-5 py-3 text-xs">
+                  <span className="font-semibold text-[#241016]">Writing style signals</span>
+                  <span className="text-[#5A3F47]">
+                    {report.writingStyleNote || 'These describe writing style. They cannot tell who or what wrote the text.'}
+                  </span>
                 </div>
-                <div className="divide-y divide-[#EFECE6]">
+                <div className="divide-y divide-[#EAE1D3]">
                   {report.signals.map((sig) => (
                     <div
                       key={sig.label}
-                      className="grid gap-2 px-5 py-3 text-sm transition-colors hover:bg-[#FAF7F3] sm:grid-cols-[220px_120px_1fr] sm:items-center"
+                      className="grid gap-2 px-5 py-3 text-sm transition-colors hover:bg-[#F3EDE2]/65 sm:grid-cols-[220px_120px_1fr] sm:items-center"
                     >
                       <span className="font-medium text-[#241016]">{sig.label}</span>
-                      <span className="font-mono font-semibold tabular-nums text-[#5C1025]">
+                      <span className="font-mono font-semibold tabular-nums text-[#521B29]">
                         {sig.value}
                       </span>
-                      <span className="text-[#5E4B50]">{sig.interpretation}</span>
+                      <span className="text-[#5A3F47]">{sig.interpretation}</span>
                     </div>
                   ))}
                 </div>

@@ -155,3 +155,60 @@ grant select, insert, update, delete on table public.audit_logs to service_role;
 grant usage, select on sequence public.pillar_scores_id_seq to service_role;
 grant usage, select on sequence public.checks_id_seq to service_role;
 grant usage, select on sequence public.metrics_raw_id_seq to service_role;
+
+-- ---------------- Email Monitoring & Scheduled Reports ----------------
+
+create table if not exists email_subscriptions (
+  id text primary key,
+  email text not null,
+  target_url text not null,
+  normalized_url text not null,
+  frequency text not null check (frequency in ('daily', 'weekly')),
+  status text not null default 'pending' check (status in ('pending', 'active', 'unsubscribed')),
+  confirm_token text unique,
+  unsubscribe_token text not null unique,
+  confirmed_at timestamptz,
+  unsubscribed_at timestamptz,
+  next_run_at timestamptz,
+  last_run_at timestamptz,
+  last_sent_period text,
+  processing_until timestamptz,
+  baseline_score integer,
+  baseline_scoring_version text,
+  last_score integer,
+  last_scoring_version text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (email, normalized_url)
+);
+
+create index if not exists idx_email_subscriptions_due
+  on email_subscriptions (status, next_run_at asc);
+create index if not exists idx_email_subscriptions_confirm_token
+  on email_subscriptions (confirm_token) where confirm_token is not null;
+create index if not exists idx_email_subscriptions_unsub_token
+  on email_subscriptions (unsubscribe_token);
+
+create table if not exists email_delivery_logs (
+  id text primary key,
+  subscription_id text references email_subscriptions(id) on delete set null,
+  recipient_email text not null,
+  email_type text not null check (email_type in ('confirm', 'welcome', 'report', 'score_drop')),
+  period_key text,
+  status text not null default 'sent' check (status in ('sent', 'failed')),
+  sent_at timestamptz not null default now()
+);
+
+create index if not exists idx_email_delivery_logs_sent_at
+  on email_delivery_logs (status, sent_at desc);
+
+create unique index if not exists idx_email_delivery_unique_report
+  on email_delivery_logs (subscription_id, email_type, period_key)
+  where subscription_id is not null and period_key is not null and status = 'sent';
+
+-- Strict Row-Level Security: backend service_role only (no anon/authenticated browser access)
+alter table if exists public.email_subscriptions enable row level security;
+alter table if exists public.email_delivery_logs enable row level security;
+
+grant select, insert, update, delete on table public.email_subscriptions to service_role;
+grant select, insert, update, delete on table public.email_delivery_logs to service_role;

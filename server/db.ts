@@ -276,7 +276,7 @@ export async function saveAuditRecord(record: StoredRecord, orgId: string): Prom
         verdict_title: isFull ? safeRecord.verdictTitle : safeRecord.originality.verdict,
         executive_summary: isFull ? safeRecord.executiveSummary : safeRecord.originality.summary,
         originality_score: safeRecord.originality.originalityScore,
-        ai_probability: safeRecord.originality.aiProbability,
+        ai_probability: safeRecord.originality.aiProbability ?? null,
         originality_verdict: safeRecord.originality.verdict,
         report_json: safeRecord,
       }),
@@ -503,7 +503,7 @@ export async function getTrendsForUrl(
   const latest = scans.length >= 1 ? scans[scans.length - 1] : undefined;
   const previous = scans.length >= 2 ? scans[scans.length - 2] : undefined;
 
-  const delta = (curr?: number, prev?: number): number | null =>
+  const delta = (curr?: number | null, prev?: number | null): number | null =>
     typeof curr === 'number' && typeof prev === 'number' ? curr - prev : null;
 
   const failureMap = new Map<
@@ -515,7 +515,7 @@ export async function getTrendsForUrl(
     for (const pillarId of PILLAR_IDS) {
       const checks = audit.pillars[pillarId]?.checks ?? [];
       for (const c of checks) {
-        if (c.passed) continue;
+        if (c.passed || c.status === 'not-applicable') continue;
         const key = `${pillarId}:${c.id}`;
         const existing = failureMap.get(key);
         if (existing) existing.failCount++;

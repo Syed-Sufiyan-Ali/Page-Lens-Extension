@@ -31,7 +31,7 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
       num: '01',
       title: 'Add PageLens from Chrome Web Store',
       body: 'Click "Add Extension" above to open the official Chrome Web Store listing and press "Add to Chrome."',
-      icon: <Chrome className="h-4 w-4 text-[#5C1025]" />,
+      icon: <Chrome className="h-4 w-4 text-[#521B29]" />,
     },
     {
       num: '02',
@@ -43,25 +43,28 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
       num: '03',
       title: 'Check any page in Side Panel',
       body: 'Click the PageLens icon on any webpage to open the docked side panel and run Quick Check, Google Test, or Rivals.',
-      icon: <Sparkles className="h-4 w-4 text-[#3B0A16]" />,
+      icon: <Sparkles className="h-4 w-4 text-[#762B3C]" />,
     },
   ];
 
   return (
     <div className="space-y-10">
       {/* Hero Banner */}
-      <div className="grid gap-6 overflow-hidden rounded-2xl surface-burgundy p-6 text-[#FAF7F4] sm:p-8 lg:grid-cols-[1fr_auto] lg:items-center">
+      <div className="relative grid gap-6 overflow-hidden rounded-2xl surface-burgundy p-6 text-[#FFF9F0] sm:p-8 lg:grid-cols-[1fr_auto] lg:items-center">
+        <span className="pointer-events-none absolute top-3 left-3 h-3 w-3 border-t border-l border-[#FFF9F0]/35" />
+        <span className="pointer-events-none absolute right-3 bottom-3 h-3 w-3 border-r border-b border-[#FFF9F0]/35" />
+
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
           <img
             src="/assets/aistudio/promo-small-440x280_c3c8ddd0.png"
             alt="PageLens — Page Insights & Website Analytics"
-            className="aspect-[440/280] w-full max-w-[220px] shrink-0 rounded-xl border border-[#FAF7F4]/20 object-cover shadow-[0_12px_32px_-12px_rgba(20,4,8,0.65)]"
+            className="aspect-[440/280] w-full max-w-[220px] shrink-0 rounded-xl border border-[#FFF9F0]/25 object-cover shadow-[0_12px_32px_-12px_rgba(20,4,8,0.65)]"
           />
           <div className="space-y-2">
-            <div className="text-xs font-medium text-[#E8CDD4]">
+            <div className="font-mono text-xs font-medium text-[#EEDEE2]">
               Version 2.2.0 · Available on Chrome Web Store · By Atif Ubed
             </div>
-            <h1 className="font-display text-3xl font-semibold text-[#FAF7F4]">
+            <h1 className="font-display text-3xl font-semibold text-[#FFF9F0]">
               Add the PageLens Chrome Extension
             </h1>
             <p className="max-w-2xl text-sm leading-relaxed text-[#EEDEE2]">
@@ -75,7 +78,7 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
             href={CHROME_WEBSTORE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center justify-center gap-2 rounded-lg bg-[#FAF7F4] px-5 py-2.5 text-sm font-semibold text-[#3B0A16] transition-colors hover:bg-[#F1E6D6] whitespace-nowrap cursor-pointer"
+            className="flex items-center justify-center gap-2 rounded-lg bg-[#FFF9F0] px-5 py-2.5 text-sm font-semibold text-[#521B29] transition-colors hover:bg-[#F3EDE2] whitespace-nowrap cursor-pointer"
           >
             <Puzzle className="h-4 w-4" />
             <span>Add Extension</span>
@@ -85,7 +88,7 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
             <button
               type="button"
               onClick={onOpenSupport}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#FAF7F4]/35 px-3.5 py-2 text-xs font-semibold text-[#FAF7F4] transition-colors hover:bg-[#FAF7F4]/12 whitespace-nowrap cursor-pointer"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#FFF9F0]/35 px-3.5 py-2 text-xs font-semibold text-[#FFF9F0] transition-colors hover:bg-[#FFF9F0]/12 whitespace-nowrap cursor-pointer"
             >
               <HelpCircle className="h-3.5 w-3.5" />
               <span>Support</span>
@@ -93,7 +96,7 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
             <button
               type="button"
               onClick={onOpenPrivacy}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#FAF7F4]/35 px-3.5 py-2 text-xs font-semibold text-[#FAF7F4] transition-colors hover:bg-[#FAF7F4]/12 whitespace-nowrap cursor-pointer"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#FFF9F0]/35 px-3.5 py-2 text-xs font-semibold text-[#FFF9F0] transition-colors hover:bg-[#FFF9F0]/12 whitespace-nowrap cursor-pointer"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
               <span>Privacy</span>
@@ -104,11 +107,11 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
 
       {/* Add in 3 Steps */}
       <div className="space-y-4">
-        <div className="border-b border-[#E5D8CE] pb-3">
+        <div className="border-b border-[#DDD0C2] pb-3">
           <h2 className="font-display text-2xl font-semibold text-[#241016]">
             Get started in 3 steps
           </h2>
-          <p className="mt-1 text-sm text-[#5E4B50]">
+          <p className="mt-1 text-sm text-[#5A3F47]">
             Works on Chrome, Edge, Brave, and Chromium browsers via Chrome Web Store.
           </p>
         </div>
@@ -117,10 +120,11 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
           {steps.map((step) => (
             <div
               key={step.num}
-              className="flex flex-col gap-3 rounded-xl surface-plate-interactive p-5"
+              className="relative flex flex-col gap-3 rounded-xl surface-plate-interactive p-5"
             >
+              <span className="pointer-events-none absolute top-2 left-2 h-2 w-2 border-t border-l border-[#521B29]/25" />
               <div className="flex items-center justify-between">
-                <span className="font-mono text-xs font-semibold text-[#5C1025] tabular-nums">
+                <span className="font-mono text-xs font-semibold text-[#521B29] tabular-nums">
                   {step.num}
                 </span>
                 {step.icon}
@@ -128,7 +132,7 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
               <h3 className="font-display text-base font-semibold text-[#241016]">
                 {step.title}
               </h3>
-              <p className="text-sm leading-relaxed text-[#5E4B50]">{step.body}</p>
+              <p className="text-sm leading-relaxed text-[#5A3F47]">{step.body}</p>
             </div>
           ))}
         </div>
@@ -136,21 +140,21 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
 
       {/* What's Inside */}
       <div className="overflow-hidden rounded-2xl surface-plate">
-        <div className="flex items-center justify-between border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-semibold text-[#241016]">
+        <div className="flex items-center justify-between border-b border-[#DDD0C2] bg-[#EAE1D3]/80 px-5 py-3 text-xs font-semibold text-[#241016]">
           <span>What’s inside PageLens 2.2.0</span>
           <span className="font-mono font-semibold text-[#059669]">Live on Chrome Web Store</span>
         </div>
-        <div className="divide-y divide-[#EFE6DD]">
+        <div className="divide-y divide-[#EAE1D3]">
           {INCLUDED_FEATURES.map((item) => (
             <div
               key={item.name}
-              className="grid gap-2 px-5 py-3.5 text-sm transition-colors hover:bg-[#FAF7F3] sm:grid-cols-[200px_1fr] sm:items-center"
+              className="grid gap-2 px-5 py-3.5 text-sm transition-colors hover:bg-[#F3EDE2]/65 sm:grid-cols-[200px_1fr] sm:items-center"
             >
               <span className="flex items-center gap-2 font-mono text-xs font-medium text-[#241016]">
                 <Check className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
                 {item.name}
               </span>
-              <span className="text-[#5E4B50]">{item.role}</span>
+              <span className="text-[#5A3F47]">{item.role}</span>
             </div>
           ))}
         </div>
@@ -162,13 +166,13 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
           <h2 className="font-display text-lg font-semibold text-[#241016]">
             Team &amp; Extension Credits
           </h2>
-          <span className="text-xs font-medium text-[#5C1025]">
+          <span className="text-xs font-medium text-[#521B29]">
             Special thanks to Atif Ubed Soomro for the Chrome Extension
           </span>
         </div>
         <div className="grid gap-3 text-sm sm:grid-cols-2">
           <div className="rounded-xl surface-plate px-4 py-3">
-            <p className="text-xs font-medium text-[#7A6369]">
+            <p className="text-xs font-medium text-[#785B63]">
               Lead Developers
             </p>
             <p className="mt-1 font-medium text-[#241016]">
@@ -176,7 +180,7 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
             </p>
           </div>
           <div className="rounded-xl surface-plate px-4 py-3">
-            <p className="text-xs font-medium text-[#7A6369]">
+            <p className="text-xs font-medium text-[#785B63]">
               Co-Developers
             </p>
             <p className="mt-1 font-medium text-[#241016]">
@@ -184,7 +188,7 @@ export function InstallGuideView({ onOpenPrivacy, onOpenSupport }: InstallGuideV
             </p>
           </div>
         </div>
-        <p className="text-xs leading-relaxed text-[#5E4B50]">
+        <p className="text-xs leading-relaxed text-[#5A3F47]">
           Special thanks to <span className="font-semibold text-[#241016]">Atif Ubed Soomro</span> for his dedicated work engineering and shipping the PageLens Chrome Extension experience.
         </p>
       </div>

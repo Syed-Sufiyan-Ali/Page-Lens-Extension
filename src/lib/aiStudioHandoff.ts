@@ -65,8 +65,9 @@ export function buildQuickFixPrompt(
   if (audit.targetUrl) {
     lines.push(`URL: ${audit.targetUrl}`);
   }
+  const overallStr = audit.overallScore === null ? 'N/A' : `${audit.overallScore}/100 (${audit.overallGrade})`;
   lines.push(
-    `Current Grade: ${audit.overallScore}/100 (${audit.overallGrade}) — ${audit.verdictTitle}`,
+    `Current Grade: ${overallStr} — ${audit.verdictTitle}`,
   );
   lines.push(
     `AI Studio Origin Check: ${originCheck.label} (${originCheck.status})`,
@@ -92,8 +93,9 @@ export function buildQuickFixPrompt(
     const issues = pillar.findings.filter((f) => f.status === 'fail' || f.status === 'warn');
     if (issues.length === 0) continue;
 
+    const pillarStr = pillar.score === null ? 'N/A' : `${pillar.score}/100 (${pillar.grade})`;
     issueSections.push(
-      `[${pillar.name} — ${pillar.score}/100 (${pillar.grade})]`,
+      `[${pillar.name} — ${pillarStr}]`,
     );
     issues.forEach((finding, idx) => {
       const severity = finding.status === 'fail' ? 'HIGH' : 'MEDIUM';
@@ -109,16 +111,17 @@ export function buildQuickFixPrompt(
     lines.push(...issueSections);
   }
 
+  const styleScore = audit.originality.originalityScore;
   if (
-    audit.originality.originalityScore < 72 ||
+    (styleScore !== null && styleScore < 72) ||
     audit.originality.clicheHits.length > 0
   ) {
     lines.push(
-      `COPY & ORIGINALITY (${audit.originality.originalityScore}% — ${audit.originality.verdict}):`,
+      `WRITING STYLE SIGNALS (${styleScore === null ? 'N/A' : `${styleScore}%`} — ${audit.originality.verdict}):`,
     );
     if (audit.originality.clicheHits.length > 0) {
       lines.push(
-        `- Replace stock/AI cliché phrases: ${audit.originality.clicheHits.slice(0, 6).join(', ')}`,
+        `- Replace stock or formulaic phrases: ${audit.originality.clicheHits.slice(0, 6).join(', ')}`,
       );
     }
     const flagged = audit.originality.sentences

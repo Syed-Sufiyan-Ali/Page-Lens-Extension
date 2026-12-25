@@ -51,7 +51,8 @@ describe('Reference URL validation (max 10-point delta vs Lighthouse & axe-core)
 
     // Reference axe score with 0 violations = 100
     const axeReferenceScore = Math.max(0, 100 - axeViolations.length * 10);
-    expect(Math.abs(bundle.pillars.accessibility.score - axeReferenceScore)).toBeLessThanOrEqual(10);
+    expect(bundle.pillars.accessibility.score).not.toBeNull();
+    expect(Math.abs((bundle.pillars.accessibility.score ?? 0) - axeReferenceScore)).toBeLessThanOrEqual(10);
   });
 
   describe.skipIf(!runLive)('Live Lighthouse & axe-core comparison (5 reference URLs)', () => {
@@ -80,7 +81,7 @@ describe('Reference URL validation (max 10-point delta vs Lighthouse & axe-core)
 
           const lhPerf =
             pageSpeed.mobile?.performanceScore ?? pageSpeed.desktop?.performanceScore ?? 0;
-          const perfDelta = Math.abs(bundle.pillars.performance.score - lhPerf);
+          const perfDelta = Math.abs((bundle.pillars.performance.score ?? 0) - lhPerf);
           expect(
             perfDelta,
             `${url} performance delta ${perfDelta} exceeded 10 pts (PageLens=${bundle.pillars.performance.score}, Lighthouse=${lhPerf})`,
@@ -99,7 +100,7 @@ describe('Reference URL validation (max 10-point delta vs Lighthouse & axe-core)
                 return sum + (map[v.impact] ?? 4);
               }, 0),
           );
-          const a11yDelta = Math.abs(bundle.pillars.accessibility.score - axeReference);
+          const a11yDelta = Math.abs((bundle.pillars.accessibility.score ?? 0) - axeReference);
           expect(
             a11yDelta,
             `${url} accessibility delta ${a11yDelta} exceeded 10 pts (PageLens=${bundle.pillars.accessibility.score}, axe=${axeReference})`,

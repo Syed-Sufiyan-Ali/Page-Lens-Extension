@@ -68,22 +68,23 @@ describe('server/scoring deterministic rubric', () => {
     expect(first.overallScore).toBeGreaterThanOrEqual(85);
 
     const expectedOverall = Math.round(
-      (first.pillars.uiux.score +
-        first.pillars.practicality.score +
-        first.pillars.aesthetics.score +
-        first.pillars.performance.score +
-        first.pillars.accessibility.score) /
+      ((first.pillars.uiux.score ?? 0) +
+        (first.pillars.practicality.score ?? 0) +
+        (first.pillars.aesthetics.score ?? 0) +
+        (first.pillars.performance.score ?? 0) +
+        (first.pillars.accessibility.score ?? 0)) /
         5,
     );
     expect(first.overallScore).toBe(expectedOverall);
   });
 
-  it('weights every pillar check consistently with its reported score', () => {
+  it('weights every applicable pillar check consistently with its reported score', () => {
     const bundle = computeAllDeterministicScores({ metrics: baseMetrics() });
     for (const pillar of Object.values(bundle.pillars)) {
-      const totalWeight = pillar.checks.reduce((s, c) => s + c.weight, 0);
-      const earned = pillar.checks.reduce((s, c) => s + c.pointsEarned, 0);
-      expect(totalWeight).toBe(100);
+      const applicable = pillar.checks.filter((c) => c.status !== 'not-applicable');
+      const totalWeight = applicable.reduce((s, c) => s + c.weight, 0);
+      const earned = applicable.reduce((s, c) => s + c.pointsEarned, 0);
+      expect(totalWeight).toBeGreaterThan(0);
       expect(pillar.score).toBe(Math.round((earned / totalWeight) * 100));
       expect(pillar.calculationNote).toContain(`v${SCORING_VERSION}`);
     }
@@ -155,7 +156,9 @@ describe('server/scoring deterministic rubric', () => {
       axeViolations: violations,
     });
     expect(penalized.pillars.accessibility.source).toBe('measured');
-    expect(penalized.pillars.accessibility.score).toBeLessThan(clean.pillars.accessibility.score);
+    expect(penalized.pillars.accessibility.score).not.toBeNull();
+    expect(clean.pillars.accessibility.score).not.toBeNull();
+    expect(penalized.pillars.accessibility.score!).toBeLessThan(clean.pillars.accessibility.score!);
   });
 
   it('uses extension renderedMetrics for Aesthetics and UI/UX tap targets', () => {
@@ -204,8 +207,10 @@ describe('server/scoring deterministic rubric', () => {
       maxWebSimilarityPct: 75,
     });
 
-    expect(clean.originalityScore).toBeGreaterThan(80);
-    expect(flagged.originalityScore).toBeLessThan(35);
-    expect(clean.originalityScore + clean.aiProbability).toBe(100);
+    expect(clean.originalityScore).not.toBeNull();
+    expect(flagged.originalityScore).not.toBeNull();
+    expect(clean.originalityScore!).toBeGreaterThan(80);
+    expect(flagged.originalityScore!).toBeLessThan(35);
+    expect('aiProbability' in clean).toBe(false);
   });
 });

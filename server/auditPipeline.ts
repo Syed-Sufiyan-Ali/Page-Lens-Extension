@@ -157,6 +157,18 @@ export function sanitizeRenderedMetrics(raw: unknown): RenderedStyleMetrics | un
     spacingOnGridRatio: sanitizeNumber(obj.spacingOnGridRatio, 0, 1),
     smallTapTargets: Math.round(sanitizeNumber(obj.smallTapTargets, 0, 2000) ?? 0),
     totalTapTargets: Math.round(sanitizeNumber(obj.totalTapTargets, 0, 2000) ?? 0),
+    exemptInlineTapTargets:
+      obj.exemptInlineTapTargets !== undefined
+        ? Math.round(sanitizeNumber(obj.exemptInlineTapTargets, 0, 2000) ?? 0)
+        : undefined,
+    exemptSpacingTapTargets:
+      obj.exemptSpacingTapTargets !== undefined
+        ? Math.round(sanitizeNumber(obj.exemptSpacingTapTargets, 0, 2000) ?? 0)
+        : undefined,
+    tapTargetThresholdPx:
+      obj.tapTargetThresholdPx !== undefined
+        ? Math.round(sanitizeNumber(obj.tapTargetThresholdPx, 12, 64) ?? 24)
+        : undefined,
     lowContrastNodes: Math.round(sanitizeNumber(obj.lowContrastNodes, 0, 2000) ?? 0),
     minContrastRatio: sanitizeNumber(obj.minContrastRatio, 1, 21),
     viewportWidth: Math.round(sanitizeNumber(obj.viewportWidth, 200, 7680) ?? 1280),
@@ -243,6 +255,23 @@ export async function executeGradePipeline(
         'Grant permission to run a headless browser render, or use the PageLens Chrome Extension / Paste Rendered HTML.',
     };
     throw unprocessableEntity(payload.message, 'NEEDS_RENDERING', payload as unknown as Record<string, unknown>);
+  }
+
+  const meaningfulCount =
+    safeMetrics.meaningfulElementCount ??
+    safeMetrics.imageCount + safeMetrics.linkCount + safeMetrics.buttonCount + safeMetrics.formInputs;
+  if (safeMetrics.wordCount < 30 && meaningfulCount < 3) {
+    throw unprocessableEntity(
+      `This page does not have enough content to grade (${safeMetrics.wordCount} visible word(s) and ${meaningfulCount} meaningful element(s); at least 30 visible words or 3 images, links, buttons, or form fields are required).`,
+      'INSUFFICIENT_CONTENT',
+      {
+        status: 'insufficient-content',
+        url: targetUrl,
+        wordCount: safeMetrics.wordCount,
+        meaningfulElementCount: meaningfulCount,
+        scoringVersion: SCORING_VERSION,
+      },
+    );
   }
 
   const [pageSpeed, serverAxeViolations, webSearch] = await Promise.all([

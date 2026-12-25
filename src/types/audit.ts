@@ -1,4 +1,4 @@
-export const SCORING_VERSION = '2.0.0';
+export const SCORING_VERSION = '2.1.0';
 
 export type InputMode = 'url' | 'html' | 'copy';
 
@@ -9,7 +9,9 @@ export type PillarId =
   | 'performance'
   | 'accessibility';
 
-export type FindingStatus = 'pass' | 'warn' | 'fail';
+export type FindingStatus = 'pass' | 'warn' | 'fail' | 'not-applicable';
+
+export type CommentarySource = 'gemini' | 'fallback';
 
 export type LetterGrade =
   | 'A+'
@@ -56,8 +58,8 @@ export interface PillarResult {
   id: PillarId;
   name: string;
   shortName: string;
-  score: number;
-  grade: LetterGrade;
+  score: number | null;
+  grade: LetterGrade | 'N/A';
   summary: string;
   /** Deterministic weighted rubric checks */
   checks: PillarCheck[];
@@ -141,6 +143,9 @@ export interface RenderedStyleMetrics {
   spacingOnGridRatio?: number;
   smallTapTargets: number;
   totalTapTargets: number;
+  exemptInlineTapTargets?: number;
+  exemptSpacingTapTargets?: number;
+  tapTargetThresholdPx?: number;
   lowContrastNodes: number;
   minContrastRatio?: number;
   viewportWidth: number;
@@ -303,12 +308,14 @@ export interface WebPassageMatch {
   similarityPct: number;
 }
 
-export type OriginalityVerdict =
-  | 'Likely Human'
-  | 'Possible Light Assistance'
-  | 'Possible AI-Assisted'
-  | 'Likely AI-Generated'
-  | 'Possible Template-Heavy';
+export type WritingStyleVerdict =
+  | 'Distinctive & Low Overlap'
+  | 'Varied Writing Style'
+  | 'Mixed Style Signals'
+  | 'Formulaic or Overlapping Style'
+  | 'Insufficient Text';
+
+export type OriginalityVerdict = WritingStyleVerdict | (string & {});
 
 export type SpanFlag = 'original' | 'generic' | 'ai-pattern' | 'boilerplate';
 
@@ -327,8 +334,9 @@ export interface OriginalityReport {
   sourceLabel: string;
   sourceUrl?: string;
   wordCount: number;
-  originalityScore: number;
-  aiProbability: number;
+  originalityScore: number | null;
+  /** Deprecated legacy field retained optionally for reading older saved reports */
+  aiProbability?: number;
   verdict: OriginalityVerdict;
   summary: string;
   burstinessScore: number;
@@ -340,6 +348,8 @@ export interface OriginalityReport {
   searchProvider: 'google-cse' | 'brave' | 'tavily' | 'serper' | 'none';
   droppedUnverifiedSentences: number;
   disclaimer: string;
+  writingStyleNote?: string;
+  commentarySource?: 'gemini' | 'fallback';
   signals: Array<{
     label: string;
     value: string;
@@ -383,6 +393,7 @@ export interface ExtractedPageMetrics {
   inputsMissingLabel: number;
   linkCount: number;
   buttonCount: number;
+  meaningfulElementCount?: number;
   emptyInteractiveCount: number;
   hasSkipLink: boolean;
   ariaAttributeCount: number;
@@ -419,15 +430,16 @@ export interface AuditRecord {
   inputMode: InputMode;
   targetUrl?: string;
   title: string;
-  /** Defined for full audits; omitted for originality-only reports */
-  overallScore: number;
-  overallGrade: LetterGrade;
+  /** Defined for full audits; null if all pillars were N/A */
+  overallScore: number | null;
+  overallGrade: LetterGrade | 'N/A';
   verdictTitle: string;
   executiveSummary: string;
   quickWins: string[];
   /** Defined only for full website audits (never copied from originalityScore) */
   pillars: Record<PillarId, PillarResult>;
   originality: OriginalityReport;
+  commentarySource?: 'gemini' | 'fallback';
   pageMetrics?: Omit<ExtractedPageMetrics, 'extractedText'>;
   pageSpeed?: PageSpeedMetrics;
   axeViolations?: AxeViolation[];
@@ -452,10 +464,10 @@ export interface TrendPoint {
   auditId: string;
   createdAt: string;
   scoringVersion: string;
-  overallScore: number;
-  overallGrade: LetterGrade;
-  pillars: Record<PillarId, number>;
-  originalityScore: number;
+  overallScore: number | null;
+  overallGrade: LetterGrade | 'N/A';
+  pillars: Record<PillarId, number | null>;
+  originalityScore: number | null;
 }
 
 export interface TrendsResponse {
@@ -542,7 +554,11 @@ export interface SampleSitePreset {
   copyText: string;
 }
 
-export function scoreToGrade(score: number): LetterGrade {
+export function scoreToGrade(score: number): LetterGrade;
+export function scoreToGrade(score: null): 'N/A';
+export function scoreToGrade(score: number | null): LetterGrade | 'N/A';
+export function scoreToGrade(score: number | null): LetterGrade | 'N/A' {
+  if (score === null || !Number.isFinite(score)) return 'N/A';
   if (score >= 95) return 'A+';
   if (score >= 90) return 'A';
   if (score >= 86) return 'A-';
@@ -556,8 +572,40 @@ export function scoreToGrade(score: number): LetterGrade {
   return 'F';
 }
 
-export function scoreTone(score: number): 'emerald' | 'amber' | 'crimson' {
+export function scoreTone(score: number): 'emerald' | 'amber' | 'crimson';
+export function scoreTone(score: number | null): 'emerald' | 'amber' | 'crimson' | 'neutral';
+export function scoreTone(score: number | null): 'emerald' | 'amber' | 'crimson' | 'neutral' {
+  if (score === null || !Number.isFinite(score)) return 'neutral';
   if (score >= 78) return 'emerald';
   if (score >= 58) return 'amber';
   return 'crimson';
+}
+
+export type ScreenshotViewport = 'desktop' | 'mobile' | 'fullpage';
+export type ScreenshotFormat = 'png' | 'jpeg';
+
+export interface CapturedScreenshotItem {
+  id: string;
+  label: string;
+  viewport: ScreenshotViewport;
+  width: number;
+  height: number;
+  mimeType: 'image/png' | 'image/jpeg';
+  dataUrl: string;
+  byteSize: number;
+  fullPage: boolean;
+}
+
+export interface ScreenshotCaptureResponse {
+  url: string;
+  finalUrl: string;
+  title: string;
+  capturedAt: string;
+  engine: 'headless-chromium' | 'pagespeed-fallback';
+  loginWallDetected: boolean;
+  loginWallNote?: string;
+  geminiCaption?: string;
+  captionSource: 'gemini' | 'none';
+  screenshots: CapturedScreenshotItem[];
+  legalNotice: string;
 }

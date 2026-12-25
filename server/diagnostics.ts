@@ -337,45 +337,53 @@ function buildRenderingQualityReport(
       ? 'mixed'
       : 'estimated';
 
+  const tapThreshold = rendered?.tapTargetThresholdPx ?? 24;
   const imgDimRatio =
-    extra.totalImages > 0 ? extra.imagesWithDimensions / extra.totalImages : 1;
+    extra.totalImages > 0 ? extra.imagesWithDimensions / extra.totalImages : 0;
   const srcsetRatio =
     extra.totalImages > 0
       ? (extra.imagesWithSrcset + extra.pictureElements) / extra.totalImages
-      : 1;
+      : 0;
   const lazyRatio =
     extra.totalImages > 2
       ? Math.min(1, metrics.imagesLazyLoaded / Math.max(1, extra.totalImages - 1))
       : 1;
 
   const checks: DiagnosticCheckItem[] = [
-    {
-      id: 'rq-img-dimensions',
-      label: 'Intrinsic Image Dimensions (Reflow Guard)',
-      status: imgDimRatio >= 0.9 ? 'pass' : imgDimRatio >= 0.5 ? 'warn' : 'fail',
-      value:
-        extra.totalImages > 0
-          ? `${extra.imagesWithDimensions}/${extra.totalImages} sized`
-          : 'No <img> tags',
-      target: '100% explicit width/height',
-      detail: 'Reserves layout space before images download, preventing visual jumps.',
-    },
-    {
-      id: 'rq-responsive-media',
-      label: 'Responsive / High-DPI Media (srcset / picture)',
-      status:
-        extra.totalImages === 0 || srcsetRatio >= 0.6
-          ? 'pass'
-          : srcsetRatio >= 0.25
-            ? 'warn'
-            : 'fail',
-      value:
-        extra.totalImages > 0
-          ? `${extra.imagesWithSrcset} srcset · ${extra.pictureElements} <picture>`
-          : 'N/A',
-      target: '≥ 60% responsive assets',
-      detail: 'Delivers sharp images at Retina/HiDPI without sending oversized bytes to mobile.',
-    },
+    extra.totalImages === 0
+      ? {
+          id: 'rq-img-dimensions',
+          label: 'Intrinsic Image Dimensions (Reflow Guard)',
+          status: 'not-applicable',
+          value: 'N/A',
+          target: '100% explicit width/height',
+          detail: 'No <img> elements found on page (not applicable).',
+        }
+      : {
+          id: 'rq-img-dimensions',
+          label: 'Intrinsic Image Dimensions (Reflow Guard)',
+          status: imgDimRatio >= 0.9 ? 'pass' : imgDimRatio >= 0.5 ? 'warn' : 'fail',
+          value: `${extra.imagesWithDimensions}/${extra.totalImages} sized`,
+          target: '100% explicit width/height',
+          detail: 'Reserves layout space before images download, preventing visual jumps.',
+        },
+    extra.totalImages === 0
+      ? {
+          id: 'rq-responsive-media',
+          label: 'Responsive / High-DPI Media (srcset / picture)',
+          status: 'not-applicable',
+          value: 'N/A',
+          target: '≥ 60% responsive assets',
+          detail: 'No <img> elements found on page (not applicable).',
+        }
+      : {
+          id: 'rq-responsive-media',
+          label: 'Responsive / High-DPI Media (srcset / picture)',
+          status: srcsetRatio >= 0.6 ? 'pass' : srcsetRatio >= 0.25 ? 'warn' : 'fail',
+          value: `${extra.imagesWithSrcset} srcset · ${extra.pictureElements} <picture>`,
+          target: '≥ 60% responsive assets',
+          detail: 'Delivers sharp images at Retina/HiDPI without sending oversized bytes to mobile.',
+        },
     {
       id: 'rq-viewport',
       label: 'Responsive Viewport Scaling',
@@ -384,21 +392,30 @@ function buildRenderingQualityReport(
       target: 'width=device-width, initial-scale=1',
       detail: 'Prevents zoomed-out desktop layout rendering on mobile viewports.',
     },
-    {
-      id: 'rq-typography',
-      label: 'Typography Scale & Webfont Preloading',
-      status:
-        metrics.h1Count === 1 && metrics.headingSkips === 0
-          ? 'pass'
-          : metrics.headingSkips <= 1
-            ? 'warn'
-            : 'fail',
-      value: `${metrics.h1Count} H1 · ${metrics.headingSkips} skip(s) · ${extra.fontPreloads} preload`,
-      target: '1 H1 · 0 hierarchy skips',
-      detail: rendered
-        ? `${rendered.fontFamilies.length} font family/families sampled (body ${rendered.bodyFontSizePx ?? 16}px).`
-        : 'Consistent heading hierarchy reduces visual scanning friction.',
-    },
+    metrics.headingCount === 0
+      ? {
+          id: 'rq-typography',
+          label: 'Typography Scale & Webfont Preloading',
+          status: 'not-applicable',
+          value: 'N/A',
+          target: '1 H1 · 0 hierarchy skips',
+          detail: 'No headings detected on page (not applicable).',
+        }
+      : {
+          id: 'rq-typography',
+          label: 'Typography Scale & Webfont Preloading',
+          status:
+            metrics.h1Count === 1 && metrics.headingSkips === 0
+              ? 'pass'
+              : metrics.headingSkips <= 1
+                ? 'warn'
+                : 'fail',
+          value: `${metrics.h1Count} H1 · ${metrics.headingSkips} skip(s) · ${extra.fontPreloads} preload`,
+          target: '1 H1 · 0 hierarchy skips',
+          detail: rendered
+            ? `${rendered.fontFamilies.length} font family/families sampled (body ${rendered.bodyFontSizePx ?? 16}px).`
+            : 'Consistent heading hierarchy reduces visual scanning friction.',
+        },
     {
       id: 'rq-contrast',
       label: 'Text Contrast & Color Discipline',
@@ -417,61 +434,80 @@ function buildRenderingQualityReport(
         ? `${rendered.paletteHexCount} distinct palette tones sampled across visible elements.`
         : 'Use the Chrome extension to measure computed foreground/background contrast ratios.',
     },
-    {
-      id: 'rq-tap-targets',
-      label: 'Interactive Target Sizing',
-      status: rendered
-        ? rendered.totalTapTargets === 0 || rendered.smallTapTargets / rendered.totalTapTargets <= 0.1
-          ? 'pass'
-          : rendered.smallTapTargets / rendered.totalTapTargets <= 0.25
-            ? 'warn'
-            : 'fail'
-        : 'warn',
-      value: rendered
-        ? `${rendered.smallTapTargets}/${rendered.totalTapTargets} under 40px`
-        : 'Needs extension capture',
-      target: '< 10% small targets',
-      detail: 'Ensures crisp touch ergonomics without accidental mis-taps.',
-    },
+    rendered
+      ? rendered.totalTapTargets === 0
+        ? {
+            id: 'rq-tap-targets',
+            label: `Interactive Target Sizing (≥${tapThreshold}×${tapThreshold} CSS px approx.)`,
+            status: 'not-applicable',
+            value: 'N/A',
+            target: `≥${tapThreshold}×${tapThreshold} CSS px (SC 2.5.8 automated approx.)`,
+            detail: 'No visible interactive tap targets found (not applicable). Automated approximation, not a full compliance result.',
+          }
+        : {
+            id: 'rq-tap-targets',
+            label: `Interactive Target Sizing (≥${tapThreshold}×${tapThreshold} CSS px approx.)`,
+            status:
+              rendered.smallTapTargets / rendered.totalTapTargets <= 0.1
+                ? 'pass'
+                : rendered.smallTapTargets / rendered.totalTapTargets <= 0.25
+                  ? 'warn'
+                  : 'fail',
+            value: `${rendered.smallTapTargets}/${rendered.totalTapTargets} under ${tapThreshold}px`,
+            target: `≥${tapThreshold}×${tapThreshold} CSS px (SC 2.5.8 automated approx.)`,
+            detail:
+              'Automated WCAG 2.2 AA SC 2.5.8 approximation with inline-text and 24px spacing exceptions — not a full compliance result.',
+          }
+      : {
+          id: 'rq-tap-targets',
+          label: `Interactive Target Sizing (≥${tapThreshold}×${tapThreshold} CSS px approx.)`,
+          status: 'warn',
+          value: 'Needs extension capture',
+          target: `≥${tapThreshold}×${tapThreshold} CSS px (SC 2.5.8 automated approx.)`,
+          detail: 'Automated approximation of WCAG 2.2 AA SC 2.5.8 requires rendered layout geometry.',
+        },
   ];
 
-  // Weighted score
+  // Weighted score (only applicable items enter numerator and denominator)
   let earned = 0;
   let total = 0;
   const add = (weight: number, ratio: number) => {
     total += weight;
     earned += weight * Math.max(0, Math.min(1, ratio));
   };
-  add(20, imgDimRatio);
-  add(15, extra.totalImages === 0 ? 1 : Math.max(0.3, srcsetRatio));
-  add(10, lazyRatio);
+  if (extra.totalImages > 0) {
+    add(20, imgDimRatio);
+    add(15, Math.max(0.3, srcsetRatio));
+    if (extra.totalImages > 2) {
+      add(10, lazyRatio);
+    }
+  }
   add(15, metrics.hasViewport ? 1 : 0);
-  add(15, metrics.h1Count === 1 ? (metrics.headingSkips === 0 ? 1 : 0.7) : 0.4);
+  if (metrics.headingCount > 0) {
+    add(15, metrics.h1Count === 1 ? (metrics.headingSkips === 0 ? 1 : 0.7) : 0.4);
+  }
   if (rendered) {
     add(
       15,
       rendered.lowContrastNodes === 0 ? 1 : rendered.lowContrastNodes <= 4 ? 0.65 : 0.25,
     );
-    add(
-      10,
-      rendered.totalTapTargets > 0
-        ? 1 - rendered.smallTapTargets / rendered.totalTapTargets
-        : 1,
-    );
+    if (rendered.totalTapTargets > 0) {
+      add(10, 1 - rendered.smallTapTargets / rendered.totalTapTargets);
+    }
   } else {
     add(10, extra.cssCustomPropsCount >= 4 ? 0.85 : 0.65);
     add(15, extra.hasColorSchemeMeta ? 0.9 : 0.72);
   }
 
-  const score = clamp((earned / total) * 100);
+  const score = total > 0 ? clamp((earned / total) * 100) : 0;
   const summary =
     source === 'measured'
-      ? `Visual rendering quality scored ${score}/100 from computed styles, contrast sampling, image geometry, and tap-target measurements.`
-      : `Structural rendering quality scored ${score}/100 from image dimensions, responsive media hints, typography hierarchy, and viewport tags. Capture via Chrome extension for computed contrast & palette scoring.`;
+      ? `Visual rendering quality scored ${score}/100 from computed styles, contrast sampling, image geometry, and 24×24 CSS px tap-target approximations.`
+      : `Structural rendering quality scored ${score}/100 from applicable image dimensions, responsive media hints, typography hierarchy, and viewport tags. Capture via Chrome extension for computed contrast & palette scoring.`;
 
   return {
     score,
-    grade: scoreToGrade(score),
+    grade: scoreToGrade(score) as 'A' | 'B' | 'C' | 'D' | 'F',
     source,
     summary,
     checks,

@@ -293,13 +293,14 @@ export function BatchAuditView({
             const renderRaw = await renderRes.text();
             const renderData = renderRaw ? (JSON.parse(renderRaw) as Record<string, unknown>) : null;
             if (!renderRes.ok || !renderData || typeof renderData.html !== 'string') {
+              const rCode = renderData && typeof renderData.code === 'string' ? renderData.code : '';
               const rErr =
                 (renderData && typeof renderData.error === 'string' && renderData.error) ||
                 `Browser render failed (HTTP ${renderRes.status}).`;
               return {
                 ...item,
                 status: 'error',
-                error: rErr,
+                error: rCode === 'INSUFFICIENT_CONTENT' ? `Not enough content (${rCode}): ${rErr}` : rErr,
                 finishedAt: new Date().toISOString(),
               };
             }
@@ -322,12 +323,17 @@ export function BatchAuditView({
               ? (JSON.parse(renderedGradeRaw) as Record<string, unknown>)
               : null;
             if (!renderedGradeRes.ok || !renderedGradeData) {
+              const gCode =
+                renderedGradeData && typeof renderedGradeData.code === 'string'
+                  ? renderedGradeData.code
+                  : '';
+              const gErr =
+                (renderedGradeData && typeof renderedGradeData.error === 'string' && renderedGradeData.error) ||
+                `HTTP ${renderedGradeRes.status} while grading rendered page.`;
               return {
                 ...item,
                 status: 'error',
-                error:
-                  (renderedGradeData && typeof renderedGradeData.error === 'string' && renderedGradeData.error) ||
-                  `HTTP ${renderedGradeRes.status} while grading rendered page.`,
+                error: gCode === 'INSUFFICIENT_CONTENT' ? `Not enough content (${gCode}): ${gErr}` : gErr,
                 finishedAt: new Date().toISOString(),
               };
             }
@@ -357,12 +363,17 @@ export function BatchAuditView({
             finishedAt: new Date().toISOString(),
           };
         }
-        const msg =
+        const errCode = data && typeof data.code === 'string' ? data.code : '';
+        const baseMsg =
           data && typeof data.error === 'string'
             ? data.error
             : res.status === 502 || res.status === 503 || res.status === 504
               ? `Server timed out while grading page (HTTP ${res.status}). Retry below.`
               : `HTTP ${res.status} while grading page.`;
+        const msg =
+          errCode === 'INSUFFICIENT_CONTENT'
+            ? `Not enough content (${errCode}): ${baseMsg}`
+            : baseMsg;
         return {
           ...item,
           status: 'error',
@@ -634,23 +645,26 @@ export function BatchAuditView({
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="flex flex-col gap-3 border-b border-[#E2D4C9] pb-5 md:flex-row md:items-end md:justify-between">
+      <div className="flex flex-col gap-3 border-b border-[#DDD0C2] pb-5 md:flex-row md:items-end md:justify-between">
         <div className="max-w-2xl">
           <h1 className="font-display text-3xl font-semibold tracking-tight text-[#241016] sm:text-4xl">
             Batch Site Audit
           </h1>
-          <p className="mt-2 text-sm leading-relaxed text-[#5E4B50]">
-            Paste multiple URLs or upload a <span className="font-mono text-xs text-[#241016]">sitemap.xml</span> to grade an entire website in one pass—tracking live pillar averages, weakest pages, and AI originality across every route.
+          <p className="mt-2 text-sm leading-relaxed text-[#5A3F47]">
+            Paste multiple URLs or upload a <span className="font-mono text-xs text-[#241016]">sitemap.xml</span> to grade an entire website in one pass—tracking live pillar averages, weakest pages, and writing style signals across every route.
           </p>
         </div>
-        <div className="text-xs text-[#7A6369]">
+        <div className="text-xs text-[#785B63]">
           Up to <span className="font-mono font-semibold text-[#241016]">{MAX_BATCH_URLS}</span> pages per run · Saved locally
         </div>
       </div>
 
       {/* Input Workbench Bento Card */}
-      <div className="rounded-2xl surface-plate p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2D4C9] pb-4">
+      <div className="relative rounded-2xl surface-plate p-5 sm:p-6">
+        <span className="pointer-events-none absolute top-2.5 left-2.5 h-2.5 w-2.5 border-t border-l border-[#521B29]/25" />
+        <span className="pointer-events-none absolute right-2.5 bottom-2.5 h-2.5 w-2.5 border-r border-b border-[#521B29]/25" />
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DDD0C2] pb-4">
           <div className="inline-flex rounded-lg surface-recessed p-0.5">
             {(
               [
@@ -670,14 +684,14 @@ export function BatchAuditView({
                     setSitemapError(null);
                   }}
                   className={`relative flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                    active ? 'text-[#FAF7F4]' : 'text-[#5E4B50] hover:text-[#241016]'
+                    active ? 'text-[#FFF9F0]' : 'text-[#5A3F47] hover:text-[#241016]'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="batchInputTab"
                       transition={SPRING_CRISP}
-                      className="absolute inset-0 rounded-md bg-gradient-to-r from-[#3B0A16] to-[#5C1025]"
+                      className="absolute inset-0 rounded-md bg-gradient-to-r from-[#521B29] to-[#762B3C]"
                     />
                   )}
                   <Icon className="relative z-10 h-3.5 w-3.5" />
@@ -687,9 +701,9 @@ export function BatchAuditView({
             })}
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-[#5E4B50]">
+          <div className="flex items-center gap-2 text-xs text-[#5A3F47]">
             <span>Parallel speed:</span>
-            <div className="inline-flex rounded-md border border-[#E5D8CE] bg-[#FAF7F4] p-0.5">
+            <div className="inline-flex rounded-md border border-[#DDD0C2] bg-[#FFF9F0] p-0.5">
               {([1, 2, 3] as const).map((n) => (
                 <button
                   key={n}
@@ -701,8 +715,8 @@ export function BatchAuditView({
                   }}
                   className={`rounded px-2 py-1 font-mono text-[11px] font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed ${
                     concurrency === n
-                      ? 'bg-[#5C1025] text-[#FAF7F4]'
-                      : 'text-[#5E4B50] hover:text-[#241016]'
+                      ? 'bg-[#521B29] text-[#FFF9F0]'
+                      : 'text-[#5A3F47] hover:text-[#241016]'
                   }`}
                 >
                   {n}x
@@ -723,7 +737,7 @@ export function BatchAuditView({
                 transition={{ duration: 0.16 }}
                 className="space-y-3"
               >
-                <label htmlFor="batch-urls-input" className="block text-xs font-medium text-[#5E4B50]">
+                <label htmlFor="batch-urls-input" className="block text-xs font-medium text-[#5A3F47]">
                   Enter one URL per line (or separated by commas)
                 </label>
                 <textarea
@@ -732,16 +746,16 @@ export function BatchAuditView({
                   onChange={(e) => setUrlsText(e.target.value)}
                   rows={5}
                   placeholder={`https://example.com\nhttps://example.com/about\nhttps://example.com/pricing\nhttps://example.com/docs`}
-                  className="w-full rounded-xl border border-[#DECFC2] bg-[#FAF7F4] p-3.5 font-mono text-xs leading-relaxed text-[#241016] placeholder:text-[#9A8E85] focus:border-[#5C1025] focus:bg-[#FFFFFF] focus:outline-none"
+                  className="w-full rounded-xl border border-[#DDD0C2] bg-[#FFF9F0] p-3.5 font-mono text-xs leading-relaxed text-[#241016] placeholder:text-[#9D858D] focus:border-[#521B29] focus:outline-none"
                 />
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-xs text-[#5E4B50]">
+                  <div className="text-xs text-[#5A3F47]">
                     <span className="font-mono font-semibold text-[#241016]">
                       {parsedTextarea.urls.length}
                     </span>{' '}
                     valid unique URL{parsedTextarea.urls.length === 1 ? '' : 's'} detected
                     {parsedTextarea.invalidLines.length > 0 && (
-                      <span className="ml-2 text-[#C81E3A]">
+                      <span className="ml-2 text-[#BE123C]">
                         · Skipped {parsedTextarea.invalidLines.length} invalid entry
                       </span>
                     )}
@@ -750,7 +764,7 @@ export function BatchAuditView({
                     type="button"
                     onClick={handleLoadFromTextarea}
                     disabled={parsedTextarea.urls.length === 0}
-                    className="rounded-lg border border-[#DECFC2] bg-[#FAF7F4] px-3.5 py-2 text-xs font-semibold text-[#241016] transition-colors hover:border-[#5C1025] hover:text-[#3B0A16] disabled:opacity-50 cursor-pointer"
+                    className="rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] px-3.5 py-2 text-xs font-semibold text-[#241016] transition-colors hover:border-[#521B29] hover:text-[#521B29] disabled:opacity-50 cursor-pointer"
                   >
                     Preview URL List
                   </button>
@@ -769,10 +783,10 @@ export function BatchAuditView({
                 <div className="flex flex-col justify-between rounded-xl surface-recessed p-4">
                   <div>
                     <div className="flex items-center gap-2 text-xs font-semibold text-[#241016]">
-                      <Globe className="h-4 w-4 text-[#5C1025]" />
+                      <Globe className="h-4 w-4 text-[#521B29]" />
                       <span>Fetch live sitemap URL</span>
                     </div>
-                    <p className="mt-1 text-xs text-[#5E4B50]">
+                    <p className="mt-1 text-xs text-[#5A3F47]">
                       Paste a site root or <span className="font-mono">sitemap.xml</span> link—sitemap indexes are expanded automatically.
                     </p>
                   </div>
@@ -785,13 +799,13 @@ export function BatchAuditView({
                         if (e.key === 'Enter') void handleFetchSitemap();
                       }}
                       placeholder="https://example.com/sitemap.xml"
-                      className="min-w-0 flex-1 rounded-lg border border-[#DECFC2] bg-[#FFFFFF] px-3 py-2 font-mono text-xs text-[#241016] placeholder:text-[#9A8E85] focus:border-[#5C1025] focus:outline-none"
+                      className="min-w-0 flex-1 rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] px-3 py-2 font-mono text-xs text-[#241016] placeholder:text-[#9D858D] focus:border-[#521B29] focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => void handleFetchSitemap()}
                       disabled={sitemapLoading}
-                      className="flex shrink-0 items-center gap-1.5 rounded-lg bg-[#5C1025] px-3.5 py-2 text-xs font-semibold text-[#FAF7F4] transition-colors hover:bg-[#3B0A16] disabled:opacity-60 cursor-pointer"
+                      className="flex shrink-0 items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#521B29] to-[#762B3C] px-3.5 py-2 text-xs font-semibold text-[#FFF9F0] transition-all hover:brightness-110 disabled:opacity-60 cursor-pointer"
                     >
                       {sitemapLoading ? (
                         <>
@@ -829,8 +843,8 @@ export function BatchAuditView({
                   }}
                   className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-5 text-center transition-colors cursor-pointer ${
                     isDragOver
-                      ? 'border-[#5C1025] bg-[#FBF2F4]'
-                      : 'border-[#DECFC2] bg-[#FAF7F4] hover:border-[#5C1025]/70 hover:bg-[#FBF2F4]/60'
+                      ? 'border-[#521B29] bg-[#FAF1EE]'
+                      : 'border-[#DDD0C2] bg-[#FFF9F0]/75 hover:border-[#521B29]/70 hover:bg-[#FAF1EE]/65'
                   }`}
                 >
                   <input
@@ -844,13 +858,13 @@ export function BatchAuditView({
                       e.target.value = '';
                     }}
                   />
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#5C1025]/10 text-[#5C1025]">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#521B29]/10 text-[#521B29]">
                     <Upload className="h-5 w-5" />
                   </div>
                   <div className="mt-2.5 text-xs font-semibold text-[#241016]">
                     Upload sitemap.xml file
                   </div>
-                  <p className="mt-0.5 text-[11px] text-[#5E4B50]">
+                  <p className="mt-0.5 text-[11px] text-[#5A3F47]">
                     Drag &amp; drop here, or click to choose an XML file from your computer
                   </p>
                 </div>
@@ -861,9 +875,9 @@ export function BatchAuditView({
           {sitemapError && (
             <div
               role="alert"
-              className="mt-4 flex items-start gap-2 rounded-lg border border-[#C81E3A]/35 bg-[#C81E3A]/8 p-3 text-xs text-[#B4340A]"
+              className="mt-4 flex items-start gap-2 rounded-lg border border-[#BE123C]/35 bg-[#FFF5F6] p-3 text-xs text-[#BE123C]"
             >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#C81E3A]" />
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#BE123C]" />
               <span>{sitemapError}</span>
             </div>
           )}
@@ -872,13 +886,13 @@ export function BatchAuditView({
           {discoveredUrls.length > 0 && (
             <div className="mt-5 rounded-xl surface-recessed p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs text-[#3A3430]">
+                <div className="text-xs text-[#4A2530]">
                   <span className="font-semibold text-[#241016]">
                     {selectedSet.size} of {discoveredUrls.length}
                   </span>{' '}
                   pages selected (max {MAX_BATCH_URLS} per run)
                   {sitemapMeta && inputTab === 'sitemap' && (
-                    <span className="ml-2 text-[#82776F]">
+                    <span className="ml-2 text-[#785B63]">
                       · from {sitemapMeta.source}
                       {sitemapMeta.isIndex ? ' (sitemap index)' : ''}
                     </span>
@@ -891,7 +905,7 @@ export function BatchAuditView({
                     onClick={() =>
                       setSelectedSet(new Set(discoveredUrls.slice(0, Math.min(10, MAX_BATCH_URLS))))
                     }
-                    className="rounded-md border border-[#DECFC2] bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-medium text-[#3A3430] hover:border-[#5C1025] hover:text-[#3B0A16] cursor-pointer"
+                    className="rounded-md border border-[#DDD0C2] bg-[#FFF9F0] px-2.5 py-1 text-[11px] font-medium text-[#4A2530] hover:border-[#521B29] hover:text-[#521B29] cursor-pointer"
                   >
                     First 10
                   </button>
@@ -902,14 +916,14 @@ export function BatchAuditView({
                         new Set(filteredDiscovered.slice(0, MAX_BATCH_URLS)),
                       )
                     }
-                    className="rounded-md border border-[#DECFC2] bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-medium text-[#3A3430] hover:border-[#5C1025] hover:text-[#3B0A16] cursor-pointer"
+                    className="rounded-md border border-[#DDD0C2] bg-[#FFF9F0] px-2.5 py-1 text-[11px] font-medium text-[#4A2530] hover:border-[#521B29] hover:text-[#521B29] cursor-pointer"
                   >
                     Select {Math.min(filteredDiscovered.length, MAX_BATCH_URLS)}
                   </button>
                   <button
                     type="button"
                     onClick={() => setSelectedSet(new Set())}
-                    className="rounded-md border border-[#DECFC2] bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-medium text-[#5E4B50] hover:text-[#241016] cursor-pointer"
+                    className="rounded-md border border-[#DDD0C2] bg-[#FFF9F0] px-2.5 py-1 text-[11px] font-medium text-[#5A3F47] hover:text-[#241016] cursor-pointer"
                   >
                     Clear
                   </button>
@@ -918,30 +932,30 @@ export function BatchAuditView({
 
               {discoveredUrls.length > 6 && (
                 <div className="relative mt-3">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#82776F]" />
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#785B63]" />
                   <input
                     type="text"
                     value={filterQuery}
                     onChange={(e) => setFilterQuery(e.target.value)}
                     placeholder="Filter URLs by path (e.g. /blog, /pricing)..."
-                    className="w-full rounded-lg border border-[#DECFC2] bg-[#FFFFFF] py-1.5 pl-8 pr-3 text-xs text-[#241016] placeholder:text-[#9A8E85] focus:border-[#5C1025] focus:outline-none"
+                    className="w-full rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] py-1.5 pl-8 pr-3 text-xs text-[#241016] placeholder:text-[#9D858D] focus:border-[#521B29] focus:outline-none"
                   />
                 </div>
               )}
 
-              <div className="mt-3 max-h-[220px] divide-y divide-[#EFE6DD] overflow-y-auto rounded-lg border border-[#E5D8CE] bg-[#FFFFFF]">
+              <div className="mt-3 max-h-[220px] divide-y divide-[#EAE1D3] overflow-y-auto rounded-lg border border-[#DDD0C2] bg-[#FFF9F0]">
                 {filteredDiscovered.map((url) => {
                   const checked = selectedSet.has(url);
                   return (
                     <label
                       key={url}
-                      className="flex items-center gap-2.5 px-3 py-2 text-xs hover:bg-[#FAF7F4] cursor-pointer"
+                      className="flex items-center gap-2.5 px-3 py-2 text-xs hover:bg-[#F3EDE2]/65 cursor-pointer"
                     >
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleUrl(url)}
-                        className="h-3.5 w-3.5 shrink-0 accent-[#5C1025] cursor-pointer"
+                        className="h-3.5 w-3.5 shrink-0 accent-[#521B29] cursor-pointer"
                       />
                       <span className="truncate font-mono text-[11.5px] text-[#241016]">
                         {url}
@@ -950,7 +964,7 @@ export function BatchAuditView({
                   );
                 })}
                 {filteredDiscovered.length === 0 && (
-                  <div className="p-4 text-center text-xs text-[#82776F]">
+                  <div className="p-4 text-center text-xs text-[#785B63]">
                     No URLs match “{filterQuery}”.
                   </div>
                 )}
@@ -960,7 +974,7 @@ export function BatchAuditView({
 
           {/* Primary Launch Bar */}
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-            <label className="flex items-center gap-2 text-xs text-[#3A3430] cursor-pointer select-none">
+            <label className="flex items-center gap-2 text-xs text-[#4A2530] cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={allowJsRender}
@@ -969,7 +983,7 @@ export function BatchAuditView({
                   playTick(soundEnabled);
                   setAllowJsRender(e.target.checked);
                 }}
-                className="h-3.5 w-3.5 accent-[#5C1025] cursor-pointer"
+                className="h-3.5 w-3.5 accent-[#521B29] cursor-pointer"
               />
               <span>Grant permission to render JavaScript/React SPAs in headless browser</span>
             </label>
@@ -978,7 +992,7 @@ export function BatchAuditView({
                 <button
                   type="button"
                   onClick={handleStopBatch}
-                  className="flex items-center gap-1.5 rounded-lg border border-[#C81E3A]/40 bg-[#C81E3A]/10 px-4 py-2.5 text-xs font-semibold text-[#C81E3A] hover:bg-[#C81E3A]/15 cursor-pointer"
+                  className="flex items-center gap-1.5 rounded-lg border border-[#BE123C]/40 bg-[#FFF5F6] px-4 py-2.5 text-xs font-semibold text-[#BE123C] hover:bg-[#FEE2E2] cursor-pointer"
                 >
                   <Square className="h-3.5 w-3.5" />
                   <span>Stop Batch</span>
@@ -991,7 +1005,7 @@ export function BatchAuditView({
                     selectedSet.size === 0 &&
                     !(inputTab === 'urls' && parsedTextarea.urls.length > 0)
                   }
-                  className="rounded-lg bg-gradient-to-r from-[#B4340A] via-[#5C1025] to-[#8A1C3A] px-5 py-2.5 text-xs font-semibold text-[#FFFFFF] shadow-[0_10px_24px_-12px_rgba(92,16,37,0.55)] transition-all hover:brightness-105 disabled:opacity-50 cursor-pointer"
+                  className="rounded-lg bg-gradient-to-r from-[#340F19] via-[#521B29] to-[#762B3C] px-5 py-2.5 text-xs font-semibold text-[#FFF9F0] shadow-[0_14px_28px_-14px_rgba(82,27,41,0.55)] transition-all hover:brightness-110 disabled:opacity-50 cursor-pointer"
                 >
                   <Play className="h-3.5 w-3.5" />
                   <span>
@@ -1018,7 +1032,10 @@ export function BatchAuditView({
           className="space-y-5"
         >
           {/* Progress Bar */}
-          <div className="rounded-2xl surface-plate p-5 sm:p-6">
+          <div className="relative rounded-2xl surface-plate p-5 sm:p-6">
+            <span className="pointer-events-none absolute top-2.5 left-2.5 h-2.5 w-2.5 border-t border-l border-[#521B29]/25" />
+            <span className="pointer-events-none absolute right-2.5 bottom-2.5 h-2.5 w-2.5 border-r border-b border-[#521B29]/25" />
+
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -1026,13 +1043,13 @@ export function BatchAuditView({
                     {session.label}
                   </h2>
                   {isRunning && (
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#5C1025]">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[#521B29]">
                       <Loader2 className="h-3 w-3 animate-spin" />
                       Scanning {summary.scanning} active
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 text-xs text-[#5E4B50]">
+                <p className="mt-0.5 text-xs text-[#5A3F47]">
                   {summary.done} graded · {summary.errors} failed · {summary.queued + summary.scanning} remaining of {summary.total}
                 </p>
               </div>
@@ -1042,7 +1059,7 @@ export function BatchAuditView({
                   <button
                     type="button"
                     onClick={() => void handleGrantAndRenderIds(needsRenderingIds)}
-                    className="flex items-center gap-1.5 rounded-lg bg-[#5C1025] px-3 py-1.5 text-xs font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] cursor-pointer"
+                    className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#521B29] to-[#762B3C] px-3 py-1.5 text-xs font-semibold text-[#FFF9F0] hover:brightness-110 cursor-pointer"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     <span>Render {needsRenderingIds.length} SPA Page{needsRenderingIds.length === 1 ? '' : 's'}</span>
@@ -1052,7 +1069,7 @@ export function BatchAuditView({
                   <button
                     type="button"
                     onClick={() => void handleRetryIds(failedIds)}
-                    className="flex items-center gap-1.5 rounded-lg border border-[#5C1025]/40 bg-[#FBF2F4] px-3 py-1.5 text-xs font-semibold text-[#3B0A16] hover:bg-[#F7E6EA] cursor-pointer"
+                    className="flex items-center gap-1.5 rounded-lg border border-[#521B29]/35 bg-[#FAF1EE] px-3 py-1.5 text-xs font-semibold text-[#521B29] hover:bg-[#F3E2DF] cursor-pointer"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     <span>Retry {failedIds.length} Failed</span>
@@ -1062,7 +1079,7 @@ export function BatchAuditView({
                   type="button"
                   onClick={() => void handleCopySummary()}
                   disabled={summary.done === 0}
-                  className="flex items-center gap-1.5 rounded-lg border border-[#DECFC2] bg-[#FAF7F4] px-3 py-1.5 text-xs font-medium text-[#3A3430] hover:border-[#5C1025] hover:text-[#3B0A16] disabled:opacity-50 cursor-pointer"
+                  className="flex items-center gap-1.5 rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] px-3 py-1.5 text-xs font-medium text-[#4A2530] hover:border-[#521B29] hover:text-[#521B29] disabled:opacity-50 cursor-pointer"
                 >
                   <Copy className="h-3.5 w-3.5" />
                   <span>Copy Summary</span>
@@ -1070,7 +1087,7 @@ export function BatchAuditView({
                 <button
                   type="button"
                   onClick={handleExportCsv}
-                  className="flex items-center gap-1.5 rounded-lg border border-[#DECFC2] bg-[#FAF7F4] px-3 py-1.5 text-xs font-medium text-[#3A3430] hover:border-[#5C1025] hover:text-[#3B0A16] cursor-pointer"
+                  className="flex items-center gap-1.5 rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] px-3 py-1.5 text-xs font-medium text-[#4A2530] hover:border-[#521B29] hover:text-[#521B29] cursor-pointer"
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5" />
                   <span>CSV</span>
@@ -1078,7 +1095,7 @@ export function BatchAuditView({
                 <button
                   type="button"
                   onClick={handleExportJson}
-                  className="flex items-center gap-1.5 rounded-lg border border-[#DECFC2] bg-[#FAF7F4] px-3 py-1.5 text-xs font-medium text-[#3A3430] hover:border-[#5C1025] hover:text-[#3B0A16] cursor-pointer"
+                  className="flex items-center gap-1.5 rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] px-3 py-1.5 text-xs font-medium text-[#4A2530] hover:border-[#521B29] hover:text-[#521B29] cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>JSON</span>
@@ -1088,20 +1105,20 @@ export function BatchAuditView({
                   onClick={handleClearBatch}
                   aria-label="Clear batch session"
                   title="Clear batch session"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#DECFC2] bg-[#FAF7F4] text-[#82776F] hover:border-[#C81E3A]/40 hover:text-[#C81E3A] cursor-pointer"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] text-[#785B63] hover:border-[#BE123C]/40 hover:text-[#BE123C] cursor-pointer"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
 
-            <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-[#EFE6DD]">
+            <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-[#EAE1D3]">
               <motion.div
                 initial={false}
                 animate={{ scaleX: Math.max(0.02, Math.min(1, progressRatio)) }}
                 transition={{ duration: 0.28, ease: 'easeOut' }}
                 style={{ transformOrigin: '0% 50%' }}
-                className="h-full w-full rounded-full bg-gradient-to-r from-[#8A1C3A] via-[#5C1025] to-[#B45309] will-change-transform transform-gpu"
+                className="h-full w-full rounded-full bg-gradient-to-r from-[#340F19] via-[#521B29] to-[#762B3C] will-change-transform transform-gpu"
               />
             </div>
 
@@ -1117,11 +1134,16 @@ export function BatchAuditView({
                 />
                 <div className="min-w-0 space-y-1 text-xs">
                   <div className="font-semibold text-[#241016]">
-                    Originality: {summary.done > 0 ? `${summary.avgOriginalityScore}%` : '—'}
+                    Style Score:{' '}
+                    {summary.done > 0
+                      ? summary.avgOriginalityScore === null
+                        ? 'N/A'
+                        : `${summary.avgOriginalityScore}%`
+                      : '—'}
                   </div>
                   <div className="text-[#059669]">{summary.strongPages} strong (78+)</div>
-                  <div className="text-[#3B0A16]">{summary.needsWorkPages} needs work</div>
-                  <div className="text-[#C81E3A]">{summary.criticalPages} critical (&lt;58)</div>
+                  <div className="text-[#521B29]">{summary.needsWorkPages} needs work</div>
+                  <div className="text-[#BE123C]">{summary.criticalPages} critical (&lt;58)</div>
                 </div>
               </div>
 
@@ -1134,30 +1156,30 @@ export function BatchAuditView({
                       key={p.id}
                       className={`rounded-xl border p-3.5 transition-colors ${
                         isWeakest
-                          ? 'border-[#BE123C]/35 bg-[#FBF2F4]'
-                          : 'border-[#E2D3C8] bg-[#FAF7F4]'
+                          ? 'border-[#BE123C]/35 bg-[#FAF1EE]'
+                          : 'border-[#DDD0C2] bg-[#FFF9F0]'
                       }`}
                     >
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-[11px] font-medium text-[#5E4B50]">{p.short}</span>
+                        <span className="text-[11px] font-medium text-[#5A3F47]">{p.short}</span>
                         <span
                           className={`font-mono text-base font-semibold tabular-nums ${
-                            summary.done > 0 ? toneTextClass(score) : 'text-[#82776F]'
+                            summary.done > 0 ? toneTextClass(score) : 'text-[#785B63]'
                           }`}
                         >
-                          {summary.done > 0 ? score : '—'}
+                          {summary.done > 0 ? (score === null ? 'N/A' : score) : '—'}
                         </span>
                       </div>
-                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#E5D8CE]">
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#EAE1D3]">
                         <motion.div
                           initial={false}
-                          animate={{ scaleX: summary.done > 0 ? score / 100 : 0 }}
+                          animate={{ scaleX: summary.done > 0 && score !== null ? score / 100 : 0 }}
                           transition={SPRING_CRISP}
                           style={{ transformOrigin: '0% 50%' }}
                           className={`h-full w-full rounded-full transform-gpu ${toneBarClass(score)}`}
                         />
                       </div>
-                      <div className="mt-1.5 truncate text-[10.5px] text-[#82776F]">
+                      <div className="mt-1.5 truncate text-[10.5px] text-[#785B63]">
                         {isWeakest ? 'Weakest pillar' : p.label}
                       </div>
                     </div>
@@ -1169,12 +1191,12 @@ export function BatchAuditView({
 
           {/* Per-Page Results Table */}
           <div className="overflow-hidden rounded-2xl surface-plate">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DDD0C2] bg-[#EAE1D3]/80 px-5 py-3.5">
               <div className="text-xs font-semibold text-[#241016]">
                 Page-by-Page Breakdown
               </div>
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="text-[#7A6369] mr-1">Sort:</span>
+                <span className="text-[#785B63] mr-1">Sort:</span>
                 {(
                   [
                     { id: 'order', label: 'Order' },
@@ -1190,8 +1212,8 @@ export function BatchAuditView({
                     onClick={() => setSortMode(opt.id)}
                     className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
                       sortMode === opt.id
-                        ? 'bg-[#5C1025] text-[#FAF7F4] shadow-xs'
-                        : 'bg-[#FFFFFF]/80 text-[#5E4B50] hover:bg-[#FFFFFF] hover:text-[#241016]'
+                        ? 'bg-gradient-to-r from-[#521B29] to-[#762B3C] text-[#FFF9F0] shadow-xs'
+                        : 'bg-[#FFF9F0] text-[#5A3F47] hover:text-[#241016]'
                     }`}
                   >
                     {opt.label}
@@ -1203,7 +1225,7 @@ export function BatchAuditView({
             <div className="overflow-x-auto">
               <table className="w-full min-w-[780px] border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-[#E2D4C9] bg-[#FAF7F4] text-xs font-medium text-[#5E4B50]">
+                  <tr className="border-b border-[#DDD0C2] bg-[#F3EDE2]/65 text-xs font-medium text-[#5A3F47]">
                     <th className="px-4 py-2.5">Status</th>
                     <th className="px-4 py-2.5">Page</th>
                     <th className="px-3 py-2.5 text-right">Overall</th>
@@ -1212,27 +1234,27 @@ export function BatchAuditView({
                     <th className="px-2 py-2.5 text-right">AE</th>
                     <th className="px-2 py-2.5 text-right">PF</th>
                     <th className="px-2 py-2.5 text-right">A11Y</th>
-                    <th className="px-3 py-2.5 text-right">Orig.</th>
+                    <th className="px-3 py-2.5 text-right">Style</th>
                     <th className="px-4 py-2.5 text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#EFE6DD]">
+                <tbody className="divide-y divide-[#EAE1D3]">
                   {sortedItems.map((item) => {
                     const audit = item.audit;
                     return (
                       <tr
                         key={item.id}
-                        className="transition-colors hover:bg-[#FAF7F4]/70"
+                        className="transition-colors hover:bg-[#F3EDE2]/65"
                       >
                         <td className="px-4 py-3 whitespace-nowrap">
                           {item.status === 'queued' && (
-                            <span className="inline-flex items-center gap-1.5 text-[#82776F]">
+                            <span className="inline-flex items-center gap-1.5 text-[#785B63]">
                               <Clock className="h-3.5 w-3.5" />
                               Queued
                             </span>
                           )}
                           {item.status === 'scanning' && (
-                            <span className="inline-flex items-center gap-1.5 font-medium text-[#5C1025]">
+                            <span className="inline-flex items-center gap-1.5 font-medium text-[#521B29]">
                               <ApertureMark size={16} spinning />
                               Grading
                             </span>
@@ -1244,19 +1266,19 @@ export function BatchAuditView({
                             </span>
                           )}
                           {item.status === 'needs-rendering' && (
-                            <span className="inline-flex items-center gap-1.5 font-medium text-[#9A5A13]">
+                            <span className="inline-flex items-center gap-1.5 font-medium text-[#B45309]">
                               <AlertCircle className="h-3.5 w-3.5" />
                               Needs Ext.
                             </span>
                           )}
                           {item.status === 'error' && (
-                            <span className="inline-flex items-center gap-1.5 font-medium text-[#C81E3A]">
+                            <span className="inline-flex items-center gap-1.5 font-medium text-[#BE123C]">
                               <AlertCircle className="h-3.5 w-3.5" />
                               Error
                             </span>
                           )}
                           {item.status === 'cancelled' && (
-                            <span className="inline-flex items-center gap-1.5 text-[#82776F]">
+                            <span className="inline-flex items-center gap-1.5 text-[#785B63]">
                               <XCircle className="h-3.5 w-3.5" />
                               Stopped
                             </span>
@@ -1267,11 +1289,11 @@ export function BatchAuditView({
                           <div className="truncate font-semibold text-[#241016]">
                             {audit?.title || formatShortPath(item.url)}
                           </div>
-                          <div className="truncate font-mono text-[11px] text-[#82776F]">
+                          <div className="truncate font-mono text-[11px] text-[#785B63]">
                             {item.url}
                           </div>
                           {item.error && (
-                            <div className="mt-1 text-[11px] leading-snug text-[#C81E3A]">
+                            <div className="mt-1 text-[11px] leading-snug text-[#BE123C]">
                               {item.error}
                             </div>
                           )}
@@ -1280,10 +1302,12 @@ export function BatchAuditView({
                         <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                           {audit ? (
                             <span className={`font-semibold ${toneTextClass(audit.overallScore)}`}>
-                              {audit.overallScore} ({audit.overallGrade})
+                              {audit.overallScore === null
+                                ? 'N/A'
+                                : `${audit.overallScore} (${audit.overallGrade})`}
                             </span>
                           ) : (
-                            <span className="text-[#9A8E85]">—</span>
+                            <span className="text-[#9D858D]">—</span>
                           )}
                         </td>
 
@@ -1291,9 +1315,9 @@ export function BatchAuditView({
                           (pid) => (
                             <td
                               key={pid}
-                              className="px-2 py-3 text-right font-mono text-[11.5px] tabular-nums text-[#3A3430]"
+                              className="px-2 py-3 text-right font-mono text-[11.5px] tabular-nums text-[#4A2530]"
                             >
-                              {audit ? audit.pillars[pid].score : '—'}
+                              {audit ? (audit.pillars[pid].score ?? 'N/A') : '—'}
                             </td>
                           ),
                         )}
@@ -1301,10 +1325,12 @@ export function BatchAuditView({
                         <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                           {audit ? (
                             <span className={toneTextClass(audit.originality.originalityScore)}>
-                              {audit.originality.originalityScore}%
+                              {audit.originality.originalityScore === null
+                                ? 'N/A'
+                                : `${audit.originality.originalityScore}%`}
                             </span>
                           ) : (
-                            <span className="text-[#9A8E85]">—</span>
+                            <span className="text-[#9D858D]">—</span>
                           )}
                         </td>
 
@@ -1313,7 +1339,7 @@ export function BatchAuditView({
                             <button
                               type="button"
                               onClick={() => onInspectAudit(audit)}
-                              className="inline-flex items-center gap-1 rounded-md border border-[#DECFC2] bg-[#FAF7F4] px-2.5 py-1 text-[11px] font-semibold text-[#241016] hover:border-[#5C1025] hover:text-[#3B0A16] cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-md border border-[#DDD0C2] bg-[#FFF9F0] px-2.5 py-1 text-[11px] font-semibold text-[#241016] hover:border-[#521B29] hover:text-[#521B29] cursor-pointer"
                             >
                               <span>Inspect</span>
                               <ArrowUpRight className="h-3 w-3" />
@@ -1322,7 +1348,7 @@ export function BatchAuditView({
                             <button
                               type="button"
                               onClick={() => void handleGrantAndRenderIds([item.id])}
-                              className="inline-flex items-center gap-1 rounded-md bg-[#5C1025] px-2.5 py-1 text-[11px] font-semibold text-[#FFFFFF] hover:bg-[#3B0A16] cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-[#521B29] to-[#762B3C] px-2.5 py-1 text-[11px] font-semibold text-[#FFF9F0] hover:brightness-110 cursor-pointer"
                             >
                               <RotateCcw className="h-3 w-3" />
                               <span>Grant &amp; Render</span>
@@ -1331,13 +1357,13 @@ export function BatchAuditView({
                             <button
                               type="button"
                               onClick={() => void handleRetryIds([item.id])}
-                              className="inline-flex items-center gap-1 rounded-md border border-[#5C1025]/40 bg-[#FBF2F4] px-2.5 py-1 text-[11px] font-semibold text-[#3B0A16] hover:bg-[#F7E6EA] cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-md border border-[#521B29]/35 bg-[#FAF1EE] px-2.5 py-1 text-[11px] font-semibold text-[#521B29] hover:bg-[#F3E2DF] cursor-pointer"
                             >
                               <RotateCcw className="h-3 w-3" />
                               <span>Retry</span>
                             </button>
                           ) : (
-                            <span className="text-[#9A8E85]">—</span>
+                            <span className="text-[#9D858D]">—</span>
                           )}
                         </td>
                       </tr>

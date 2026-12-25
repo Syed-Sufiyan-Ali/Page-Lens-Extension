@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import type { Browser, HTTPRequest } from 'puppeteer-core';
 import type { RenderedStyleMetrics } from '../src/types/audit.ts';
+import { SCORING_VERSION } from '../src/types/audit.ts';
 import { sanitizeRenderedMetrics } from './auditPipeline.ts';
 import { badGateway, unprocessableEntity } from './errors.ts';
 import { redactSensitiveHtml, redactSensitiveText, redactUrlSecrets } from './redact.ts';
 import { assertSafeExternalUrl } from './security.ts';
+import { evaluateTapTargets, TAP_TARGET_MIN_CSS_PX } from './tapTargets.ts';
 
 export interface BrowserRenderResult {
   html: string;
@@ -59,7 +61,7 @@ async function resolveChromiumExecutablePath(
   return cachedExecPathPromise;
 }
 
-async function launchSecureBrowser(): Promise<{ browser: Browser; remote: boolean }> {
+export async function launchSecureBrowser(): Promise<{ browser: Browser; remote: boolean }> {
   const puppeteerMod = await import('puppeteer-core');
   const puppeteer = puppeteerMod.default ?? puppeteerMod;
 
@@ -277,12 +279,27 @@ export async function renderPageWithBrowser(
         const bodyText = (document.body && document.body.innerText ? document.body.innerText : '').trim();
         const wordCount = bodyText ? bodyText.split(/\\s+/).filter(Boolean).length : 0;
 
+        const meaningfulElementCount = (() => {
+          const imgs = document.querySelectorAll('img').length;
+          const links = document.querySelectorAll('a').length;
+          const btns = document.querySelectorAll('button').length;
+          let roleBtns = 0;
+          document.querySelectorAll('[role="button"]').forEach((el) => {
+            const tag = el.tagName ? el.tagName.toLowerCase() : '';
+            if (tag !== 'button' && tag !== 'a') roleBtns += 1;
+          });
+          let fields = 0;
+          document.querySelectorAll('input, select, textarea').forEach((el) => {
+            const t = (el.getAttribute('type') || '').toLowerCase();
+            if (t !== 'hidden') fields += 1;
+          });
+          return imgs + links + btns + roleBtns + fields;
+        })();
+
         const fonts = new Set();
         const fontSizes = new Set();
         const palette = new Set();
         const spacings = new Set();
-        let smallTapTargets = 0;
-        let totalTapTargets = 0;
         let lowContrastNodes = 0;
         let minContrast = 21;
 
@@ -310,12 +327,36 @@ export async function renderPageWithBrowser(
           }
         }
 
-        document.querySelectorAll('a, button, [role="button"], input, select').forEach((el, idx) => {
+        const isInlineInText = (el) => {
+          const tag = el.tagName ? el.tagName.toLowerCase() : '';
+          const role = (el.getAttribute('role') || '').toLowerCase();
+          if (tag !== 'a' && role !== 'link') return false;
+          const cs = getComputedStyle(el);
+          if (cs.display !== 'inline') return false;
+          const block = el.closest('p, li, dd, dt, td, th, blockquote, figcaption, article, section, div');
+          if (!block) return false;
+          const cloneBlock = block.cloneNode(true);
+          cloneBlock.querySelectorAll('a, button, nav, [role="button"]').forEach((n) => n.remove());
+          const surroundingText = (cloneBlock.textContent || '').replace(/\\s+/g, ' ').trim();
+          return /[a-zA-Z0-9]{2,}/.test(surroundingText);
+        };
+
+        const rawTapTargetBoxes = [];
+        document.querySelectorAll('a, button, [role="button"], input, select, textarea').forEach((el, idx) => {
           if (idx > 140) return;
+          const tag = el.tagName ? el.tagName.toLowerCase() : '';
+          if (tag === 'input' && (el.getAttribute('type') || '').toLowerCase() === 'hidden') return;
           const rect = el.getBoundingClientRect();
-          if (rect.width === 0 || rect.height === 0) return;
-          totalTapTargets += 1;
-          if (rect.width < 44 && rect.height < 44) smallTapTargets += 1;
+          if (rect.width <= 0 || rect.height <= 0) return;
+          rawTapTargetBoxes.push({
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+            isInlineInText: isInlineInText(el),
+          });
         });
 
         document.querySelectorAll('h1,h2,h3,p,a,button,li,span').forEach((el, idx) => {
@@ -383,6 +424,8 @@ export async function renderPageWithBrowser(
           title: document.title || '',
           html,
           wordCount,
+          meaningfulElementCount,
+          rawTapTargetBoxes,
           renderedMetricsRaw: {
             fontFamilies: Array.from(fonts).slice(0, 12),
             fontSizesPx: Array.from(fontSizes).sort((a, b) => a - b).slice(0, 20),
@@ -391,8 +434,6 @@ export async function renderPageWithBrowser(
             paletteSample: Array.from(palette).slice(0, 12),
             spacingValuesPx: spacingArr,
             spacingOnGridRatio: spacingArr.length ? Number((onGrid / spacingArr.length).toFixed(2)) : 1,
-            smallTapTargets,
-            totalTapTargets,
             lowContrastNodes,
             minContrastRatio: Number(minContrast.toFixed(2)),
             viewportWidth: window.innerWidth,
@@ -405,6 +446,16 @@ export async function renderPageWithBrowser(
         title: string;
         html: string;
         wordCount: number;
+        meaningfulElementCount: number;
+        rawTapTargetBoxes: Array<{
+          left: number;
+          top: number;
+          right: number;
+          bottom: number;
+          width: number;
+          height: number;
+          isInlineInText?: boolean;
+        }>;
         renderedMetricsRaw: Record<string, unknown>;
       };
 
@@ -425,15 +476,31 @@ export async function renderPageWithBrowser(
       const finalUrl = redactUrlSecrets(page.url() || safeTarget.url.toString());
       const cleanHtml = redactSensitiveHtml(domCapture.html);
       const cleanTitle = redactSensitiveText(domCapture.title || finalUrl).slice(0, 140);
+      const tapEval = evaluateTapTargets(
+        Array.isArray(domCapture.rawTapTargetBoxes) ? domCapture.rawTapTargetBoxes : [],
+        TAP_TARGET_MIN_CSS_PX,
+      );
       const renderedMetrics = sanitizeRenderedMetrics({
         ...domCapture.renderedMetricsRaw,
+        smallTapTargets: tapEval.smallTapTargets,
+        totalTapTargets: tapEval.totalTapTargets,
+        exemptInlineTapTargets: tapEval.exemptInlineTapTargets,
+        exemptSpacingTapTargets: tapEval.exemptSpacingTapTargets,
+        tapTargetThresholdPx: TAP_TARGET_MIN_CSS_PX,
         ...(screenshotDataUrl ? { screenshotDataUrl } : {}),
       });
 
-      if (!renderedMetrics || domCapture.wordCount < 5) {
+      if (!renderedMetrics || (domCapture.wordCount < 30 && domCapture.meaningfulElementCount < 3)) {
         throw unprocessableEntity(
-          'Even after executing JavaScript in a headless browser, the page rendered almost no readable content. Try pasting the HTML snapshot directly.',
-          'RENDER_EMPTY_CONTENT',
+          `Even after executing JavaScript, this page had insufficient content to score (${domCapture.wordCount} visible word(s) and ${domCapture.meaningfulElementCount} interactive/media element(s); at least 30 visible words or 3 meaningful elements are required).`,
+          'INSUFFICIENT_CONTENT',
+          {
+            status: 'insufficient-content',
+            url: finalUrl,
+            wordCount: domCapture.wordCount,
+            meaningfulElementCount: domCapture.meaningfulElementCount,
+            scoringVersion: SCORING_VERSION,
+          },
         );
       }
 

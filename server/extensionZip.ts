@@ -43,11 +43,11 @@ export async function buildExtensionZipBuffer(
   // Phase 5: Replace broad "<all_urls>" host_permissions with optional_host_permissions.
   const manifest = {
     manifest_version: 3,
-    name: 'PageLens: Website Speed, SEO & AI Originality Checker',
+    name: 'PageLens: Website Speed, SEO & Writing Style Checker',
     short_name: 'PageLens',
     version: '2.2.0',
     description:
-      'Page Insights & Website Analytics: speed, SEO, Google listing, accessibility, safety and a real Google speed test. Easy English.',
+      'Page Insights & Website Analytics: speed, SEO, Google listing, accessibility, safety and writing style signals. Easy English.',
     permissions: ['activeTab', 'scripting', 'storage', 'sidePanel'],
     optional_host_permissions: ['http://*/*', 'https://*/*'],
     action: {
@@ -217,15 +217,95 @@ function collectRenderedMetrics() {
     }
   }
 
-  const interactive = Array.from(document.querySelectorAll('a, button, [role="button"], input[type="submit"], input[type="button"]')).slice(0, 120);
-  let totalTapTargets = 0;
-  let smallTapTargets = 0;
+  function isInlineInText(el) {
+    if (el.tagName.toLowerCase() !== 'a') return false;
+    const style = getComputedStyle(el);
+    if (style.display !== 'inline' && !style.display.startsWith('inline')) return false;
+    const parent = el.closest('p, li, td, th, dd, dt, blockquote, figcaption, article, main');
+    if (!parent) return false;
+    const tag = parent.tagName.toLowerCase();
+    if (tag === 'nav' || el.closest('nav, header, footer, [role="navigation"], [role="menubar"], [role="toolbar"]')) {
+      return false;
+    }
+    const parentText = (parent.innerText || parent.textContent || '').replace(/\\s+/g, ' ').trim();
+    const linkText = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
+    return parentText.length > linkText.length + 12 && parentText.split(/\\s+/).length >= 5;
+  }
+
+  function evaluateTapTargets24(rawTargets) {
+    const minSizePx = 24;
+    const radius = minSizePx / 2;
+    let smallTapTargets = 0;
+    let exemptInlineTapTargets = 0;
+    let exemptSpacingTapTargets = 0;
+
+    function circleIntersectsRect(cx, cy, r, rect) {
+      const closestX = Math.max(rect.left, Math.min(cx, rect.right));
+      const closestY = Math.max(rect.top, Math.min(cy, rect.bottom));
+      const dx = cx - closestX;
+      const dy = cy - closestY;
+      return dx * dx + dy * dy < r * r - 1e-6;
+    }
+
+    function circlesIntersect(ax, ay, bx, by, d) {
+      const dx = ax - bx;
+      const dy = ay - by;
+      return dx * dx + dy * dy < d * d - 1e-6;
+    }
+
+    for (let i = 0; i < rawTargets.length; i++) {
+      const cur = rawTargets[i];
+      if (!cur.isUndersized) continue;
+      if (cur.isInlineInText) {
+        exemptInlineTapTargets++;
+        continue;
+      }
+      let hasClearance = true;
+      for (let j = 0; j < rawTargets.length; j++) {
+        if (i === j) continue;
+        const other = rawTargets[j];
+        if (circleIntersectsRect(cur.cx, cur.cy, radius, other)) {
+          hasClearance = false;
+          break;
+        }
+        if (other.isUndersized && !other.isInlineInText && circlesIntersect(cur.cx, cur.cy, other.cx, other.cy, minSizePx)) {
+          hasClearance = false;
+          break;
+        }
+      }
+      if (hasClearance) exemptSpacingTapTargets++;
+      else smallTapTargets++;
+    }
+    return {
+      totalTapTargets: rawTargets.length,
+      smallTapTargets,
+      exemptInlineTapTargets,
+      exemptSpacingTapTargets,
+      tapTargetThresholdPx: minSizePx,
+    };
+  }
+
+  const interactive = Array.from(document.querySelectorAll('a, button, [role="button"], input:not([type="hidden"]), select, textarea')).slice(0, 120);
+  const rawTapTargets = [];
   for (const el of interactive) {
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) continue;
     const rect = el.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) continue;
-    totalTapTargets++;
-    if (rect.width < 40 || rect.height < 40) smallTapTargets++;
+    rawTapTargets.push({
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+      width: rect.width,
+      height: rect.height,
+      cx: (rect.left + rect.right) / 2,
+      cy: (rect.top + rect.bottom) / 2,
+      isUndersized: rect.width < 24 || rect.height < 24,
+      isInlineInText: isInlineInText(el),
+    });
   }
+  const tapEval = evaluateTapTargets24(rawTapTargets);
 
   const onGrid = spacingValues.filter((v) => v % 4 === 0).length;
   const bodySize = Math.round(parseFloat(getComputedStyle(document.body).fontSize) || 16);
@@ -238,8 +318,11 @@ function collectRenderedMetrics() {
     paletteSample: Array.from(paletteSet).slice(0, 12),
     spacingValuesPx: spacingValues.slice(0, 32),
     spacingOnGridRatio: spacingValues.length ? Number((onGrid / spacingValues.length).toFixed(2)) : 1,
-    smallTapTargets,
-    totalTapTargets,
+    smallTapTargets: tapEval.smallTapTargets,
+    totalTapTargets: tapEval.totalTapTargets,
+    exemptInlineTapTargets: tapEval.exemptInlineTapTargets,
+    exemptSpacingTapTargets: tapEval.exemptSpacingTapTargets,
+    tapTargetThresholdPx: tapEval.tapTargetThresholdPx,
     lowContrastNodes,
     minContrastRatio: minContrastRatio === 21 ? undefined : minContrastRatio,
     viewportWidth: window.innerWidth,
@@ -591,7 +674,7 @@ textarea { min-height: 92px; resize: vertical; }
 
     <div class="tab-bar">
       <button class="tab-btn active" data-tab="grade" type="button">Grade Tab</button>
-      <button class="tab-btn" data-tab="originality" type="button">AI Check</button>
+      <button class="tab-btn" data-tab="originality" type="button">Writing Style</button>
       <button class="tab-btn" data-tab="history" type="button">History</button>
     </div>
 
@@ -618,8 +701,8 @@ textarea { min-height: 92px; resize: vertical; }
 
     <section id="tab-originality" class="hidden">
       <div class="card" style="display:flex;flex-direction:column;gap:8px;">
-        <textarea id="copy-input" placeholder="Paste text to check originality heuristics, MATTR-100 diversity, and optional web passage overlap."></textarea>
-        <button id="scan-copy-btn" class="primary-btn" type="button">Check Originality</button>
+        <textarea id="copy-input" placeholder="Paste text to inspect writing style signals (sentence variety, vocabulary variety, stock phrases, repeated phrases, and web overlap)."></textarea>
+        <button id="scan-copy-btn" class="primary-btn" type="button">Inspect Writing Style</button>
       </div>
       <div id="orig-results" style="margin-top:12px;display:flex;flex-direction:column;gap:10px;"></div>
     </section>
@@ -636,6 +719,7 @@ textarea { min-height: 92px; resize: vertical; }
 const ALLOWED_API_ORIGINS = new Set(${JSON.stringify(allowedOrigins)});
 
 function toneClass(score) {
+  if (typeof score !== 'number') return 'muted';
   if (score >= 78) return 'emerald';
   if (score >= 58) return 'amber';
   return 'crimson';
@@ -778,10 +862,20 @@ function renderAudit(data) {
   const root = document.getElementById('grade-results');
   root.textContent = '';
 
+  if (data.commentarySource === 'fallback') {
+    const notice = el('div', 'card');
+    notice.style.borderColor = '#D97706';
+    notice.style.background = '#FFFBEB';
+    notice.style.color = '#78350F';
+    notice.textContent = 'AI commentary was unavailable. This text was generated from rule-based checks. Scores are not affected.';
+    root.appendChild(notice);
+  }
+
   const hero = el('div', 'card');
   const row = el('div', 'overall-row');
-  row.appendChild(el('span', 'grade-big ' + toneClass(data.overallScore), data.overallGrade));
-  row.appendChild(el('span', 'mono ' + toneClass(data.overallScore), data.overallScore + ' / 100 · v' + (data.scoringVersion || '2.0.0')));
+  row.appendChild(el('span', 'grade-big ' + toneClass(data.overallScore), data.overallGrade || 'N/A'));
+  const scoreLabel = typeof data.overallScore === 'number' ? data.overallScore + ' / 100' : 'N/A';
+  row.appendChild(el('span', 'mono ' + toneClass(data.overallScore), scoreLabel + ' · v' + (data.scoringVersion || '2.1.0')));
   hero.appendChild(row);
   hero.appendChild(el('div', '', data.verdictTitle));
   hero.appendChild(el('div', 'muted', data.executiveSummary));
@@ -791,7 +885,7 @@ function renderAudit(data) {
   ['uiux', 'practicality', 'aesthetics', 'performance', 'accessibility'].forEach((id) => {
     const p = data.pillars[id];
     const d = el('div', 'dial');
-    d.appendChild(el('div', 'dial-val ' + toneClass(p.score), String(p.score)));
+    d.appendChild(el('div', 'dial-val ' + toneClass(p.score), typeof p.score === 'number' ? String(p.score) : 'N/A'));
     d.appendChild(el('div', 'dial-label', p.shortName));
     dials.appendChild(d);
   });
@@ -799,13 +893,14 @@ function renderAudit(data) {
 
   if (data.renderedMetrics) {
     const rm = data.renderedMetrics;
+    const tapThreshold = rm.tapTargetThresholdPx || 24;
     const styleCard = el('div', 'card');
     styleCard.appendChild(el('strong', '', 'Measured Styles'));
     styleCard.appendChild(el('div', 'muted',
       rm.fontFamilies.length + ' font(s) · ' +
       rm.paletteHexCount + ' palette tones · ' +
       rm.lowContrastNodes + ' low-contrast node(s) · ' +
-      rm.smallTapTargets + '/' + rm.totalTapTargets + ' small tap targets'));
+      rm.smallTapTargets + '/' + rm.totalTapTargets + ' tap targets under ' + tapThreshold + 'px (WCAG 2.2 AA 2.5.8 automated approximation, not a full compliance result)'));
     root.appendChild(styleCard);
   }
 
@@ -823,9 +918,11 @@ function renderAudit(data) {
 
   if (data.originality) {
     const origCard = el('div', 'card');
+    const origScoreLabel = typeof data.originality.originalityScore === 'number' ? data.originality.originalityScore + '/100' : 'N/A';
     origCard.appendChild(el('div', 'mono ' + toneClass(data.originality.originalityScore),
-      'Originality ' + data.originality.originalityScore + '% · ' + data.originality.verdict));
+      'Writing style ' + origScoreLabel + ' · ' + data.originality.verdict));
     origCard.appendChild(el('div', 'muted', data.originality.summary));
+    origCard.appendChild(el('div', 'finding muted', 'These describe writing style. They cannot tell who or what wrote the text.'));
     root.appendChild(origCard);
   }
 
@@ -833,7 +930,7 @@ function renderAudit(data) {
   winsCard.appendChild(el('strong', '', 'Top Fixes'));
   const winsList = Array.isArray(data.quickWins) ? data.quickWins.slice(0, 4) : [];
   if (winsList.length === 0) {
-    winsCard.appendChild(el('div', 'finding muted', 'All primary checks passed — keep monitoring performance and accessibility budgets.'));
+    winsCard.appendChild(el('div', 'finding muted', 'All applicable checks passed — keep monitoring performance and accessibility budgets.'));
   } else {
     winsList.forEach((win) => {
       winsCard.appendChild(el('div', 'finding muted', '• ' + win));
@@ -846,14 +943,26 @@ function renderOriginality(report) {
   const root = document.getElementById('orig-results');
   root.textContent = '';
 
+  if (report.commentarySource === 'fallback') {
+    const notice = el('div', 'card');
+    notice.style.borderColor = '#D97706';
+    notice.style.background = '#FFFBEB';
+    notice.style.color = '#78350F';
+    notice.textContent = 'AI commentary was unavailable. This text was generated from rule-based checks. Scores are not affected.';
+    root.appendChild(notice);
+  }
+
   const summary = el('div', 'card');
   const head = el('div', 'overall-row');
-  head.appendChild(el('span', 'grade-big ' + toneClass(report.originalityScore), report.originalityScore + '%'));
+  head.appendChild(el('span', 'grade-big ' + toneClass(report.originalityScore), typeof report.originalityScore === 'number' ? report.originalityScore + '/100' : 'N/A'));
   head.appendChild(el('span', 'mono ' + toneClass(report.originalityScore), report.verdict));
   summary.appendChild(head);
   summary.appendChild(el('div', 'muted', report.summary));
-  if (report.disclaimer) {
-    summary.appendChild(el('div', 'finding muted', report.disclaimer));
+  summary.appendChild(el('div', 'finding muted', 'These describe writing style. They cannot tell who or what wrote the text.'));
+  if (Array.isArray(report.signals) && report.signals.length > 0) {
+    report.signals.slice(0, 5).forEach((sig) => {
+      summary.appendChild(el('div', 'finding muted', sig.label + ': ' + sig.value + ' — ' + sig.interpretation));
+    });
   }
   root.appendChild(summary);
 
@@ -865,7 +974,8 @@ function renderOriginality(report) {
     sentenceList.forEach((s) => {
       const item = el('div', 'sentence');
       const flagCls = s.flag === 'original' ? 'emerald' : (s.flag === 'ai-pattern' ? 'crimson' : 'amber');
-      item.appendChild(el('div', 'mono ' + flagCls, s.flag.toUpperCase() + ' · ' + s.confidence + '%'));
+      const flagLabel = s.flag === 'ai-pattern' ? 'STOCK PHRASE' : s.flag.toUpperCase();
+      item.appendChild(el('div', 'mono ' + flagCls, flagLabel + ' · ' + s.confidence + '%'));
       item.appendChild(el('div', '', s.text));
       item.appendChild(el('div', 'muted', s.reason));
       if (s.rewrite && s.flag !== 'original') {
@@ -900,7 +1010,7 @@ async function renderHistory() {
         seen.add(item.id);
         merged.push({
           id: item.id,
-          type: item.type === 'full' ? 'Full Audit' : 'AI Check',
+          type: item.type === 'full' ? 'Full Audit' : 'Style Signals',
           title: item.title,
           score: item.type === 'full' ? item.overallScore : item.originality.originalityScore,
           createdAt: item.createdAt,
@@ -924,9 +1034,11 @@ async function renderHistory() {
     const card = el('div', 'card');
     const row = el('div', 'overall-row');
     row.appendChild(el('strong', '', item.title));
-    row.appendChild(el('span', 'mono ' + toneClass(item.score), item.score + (item.type === 'AI Check' ? '%' : '/100')));
+    const displayType = item.type === 'AI Check' ? 'Style Signals' : item.type;
+    const scoreTxt = typeof item.score === 'number' ? item.score + '/100' : 'N/A';
+    row.appendChild(el('span', 'mono ' + toneClass(item.score), scoreTxt));
     card.appendChild(row);
-    card.appendChild(el('div', 'muted', item.type + ' · ' + new Date(item.createdAt).toLocaleString()));
+    card.appendChild(el('div', 'muted', displayType + ' · ' + new Date(item.createdAt).toLocaleString()));
     root.appendChild(card);
   });
 }
@@ -1167,7 +1279,7 @@ document.getElementById('scan-copy-btn').addEventListener('click', async () => {
   const text = document.getElementById('copy-input').value.trim();
   showError('');
   if (text.length < 40) {
-    showError('Paste at least 40 characters of copy to analyze originality.');
+    showError('Paste at least 40 characters of copy to inspect writing style signals.');
     return;
   }
   btn.disabled = true;
@@ -1188,21 +1300,21 @@ document.getElementById('scan-copy-btn').addEventListener('click', async () => {
     renderOriginality(data);
     saveToHistory({
       id: data.id,
-      type: 'AI Check',
-      title: 'Originality Check',
+      type: 'Style Signals',
+      title: 'Writing Style Signals',
       score: data.originalityScore,
       createdAt: data.createdAt,
     });
   } catch (err) {
-    showError(err && err.message ? err.message : 'Originality check failed.');
+    showError(err && err.message ? err.message : 'Writing style check failed.');
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Check Originality';
+    btn.textContent = 'Inspect Writing Style';
   }
 });
 `;
 
-  const readme = `# PageLens: Website Speed, SEO & AI Originality Checker v2.2.0 (Manifest V3)
+  const readme = `# PageLens: Website Speed, SEO & Writing Style Checker v2.2.0 (Manifest V3)
 
 PageLens is a simple page insights and website analytics tool. Open any website, click the PageLens icon, and see in plain English how fast it loads, how much memory it uses, whether Google can list it, and what to fix first. No sign-in. No jargon.
 
@@ -1244,12 +1356,12 @@ Upload: \`PageLens-2.2.0.zip\` (or \`pagelens-webstore.zip\`)
 
 ### Name (53 of 75 letters)
 \`\`\`
-PageLens: Website Speed, SEO & AI Originality Checker
+PageLens: Website Speed, SEO & Writing Style Checker
 \`\`\`
 
 ### Summary (128 of 132 letters)
 \`\`\`
-Page Insights & Website Analytics: speed, SEO, Google listing, accessibility, safety and a real Google speed test. Easy English.
+Page Insights & Website Analytics: speed, SEO, Google listing, accessibility, safety and writing style signals. Easy English.
 \`\`\`
 
 ### Description
@@ -1267,7 +1379,7 @@ QUICK CHECK (runs in your own Chrome, nothing is sent anywhere)
 - Safety check: HTTPS and security headers
 - Image check: heavy, oversized or missing-text images
 - Outside scripts (trackers and ads) that slow the page
-- Phone check: viewport, tap targets and side-scroll
+- Phone check: viewport, 24px tap target approx., and side-scroll
 - Reading level of your text
 - Broken link check
 - "Fix these first" list, ranked by what helps most
@@ -1287,8 +1399,8 @@ RIVALS
 - Compare up to 4 rivals with your page: speed, size, SEO and more
 - Plain-English notes on what to fix first
 
-AI REVIEW and AI CHECK
-- Grade the page content and check text for originality
+PAGE REVIEW and WRITING STYLE SIGNALS
+- Grade the page content and inspect writing style signals and web overlap
 
 DOWNLOAD REPORT
 - One full report as a PDF or a web page, to share with your team or client
@@ -1300,7 +1412,7 @@ PRIVACY
 - Quick Check runs inside your browser. Nothing leaves your computer.
 - Google Test sends only the page address to Google (through the PageLens server).
 - Similar Sites and Rivals send only the page address, title and short description to find matches. Rival pages are read by the server, not by you.
-- AI Review and AI Check send content only when you press their button.
+- Page Review and Writing Style inspection send content only when you press their button.
 - No ads. No selling data. No account.
 
 Works on any public website. Google Test, Similar Sites and Rivals need a public address (not localhost).
@@ -1345,7 +1457,7 @@ Send the page address to the PageLens server for the Google speed test, Similar 
 Ask Google PageSpeed Insights directly for the speed test if the PageLens server is slow or down.
 
 ### Host permission: pagelens-sigma.vercel.app
-Used for AI Review and AI Check, only when the user presses their button.
+Used for Page Review and Writing Style inspection, only when the user presses their button.
 
 ### Optional host permissions (http and https)
 Asked for only when needed, so Chrome can read the page the user is checking. Not requested at install.
@@ -1360,7 +1472,7 @@ No, I am not using remote code. axe-core 4.14.1 (MPL-2.0, Deque Systems) is bund
 - All 3 Limited Use promises: Yes
 
 ### Privacy policy URL
-PageLens checks the page you choose. Quick Check runs in your browser and sends nothing. Google Test sends the page address to Google. Similar Sites and Rivals send the page address, title and short description to find matching sites, and the server reads rival pages. AI Review and AI Check send page content or text only when you press their button. Your last 60 results are saved on your computer only. We do not sell data, show ads or ask you to sign in.
+PageLens checks the page you choose. Quick Check runs in your browser and sends nothing. Google Test sends the page address to Google. Similar Sites and Rivals send the page address, title and short description to find matching sites, and the server reads rival pages. Page Review and Writing Style inspection send page content or text only when you press their button. Your last 60 results are saved on your computer only. We do not sell data, show ads or ask you to sign in.
 `;
 
   zip.file('manifest.json', JSON.stringify(manifest, null, 2));

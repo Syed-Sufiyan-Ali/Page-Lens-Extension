@@ -2,22 +2,22 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Fraunces", ui-serif, Georgia, serif;
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-canvas: #FBF7F2;
-  --color-canvas-soft: #F3ECE2;
-  --color-border-warm: #E5D8CE;
-  --color-border-strong: #CCB7AE;
-  --color-sunset: #5C1025;
-  --color-sunset-bright: #8A1C3A;
-  --color-sunset-deep: #3B0A16;
+  --color-canvas: #F3EDE2;
+  --color-canvas-soft: #FFF9F0;
+  --color-border-warm: #DDD0C2;
+  --color-border-strong: #C6B2A6;
+  --color-sunset: #521B29;
+  --color-sunset-bright: #762B3C;
+  --color-sunset-deep: #340F19;
   --color-amber-warm: #B45309;
-  --color-peach-soft: #FBF2F4;
+  --color-peach-soft: #FAF1EE;
   --color-ink: #241016;
-  --color-ink-muted: #5E4B50;
-  --color-ink-subtle: #7A6369;
+  --color-ink-muted: #5A3F47;
+  --color-ink-subtle: #785B63;
   --color-signal-emerald: #059669;
   --color-signal-amber: #B45309;
   --color-signal-crimson: #BE123C;
@@ -25,7 +25,7 @@
 
 @layer base {
   html {
-    background-color: #FBF7F2;
+    background-color: #F3EDE2;
     color: #241016;
     font-family: var(--font-sans);
     scroll-behavior: smooth;
@@ -36,17 +36,18 @@
 
   body {
     overflow-x: clip;
-    background-color: #FBF7F2;
+    background-color: #F3EDE2;
     background-image:
-      radial-gradient(ellipse 85% 55% at 15% -5%, rgba(92, 16, 37, 0.04), transparent 65%),
-      radial-gradient(ellipse 70% 50% at 90% 105%, rgba(180, 83, 9, 0.035), transparent 68%);
+      radial-gradient(ellipse 80% 50% at 12% -4%, rgba(118, 43, 60, 0.08), transparent 62%),
+      radial-gradient(ellipse 68% 48% at 88% 102%, rgba(82, 27, 41, 0.075), transparent 66%),
+      linear-gradient(180deg, rgba(255, 249, 240, 0.42) 0%, rgba(243, 237, 226, 0.92) 55%, #F3EDE2 100%);
     background-attachment: scroll;
   }
 
   h1, h2, h3, .font-display {
     font-family: var(--font-display);
     text-wrap: balance;
-    letter-spacing: -0.022em;
+    letter-spacing: -0.025em;
   }
 
   .tabular-nums {
@@ -54,79 +55,85 @@
   }
 
   *:focus-visible {
-    outline: 2px solid #5C1025;
+    outline: 2px solid #521B29;
     outline-offset: 2px;
   }
 }
 
-/* Quiet architectural scrollbars */
+/* Precision scrollbars */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #F3ECE2;
+  background: #EAE1D3;
 }
 ::-webkit-scrollbar-thumb {
-  background: #CCB7AE;
+  background: #C4B0A4;
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #A88E89;
+  background: #762B3C;
 }
 
-/* Subtle architectural dot grid & recessed optical well for workbench canvas */
+/* Technical HUD grid + subtle vector coordinates for workbench & hero bays */
 .workbench-grid {
-  background-color: #F6EFE6;
+  background-color: #EFE7DA;
   background-image:
-    radial-gradient(ellipse 90% 70% at 50% 0%, rgba(255, 255, 255, 0.45), transparent 70%),
-    radial-gradient(rgba(59, 10, 22, 0.085) 1px, transparent 1px);
-  background-size: 100% 100%, 20px 20px;
-  box-shadow: inset 0 2px 10px -4px rgba(36, 16, 22, 0.08);
+    linear-gradient(to right, rgba(82, 27, 41, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(82, 27, 41, 0.045) 1px, transparent 1px);
+  background-size: 40px 40px;
 }
 
-/* Dimensional surface layers preserving exact brand colors */
+/* Crisp Soft Cream elevated panel (#FFF9F0 base, zero backdrop-blur lag) */
 .surface-plate {
-  background-color: #FFFFFF;
-  border: 1px solid #E2D4C9;
+  background-color: #FFF9F0;
+  border: 1px solid rgba(82, 27, 41, 0.14);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 1px 2px rgba(36, 16, 22, 0.04),
-    0 16px 38px -24px rgba(59, 10, 22, 0.18);
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 10px 26px -18px rgba(82, 27, 41, 0.22);
 }
 
 .surface-plate-interactive {
-  background-color: #FFFFFF;
-  border: 1px solid #E2D4C9;
+  background-color: #FFF9F0;
+  border: 1px solid rgba(82, 27, 41, 0.15);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 1px 2px rgba(36, 16, 22, 0.04),
-    0 12px 30px -22px rgba(59, 10, 22, 0.15);
-  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 10px 24px -16px rgba(82, 27, 41, 0.2);
+  transition:
+    border-color 160ms ease,
+    box-shadow 180ms ease,
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .surface-plate-interactive:hover {
-  border-color: #C7B0A5;
+  border-color: rgba(118, 43, 60, 0.42);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 4px 12px -4px rgba(36, 16, 22, 0.07),
-    0 22px 44px -24px rgba(59, 10, 22, 0.22);
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 16px 34px -16px rgba(82, 27, 41, 0.26);
 }
 
+/* Recessed HUD telemetry well */
 .surface-recessed {
-  background-color: #F4ECE3;
-  border: 1px solid #E2D3C8;
-  box-shadow: inset 0 2px 6px -2px rgba(36, 16, 22, 0.055);
+  background-color: #EAE1D3;
+  border: 1px solid rgba(82, 27, 41, 0.14);
+  box-shadow: inset 0 1px 4px rgba(52, 15, 25, 0.06);
 }
 
+/* Deep Burgundy & Crimson command slab */
 .surface-burgundy {
-  background-image: linear-gradient(145deg, #4A0C1C 0%, #5C1025 46%, #2B0610 100%);
-  border: 1px solid #61182B;
+  background-image: linear-gradient(142deg, #3D121D 0%, #521B29 48%, #762B3C 100%);
+  border: 1px solid rgba(255, 249, 240, 0.18);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 24px 52px -26px rgba(43, 6, 16, 0.62);
+    inset 0 1px 0 rgba(255, 249, 240, 0.22),
+    0 18px 40px -18px rgba(52, 15, 25, 0.56);
+}
+
+/* Crisp top HUD bar (opaque frosted cream, zero scroll blur lag) */
+.hud-glass-bar {
+  background-color: #FAF4EA;
+  border-bottom: 1px solid rgba(82, 27, 41, 0.14);
+  box-shadow: 0 6px 20px -16px rgba(52, 15, 25, 0.2);
 }
 
 @media (prefers-reduced-motion: reduce) {

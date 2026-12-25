@@ -9,13 +9,15 @@ import {
   FileCode2,
   FileDown,
   Gauge,
+  MinusCircle,
   ShieldAlert,
 } from 'lucide-react';
 import React from 'react';
 import type { AuditRecord, PillarId } from '../types/audit';
 import { exportAuditAsPdf } from '../lib/pdfReport';
 import { exportAuditAsMarkdown, triggerFileDownload } from '../lib/storage';
-import { SPRING_CRISP, TiltCard, toneLabel, toneTextClass } from './LensMotion';
+import { MetricBar } from './DashboardCharts';
+import { SPRING_CRISP, TiltCard, toneHex, toneLabel, toneTextClass } from './LensMotion';
 
 const PILLAR_LIST: Array<{ id: PillarId; label: string }> = [
   { id: 'uiux', label: 'UI / UX' },
@@ -27,8 +29,8 @@ const PILLAR_LIST: Array<{ id: PillarId; label: string }> = [
 
 const SOURCE_LABELS: Record<'measured' | 'estimated' | 'mixed', { text: string; cls: string }> = {
   measured: { text: 'Measured', cls: 'text-[#059669]' },
-  mixed: { text: 'Measured + DOM', cls: 'text-[#9A5A13]' },
-  estimated: { text: 'Estimated fallback', cls: 'text-[#5C1025]' },
+  mixed: { text: 'Measured + DOM', cls: 'text-[#B45309]' },
+  estimated: { text: 'Estimated fallback', cls: 'text-[#521B29]' },
 };
 
 interface PillarInspectorProps {
@@ -68,12 +70,12 @@ export function PillarInspector({
 
   return (
     <section className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5D8CE] pb-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#DDD0C2] pb-4">
         <div>
           <h2 className="font-display text-2xl font-semibold text-[#241016]">
             Detailed Pillar Audit
           </h2>
-          <p className="mt-1 text-sm text-[#5E4B50]">
+          <p className="mt-1 text-sm text-[#5A3F47]">
             {audit.title}
             {audit.targetUrl ? ` · ${audit.targetUrl}` : ''} · Rubric v{audit.scoringVersion} ·{' '}
             {new Date(audit.createdAt).toLocaleString()}
@@ -84,7 +86,7 @@ export function PillarInspector({
           <button
             type="button"
             onClick={onOpenQuickFixesAiStudio}
-            className="flex items-center gap-1.5 rounded-lg bg-[#5C1025] px-3 py-2 text-xs font-semibold text-[#FFFFFF] transition-colors hover:bg-[#3B0A16] whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#521B29] to-[#762B3C] px-3.5 py-2 text-xs font-semibold text-[#FFF9F0] shadow-[0_12px_26px_-12px_rgba(82,27,41,0.55)] transition-all hover:brightness-110 whitespace-nowrap cursor-pointer"
           >
             <ExternalLink className="h-3.5 w-3.5" />
             <span>Quick Fixes in AI Studio</span>
@@ -92,7 +94,7 @@ export function PillarInspector({
           <button
             type="button"
             onClick={handleDownloadPdf}
-            className="flex items-center gap-1.5 rounded-lg bg-[#241016] px-3 py-2 text-xs font-medium text-[#FFFFFF] transition-colors hover:bg-[#4A1A26] whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1.5 rounded-lg bg-[#241016] px-3 py-2 text-xs font-medium text-[#FFF9F0] transition-colors hover:bg-[#521B29] whitespace-nowrap cursor-pointer"
           >
             <FileDown className="h-3.5 w-3.5" />
             <span>Export PDF</span>
@@ -100,7 +102,7 @@ export function PillarInspector({
           <button
             type="button"
             onClick={handleDownloadMd}
-            className="flex items-center gap-1.5 rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#4A1A26] transition-colors hover:border-[#241016] whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1.5 rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] px-3 py-2 text-xs font-medium text-[#4A2530] transition-colors hover:border-[#521B29] hover:text-[#241016] whitespace-nowrap cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
             <span>Export MD</span>
@@ -108,7 +110,7 @@ export function PillarInspector({
           <button
             type="button"
             onClick={handleDownloadJson}
-            className="flex items-center gap-1.5 rounded-lg border border-[#D6C2B8] bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#4A1A26] transition-colors hover:border-[#241016] whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1.5 rounded-lg border border-[#DDD0C2] bg-[#FFF9F0] px-3 py-2 text-xs font-medium text-[#4A2530] transition-colors hover:border-[#521B29] hover:text-[#241016] whitespace-nowrap cursor-pointer"
           >
             <FileCode2 className="h-3.5 w-3.5" />
             <span>Export JSON</span>
@@ -116,9 +118,21 @@ export function PillarInspector({
         </div>
       </div>
 
+      {audit.commentarySource === 'fallback' && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-xl border border-[#D97706]/35 bg-[#FEF3C7]/75 px-4 py-3 text-xs text-[#78350F]"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
+          <span>
+            AI commentary was unavailable. This text was generated from rule-based checks. Scores are not affected.
+          </span>
+        </div>
+      )}
+
       {/* Interactive 5-Pillar Selector Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {PILLAR_LIST.map((item) => {
+        {PILLAR_LIST.map((item, idx) => {
           const p = audit.pillars[item.id];
           const active = selectedPillar === item.id;
           return (
@@ -129,20 +143,23 @@ export function PillarInspector({
               className="p-4"
             >
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-xs font-medium text-[#5E4B50]">{item.label}</span>
-                <span className={`text-xs font-semibold ${toneTextClass(p.score)}`}>
+                <span className="text-xs font-medium text-[#5A3F47]">{item.label}</span>
+                <span className={`font-mono text-xs font-semibold ${toneTextClass(p.score)}`}>
                   {p.grade}
                 </span>
               </div>
               <div className="mt-2 flex items-baseline gap-1.5">
                 <span className="font-mono text-2xl font-semibold tabular-nums text-[#241016]">
-                  {p.score}
+                  {p.score === null ? 'N/A' : p.score}
                 </span>
-                <span className="font-mono text-xs text-[#7A6369]">/100</span>
+                {p.score !== null && <span className="font-mono text-xs text-[#785B63]">/100</span>}
               </div>
-              <div className="mt-1 flex items-center justify-between gap-1 text-[11px] text-[#7A6369]">
+              <div className="mt-2.5">
+                <MetricBar value={p.score} color={toneHex(p.score)} delay={idx * 0.04} />
+              </div>
+              <div className="mt-2 flex items-center justify-between gap-1 text-[11px] text-[#785B63]">
                 <span>{toneLabel(p.score)}</span>
-                <span className="capitalize">{p.source || 'est.'}</span>
+                <span className="capitalize font-mono text-[10px]">{p.source || 'est.'}</span>
               </div>
             </TiltCard>
           );
@@ -166,23 +183,26 @@ export function PillarInspector({
                 <h3 className="font-display text-lg font-semibold text-[#241016]">
                   {pillar.name}
                 </h3>
-                <span className={`text-xs font-medium ${sourceBadge.cls}`}>
+                <span className={`font-mono text-xs font-medium ${sourceBadge.cls}`}>
                   {sourceBadge.text}
                 </span>
               </div>
               <div className={`mt-1 font-mono text-sm font-semibold tabular-nums ${toneTextClass(pillar.score)}`}>
-                {pillar.score}/100 · Grade {pillar.grade}
+                {pillar.score === null ? 'N/A · Not applicable' : `${pillar.score}/100 · Grade ${pillar.grade}`}
               </div>
-              <p className="mt-2.5 text-sm leading-relaxed text-[#5E4B50]">{pillar.summary}</p>
+              <div className="mt-3">
+                <MetricBar value={pillar.score} color={toneHex(pillar.score)} />
+              </div>
+              <p className="mt-3 text-sm leading-relaxed text-[#5A3F47]">{pillar.summary}</p>
             </div>
 
             {pillar.calculationNote && (
               <div className="rounded-xl surface-recessed p-4">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-[#241016]">
-                  <Calculator className="h-3.5 w-3.5 text-[#5E4B50]" />
+                  <Calculator className="h-3.5 w-3.5 text-[#521B29]" />
                   <span>How this score was calculated</span>
                 </div>
-                <p className="mt-1.5 font-mono text-[11px] leading-relaxed text-[#5E4B50]">
+                <p className="mt-1.5 font-mono text-[11px] leading-relaxed text-[#5A3F47]">
                   {pillar.calculationNote}
                 </p>
               </div>
@@ -190,17 +210,17 @@ export function PillarInspector({
 
             {pillar.metrics.length > 0 && (
               <div className="overflow-hidden rounded-xl surface-plate">
-                <div className="border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+                <div className="border-b border-[#DDD0C2] bg-[#EAE1D3]/80 px-5 py-3 text-xs font-semibold text-[#5A3F47]">
                   Measured Signals
                 </div>
-                <dl className="divide-y divide-[#EFECE6]">
+                <dl className="divide-y divide-[#EAE1D3]">
                   {pillar.metrics.map((m) => (
-                    <div key={m.label} className="flex items-center justify-between gap-3 px-5 py-3 text-sm transition-colors hover:bg-[#FBF7F2]">
-                      <dt className="text-[#5E4B50]">{m.label}</dt>
+                    <div key={m.label} className="flex items-center justify-between gap-3 px-5 py-3 text-sm transition-colors hover:bg-[#F3EDE2]/65">
+                      <dt className="text-[#5A3F47]">{m.label}</dt>
                       <dd className="text-right font-mono font-medium tabular-nums text-[#241016]">
                         {m.value}
                         {m.hint && (
-                          <span className="block text-[11px] font-sans font-normal text-[#7A6369]">
+                          <span className="block text-[11px] font-sans font-normal text-[#785B63]">
                             {m.hint}
                           </span>
                         )}
@@ -214,8 +234,8 @@ export function PillarInspector({
             {/* Live PageSpeed Core Web Vitals card on Performance pillar */}
             {selectedPillar === 'performance' && audit.pageSpeed && (
               <div className="overflow-hidden rounded-xl surface-plate">
-                <div className="flex items-center gap-2 border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
-                  <Gauge className="h-3.5 w-3.5" />
+                <div className="flex items-center gap-2 border-b border-[#DDD0C2] bg-[#EAE1D3]/80 px-5 py-3 text-xs font-semibold text-[#5A3F47]">
+                  <Gauge className="h-3.5 w-3.5 text-[#521B29]" />
                   <span>
                     PageSpeed Insights ({audit.pageSpeed.source === 'pagespeed' ? 'Live' : 'Estimated Fallback'})
                   </span>
@@ -226,7 +246,7 @@ export function PillarInspector({
                       <div className="font-semibold text-[#241016]">
                         Mobile · Score {audit.pageSpeed.mobile.performanceScore}/100
                       </div>
-                      <div className="mt-1 font-mono text-[11px] text-[#5E4B50]">
+                      <div className="mt-1 font-mono text-[11px] text-[#5A3F47]">
                         LCP {(audit.pageSpeed.mobile.lcpMs / 1000).toFixed(2)}s · CLS{' '}
                         {audit.pageSpeed.mobile.cls.toFixed(3)} · {audit.pageSpeed.mobile.metricType}{' '}
                         {audit.pageSpeed.mobile.inpOrTbtMs}ms · FCP{' '}
@@ -235,11 +255,11 @@ export function PillarInspector({
                     </div>
                   )}
                   {audit.pageSpeed.desktop && (
-                    <div className="border-t border-[#EFECE6] pt-2.5">
+                    <div className="border-t border-[#EAE1D3] pt-2.5">
                       <div className="font-semibold text-[#241016]">
                         Desktop · Score {audit.pageSpeed.desktop.performanceScore}/100
                       </div>
-                      <div className="mt-1 font-mono text-[11px] text-[#5E4B50]">
+                      <div className="mt-1 font-mono text-[11px] text-[#5A3F47]">
                         LCP {(audit.pageSpeed.desktop.lcpMs / 1000).toFixed(2)}s · CLS{' '}
                         {audit.pageSpeed.desktop.cls.toFixed(3)} · {audit.pageSpeed.desktop.metricType}{' '}
                         {audit.pageSpeed.desktop.inpOrTbtMs}ms · FCP{' '}
@@ -248,7 +268,7 @@ export function PillarInspector({
                     </div>
                   )}
                   {audit.pageSpeed.note && (
-                    <p className="text-[11px] text-[#7A6369]">{audit.pageSpeed.note}</p>
+                    <p className="text-[11px] text-[#785B63]">{audit.pageSpeed.note}</p>
                   )}
                 </div>
               </div>
@@ -257,7 +277,7 @@ export function PillarInspector({
             {/* Extension viewport screenshot preview on Aesthetics */}
             {selectedPillar === 'aesthetics' && audit.renderedMetrics?.screenshotDataUrl && (
               <div className="overflow-hidden rounded-xl surface-plate">
-                <div className="border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+                <div className="border-b border-[#DDD0C2] bg-[#EAE1D3]/80 px-5 py-3 text-xs font-semibold text-[#5A3F47]">
                   Captured Viewport Screenshot
                 </div>
                 <img
@@ -273,28 +293,32 @@ export function PillarInspector({
           <div className="space-y-5 lg:col-span-8">
             {pillar.checks && pillar.checks.length > 0 && (
               <div className="overflow-hidden rounded-xl surface-plate">
-                <div className="flex items-center justify-between border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+                <div className="flex items-center justify-between border-b border-[#DDD0C2] bg-[#EAE1D3]/80 px-5 py-3 text-xs font-semibold text-[#5A3F47]">
                   <span>Deterministic Rubric Checks</span>
-                  <span className="font-mono tabular-nums">{pillar.checks.length} weighted checks</span>
+                  <span className="font-mono tabular-nums text-[#521B29]">{pillar.checks.length} weighted checks</span>
                 </div>
-                <ul className="divide-y divide-[#EFECE6]">
+                <ul className="divide-y divide-[#EAE1D3]">
                   {pillar.checks.map((check) => (
-                    <li key={check.id} className="flex items-start gap-3 px-5 py-3.5 text-sm transition-colors hover:bg-[#FBF7F2]">
-                      {check.passed ? (
+                    <li key={check.id} className="flex items-start gap-3 px-5 py-3.5 text-sm transition-colors hover:bg-[#F3EDE2]/65">
+                      {check.status === 'not-applicable' ? (
+                        <MinusCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#785B63]" />
+                      ) : check.passed ? (
                         <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
                       ) : check.status === 'warn' ? (
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#9A5A13]" />
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
                       ) : (
-                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B42318]" />
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#BE123C]" />
                       )}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
                           <span className="font-medium text-[#241016]">{check.label}</span>
-                          <span className="font-mono text-xs tabular-nums text-[#5E4B50]">
-                            {check.pointsEarned.toFixed(1)} / {check.weight} pts
+                          <span className="font-mono text-xs tabular-nums text-[#5A3F47]">
+                            {check.status === 'not-applicable'
+                              ? 'N/A (excluded)'
+                              : `${check.pointsEarned.toFixed(1)} / ${check.weight} pts`}
                           </span>
                         </div>
-                        <p className="mt-0.5 text-xs text-[#7A6369]">{check.evidence}</p>
+                        <p className="mt-0.5 text-xs text-[#785B63]">{check.evidence}</p>
                       </div>
                     </li>
                   ))}
@@ -307,31 +331,31 @@ export function PillarInspector({
               audit.axeViolations &&
               audit.axeViolations.length > 0 && (
                 <div className="overflow-hidden rounded-xl surface-plate">
-                  <div className="flex items-center justify-between border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+                  <div className="flex items-center justify-between border-b border-[#DDD0C2] bg-[#EAE1D3]/80 px-5 py-3 text-xs font-semibold text-[#5A3F47]">
                     <span className="flex items-center gap-1.5">
-                      <ShieldAlert className="h-3.5 w-3.5 text-[#B42318]" />
+                      <ShieldAlert className="h-3.5 w-3.5 text-[#BE123C]" />
                       <span>axe-core WCAG Violations</span>
                     </span>
-                    <span className="font-mono tabular-nums">
+                    <span className="font-mono tabular-nums text-[#BE123C]">
                       {audit.axeViolations.length} rule(s)
                     </span>
                   </div>
-                  <ul className="divide-y divide-[#EFECE6]">
+                  <ul className="divide-y divide-[#EAE1D3]">
                     {audit.axeViolations.map((v) => (
-                      <li key={v.id} className="space-y-1.5 px-5 py-4 text-xs transition-colors hover:bg-[#FBF7F2]">
+                      <li key={v.id} className="space-y-1.5 px-5 py-4 text-xs transition-colors hover:bg-[#F3EDE2]/65">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-semibold text-[#241016]">
                             {v.help}{' '}
-                            <span className="font-mono font-normal text-[#7A6369]">({v.id})</span>
+                            <span className="font-mono font-normal text-[#785B63]">({v.id})</span>
                           </span>
-                          <span className="font-mono uppercase text-[#B42318]">{v.impact}</span>
+                          <span className="font-mono uppercase text-[#BE123C]">{v.impact}</span>
                         </div>
-                        <div className="font-mono text-[11px] text-[#5E4B50]">
+                        <div className="font-mono text-[11px] text-[#5A3F47]">
                           WCAG: {v.wcagTags.join(', ')}
                           {v.selectors.length > 0 ? ` · Selector: ${v.selectors.slice(0, 2).join(', ')}` : ''}
                         </div>
-                        <p className="text-[#4A1A26]">
-                          <span className="font-semibold text-[#5C1025]">Fix: </span>
+                        <p className="text-[#4A2530]">
+                          <span className="font-semibold text-[#521B29]">Fix: </span>
                           {v.fix}
                         </p>
                       </li>
@@ -341,28 +365,31 @@ export function PillarInspector({
               )}
 
             <div className="overflow-hidden rounded-xl surface-plate">
-              <div className="flex items-center justify-between border-b border-[#E2D4C9] bg-[#F4ECE3] px-5 py-3 text-xs font-medium text-[#5E4B50]">
+              <div className="flex items-center justify-between border-b border-[#DDD0C2] bg-[#EAE1D3]/80 px-5 py-3 text-xs font-semibold text-[#5A3F47]">
                 <span>Findings & Recommended Fixes</span>
-                <span className="font-mono tabular-nums">{pillar.findings.length} notes</span>
+                <span className="font-mono tabular-nums text-[#521B29]">{pillar.findings.length} notes</span>
               </div>
-              <ul className="divide-y divide-[#EFECE6]">
+              <ul className="divide-y divide-[#EAE1D3]">
                 {pillar.findings.map((finding, idx) => (
                   <motion.li
                     key={finding.id}
                     initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: idx * 0.04 }}
-                    className="p-5 transition-colors hover:bg-[#FBF7F2]"
+                    className="p-5 transition-colors hover:bg-[#F3EDE2]/65"
                   >
                     <div className="flex items-start gap-3">
                       {finding.status === 'pass' && (
                         <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
                       )}
                       {finding.status === 'warn' && (
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#9A5A13]" />
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
                       )}
                       {finding.status === 'fail' && (
-                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B42318]" />
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#BE123C]" />
+                      )}
+                      {finding.status === 'not-applicable' && (
+                        <MinusCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#785B63]" />
                       )}
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -374,20 +401,24 @@ export function PillarInspector({
                               finding.status === 'pass'
                                 ? 'text-[#059669]'
                                 : finding.status === 'warn'
-                                ? 'text-[#9A5A13]'
-                                : 'text-[#B42318]'
+                                  ? 'text-[#B45309]'
+                                  : finding.status === 'not-applicable'
+                                    ? 'text-[#785B63]'
+                                    : 'text-[#BE123C]'
                             }`}
                           >
                             {finding.status === 'pass'
                               ? 'Passed'
                               : finding.status === 'warn'
-                              ? 'Needs polish'
-                              : 'Action required'}
+                                ? 'Needs polish'
+                                : finding.status === 'not-applicable'
+                                  ? 'Not applicable'
+                                  : 'Action required'}
                           </span>
                         </div>
-                        <p className="text-sm leading-relaxed text-[#5E4B50]">{finding.detail}</p>
-                        <p className="text-xs leading-relaxed text-[#4A1A26]">
-                          <span className="font-semibold text-[#5C1025]">Recommended fix: </span>
+                        <p className="text-sm leading-relaxed text-[#5A3F47]">{finding.detail}</p>
+                        <p className="text-xs leading-relaxed text-[#4A2530]">
+                          <span className="font-semibold text-[#521B29]">Recommended fix: </span>
                           {finding.fix}
                         </p>
                       </div>

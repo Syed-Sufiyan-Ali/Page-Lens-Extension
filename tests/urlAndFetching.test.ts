@@ -210,22 +210,26 @@ describe('HTML extraction & deterministic scoring accuracy', () => {
       });
       expect(headlineAudit.originality.sentences.length).toBeGreaterThan(0);
 
+      const longSample =
+        'This sample paragraph explains deterministic scoring cleanly when AI commentary is unavailable across audited web pages. Another clear sentence demonstrates natural editorial phrasing while keeping sentence length varied across practical engineering documentation and customer release notes.';
       const plag = await runPlagiarismAuditWithGemini({
-        text: 'This sample paragraph explains deterministic scoring cleanly when AI commentary is unavailable. Another clear sentence demonstrates natural editorial phrasing.',
+        text: longSample,
         stats: {
-          wordCount: 21,
-          avgSentenceLength: 10.5,
+          wordCount: 38,
+          avgSentenceLength: 19,
           burstinessRatio: 48,
           lexicalDiversity: 85,
           lexicalDiversityMethod: 'MATTR-100',
           clicheHits: [],
           repeatedPhrases: [],
           sentences: [
-            'This sample paragraph explains deterministic scoring cleanly when AI commentary is unavailable.',
+            'This sample paragraph explains deterministic scoring cleanly when AI commentary is unavailable across audited web pages.',
           ],
         },
       });
-      expect(plag.originalityScore).toBeGreaterThan(0);
+      expect(plag.commentarySource).toBe('fallback');
+      expect(plag.originalityScore).not.toBeNull();
+      expect(plag.originalityScore!).toBeGreaterThan(0);
       expect(plag.signals.length).toBeGreaterThan(0);
       expect(plag.sentences.length).toBeGreaterThan(0);
     } finally {

@@ -32,12 +32,55 @@ function sanitizeStoredItem(raw: unknown): StoredHistoryItem | null {
   if (typeof obj.id !== 'string' || !obj.originality) return null;
 
   if (obj.type === 'originality') {
-    const orig = obj.originality as OriginalityReport;
+    const rawOrig = obj.originality as Partial<OriginalityReport>;
+    const orig: OriginalityReport = {
+      id: typeof rawOrig.id === 'string' ? rawOrig.id : obj.id,
+      createdAt:
+        typeof rawOrig.createdAt === 'string'
+          ? rawOrig.createdAt
+          : typeof obj.createdAt === 'string'
+            ? obj.createdAt
+            : new Date().toISOString(),
+      sourceLabel: typeof rawOrig.sourceLabel === 'string' ? rawOrig.sourceLabel : 'Writing Style Check',
+      sourceUrl: typeof rawOrig.sourceUrl === 'string' ? rawOrig.sourceUrl : undefined,
+      wordCount: typeof rawOrig.wordCount === 'number' ? rawOrig.wordCount : 0,
+      originalityScore:
+        typeof rawOrig.originalityScore === 'number' || rawOrig.originalityScore === null
+          ? rawOrig.originalityScore
+          : null,
+      aiProbability: typeof rawOrig.aiProbability === 'number' ? rawOrig.aiProbability : undefined,
+      verdict: rawOrig.verdict || 'Mixed Style Signals',
+      burstinessScore: typeof rawOrig.burstinessScore === 'number' ? rawOrig.burstinessScore : 0,
+      lexicalDiversity: typeof rawOrig.lexicalDiversity === 'number' ? rawOrig.lexicalDiversity : 0,
+      lexicalDiversityMethod: 'MATTR-100',
+      repeatedPhraseCount:
+        typeof rawOrig.repeatedPhraseCount === 'number' ? rawOrig.repeatedPhraseCount : 0,
+      clicheHits: Array.isArray(rawOrig.clicheHits) ? rawOrig.clicheHits : [],
+      disclaimer:
+        typeof rawOrig.disclaimer === 'string'
+          ? rawOrig.disclaimer
+          : 'These describe writing style. They cannot tell who or what wrote the text.',
+      writingStyleNote:
+        typeof rawOrig.writingStyleNote === 'string'
+          ? rawOrig.writingStyleNote
+          : 'These describe writing style. They cannot tell who or what wrote the text.',
+      summary: typeof rawOrig.summary === 'string' ? rawOrig.summary : '',
+      sentences: Array.isArray(rawOrig.sentences) ? rawOrig.sentences : [],
+      signals: Array.isArray(rawOrig.signals) ? rawOrig.signals : [],
+      webMatches: Array.isArray(rawOrig.webMatches) ? rawOrig.webMatches : [],
+      searchProvider: rawOrig.searchProvider ?? 'none',
+      droppedUnverifiedSentences:
+        typeof rawOrig.droppedUnverifiedSentences === 'number'
+          ? rawOrig.droppedUnverifiedSentences
+          : 0,
+      rawTextPreview: typeof rawOrig.rawTextPreview === 'string' ? rawOrig.rawTextPreview : '',
+      commentarySource: rawOrig.commentarySource,
+    };
     return {
       id: obj.id,
       type: 'originality',
       scoringVersion:
-        typeof obj.scoringVersion === 'string' ? obj.scoringVersion : SCORING_VERSION,
+        typeof obj.scoringVersion === 'string' ? obj.scoringVersion : '2.0.0',
       createdAt:
         typeof obj.createdAt === 'string' ? obj.createdAt : new Date().toISOString(),
       targetUrl: typeof obj.targetUrl === 'string' ? obj.targetUrl : orig.sourceUrl,
@@ -55,10 +98,15 @@ function sanitizeStoredItem(raw: unknown): StoredHistoryItem | null {
     const p = full.pillars[pid];
     if (p) {
       if (!Array.isArray(p.checks)) p.checks = [];
+      if (!Array.isArray(p.findings)) p.findings = [];
       if (!p.calculationNote) p.calculationNote = 'Legacy audit loaded from browser storage.';
       if (!p.source) p.source = 'estimated';
     }
   }
+  if (!Array.isArray(full.quickWins)) full.quickWins = [];
+  if (!Array.isArray(full.originality.sentences)) full.originality.sentences = [];
+  if (!Array.isArray(full.originality.signals)) full.originality.signals = [];
+  if (!Array.isArray(full.originality.clicheHits)) full.originality.clicheHits = [];
   if (!full.scoringVersion) {
     full.scoringVersion = '1.0.0';
   }
@@ -291,19 +339,28 @@ export function clearBatchSession(): void {
 }
 
 export function exportAuditAsMarkdown(record: StoredHistoryItem): string {
+  const commentarySource =
+    record.type === 'full' ? record.commentarySource : record.originality.commentarySource;
   const lines: string[] = [
     `# PageLens Report — ${record.title}`,
     ``,
-    `- **Type**: ${record.type === 'full' ? 'Full Website Grade + AI Originality' : 'AI Originality Check Only'}`,
+    `- **Type**: ${record.type === 'full' ? 'Full Website Grade + Writing Style Signals' : 'Writing Style Signals Check Only'}`,
     `- **Scoring Version**: ${record.scoringVersion}`,
     record.targetUrl ? `- **URL**: ${record.targetUrl}` : '',
     `- **Date**: ${new Date(record.createdAt).toLocaleString()}`,
     ``,
   ].filter((l) => l !== '');
 
+  if (commentarySource === 'fallback') {
+    lines.push(
+      `> **Notice:** AI commentary was unavailable. This text was generated from rule-based checks. Scores are not affected.`,
+      ``,
+    );
+  }
+
   if (record.type === 'full') {
     lines.push(
-      `- **Overall Score**: ${record.overallScore}/100 (${record.overallGrade})`,
+      `- **Overall Score**: ${record.overallScore === null ? 'N/A' : `${record.overallScore}/100 (${record.overallGrade})`}`,
       `- **Verdict**: ${record.verdictTitle}`,
       ``,
       `> ${record.executiveSummary}`,
@@ -314,8 +371,9 @@ export function exportAuditAsMarkdown(record: StoredHistoryItem): string {
     (['uiux', 'practicality', 'aesthetics', 'performance', 'accessibility'] as const).forEach(
       (id) => {
         const p = record.pillars[id];
+        const scoreLabel = p.score === null ? 'N/A' : `${p.score}/100 (${p.grade})`;
         lines.push(
-          `### ${p.name} — ${p.score}/100 (${p.grade}) [${p.source}]`,
+          `### ${p.name} — ${scoreLabel} [${p.source}]`,
           '',
           p.summary,
           '',
@@ -324,8 +382,9 @@ export function exportAuditAsMarkdown(record: StoredHistoryItem): string {
         );
         if (p.checks?.length) {
           p.checks.forEach((c) => {
+            const pts = c.status === 'not-applicable' ? 'N/A' : `${c.pointsEarned}/${c.weight}`;
             lines.push(
-              `- **[${c.passed ? 'PASS' : c.status.toUpperCase()}] ${c.label}** (${c.pointsEarned}/${c.weight}): ${c.evidence}`,
+              `- **[${c.status === 'not-applicable' ? 'N/A' : c.passed ? 'PASS' : c.status.toUpperCase()}] ${c.label}** (${pts}): ${c.evidence}`,
             );
           });
           lines.push('');
@@ -363,16 +422,21 @@ export function exportAuditAsMarkdown(record: StoredHistoryItem): string {
     }
   }
 
+  const maxOverlapPct = record.originality.webMatches?.length
+    ? Math.max(...record.originality.webMatches.map((m) => m.similarityPct))
+    : 0;
   lines.push(
-    `## AI Originality & Plagiarism Heuristic`,
+    `## Writing Style Signals`,
     '',
-    `- **Originality Score**: ${record.originality.originalityScore}%`,
-    `- **Possible AI Signal**: ${record.originality.aiProbability}%`,
+    `> ${record.originality.writingStyleNote || 'These describe writing style. They cannot tell who or what wrote the text.'}`,
+    '',
+    `- **Style Score**: ${record.originality.originalityScore === null ? 'N/A' : `${record.originality.originalityScore}%`}`,
     `- **Verdict**: ${record.originality.verdict}`,
-    `- **Burstiness**: ${record.originality.burstinessScore}/100`,
-    `- **Lexical Diversity (${record.originality.lexicalDiversityMethod || 'MATTR-100'})**: ${record.originality.lexicalDiversity}%`,
-    '',
-    `> ${record.originality.disclaimer || 'Heuristic estimate — review highlighted passages in context.'}`,
+    `- **Sentence Variety**: ${record.originality.burstinessScore}/100`,
+    `- **Vocabulary Variety (${record.originality.lexicalDiversityMethod || 'MATTR-100'})**: ${record.originality.lexicalDiversity}%`,
+    `- **Stock Phrases**: ${record.originality.clicheHits.length}`,
+    `- **Repeated Phrases**: ${record.originality.repeatedPhraseCount}`,
+    `- **Web Overlap**: ${maxOverlapPct}%`,
     '',
     record.originality.summary,
     '',
