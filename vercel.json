@@ -21,7 +21,7 @@
       "destination": "/support/index.html"
     },
     {
-      "source": "/((?!api/|google48b26ae71363e199\\.html).*)",
+      "source": "/((?!api/|assets/|google48b26ae71363e199\\.html|robots\\.txt|sitemap\\.xml|favicon\\.svg|logo\\.svg|og-image\\.jpg|site\\.webmanifest).*)",
       "destination": "/index.html"
     }
   ],

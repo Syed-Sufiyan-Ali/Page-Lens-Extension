@@ -3,4 +3,4 @@ Allow: /
 Disallow: /api/
 Disallow: /admin/
 
-Sitemap: https://YOUR-DOMAIN.com/sitemap.xml
+Sitemap: https://pagelens-sigma.vercel.app/sitemap.xml
